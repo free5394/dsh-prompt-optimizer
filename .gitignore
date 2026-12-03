@@ -49,3 +49,6 @@ desktop.ini
 tmp/
 *.tmp
 .agent-teams/
+
+# ===== 勘察原始稿（结论已提炼进 docs/analysis/） =====
+.research/
