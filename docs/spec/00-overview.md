@@ -17,7 +17,7 @@
 
 | 项 | 要求 |
 |---|---|
-| 宿主 | `@deepseek-ai/dsh` **0.2.2-rc.5**（精确匹配，不做跨版本兼容） |
+| 宿主 | `@deepseek-ai/dsh` **>= 0.2.2-rc.5**（以 0.2.2-rc.5 为基线，向上兼容后续版本） |
 | 宿主依赖 | `@deepseek-ai/cordis@~4.1.0` |
 | Node | `>= 24.9.0`（宿主的 engines 下限） |
 | 平台 | web（`dsh.client.platform = "web"`） |

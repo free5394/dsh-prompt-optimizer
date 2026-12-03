@@ -129,7 +129,7 @@
 | NFR-04 | 离线可用 | 除模型调用本身外不访问任何外部网络 |
 | NFR-05 | 双语 | 界面与 7 个模板均提供中文、英文两份 |
 | NFR-06 | 无障碍基础 | 所有按钮有可访问名称；卡片内焦点可见；`Esc` 可关闭；不支持键盘陷阱；tooltip 在键盘聚焦时同样出现 |
-| NFR-07 | 版本兼容 | `peerDependencies` 精确锁定 `@deepseek-ai/dsh@0.2.2-rc.5` 与 `@deepseek-ai/cordis@~4.1.0` |
+| NFR-07 | 版本兼容 | `peerDependencies` 声明 `@deepseek-ai/dsh >=0.2.2-rc.5` 与 `@deepseek-ai/cordis@~4.1.0` |
 | NFR-08 | 容错 | 卡片内任意组件抛错被错误边界捕获，slot 保持可用 |
 | NFR-09 | 隐私 | 用户输入的提示词不写入任何文件、不进 URL、不写日志正文；草稿只在内存中传递 |
 | NFR-10 | 体积 | 构建产物 `dist/` 合计 ≤ 200 KB，运行时零第三方依赖（React 由宿主提供） |
