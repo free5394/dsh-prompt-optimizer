@@ -4,7 +4,7 @@
 > 最后更新：2026-12-04
 > 上游依赖：`00-overview.md`、`02-flows.md`
 
-编号一经分配不再复用；作废决策保留编号并标注「已作废」。`00-overview.md` 中引用到的 ADR-002（斜杠命令）与 ADR-004（模板自写）在本文件落点。
+编号一经分配不再复用。`00-overview.md` 中引用到的 ADR-002（斜杠命令）与 ADR-004（模板自写）在本文件落点。
 
 ---
 
@@ -12,12 +12,12 @@
 
 - **状态**：已接受
 - **日期**：2026-12-04
-- **背景**：需求要求把优化结果「替换回输入框」。初版规格（D-08）假设宿主不提供写 `composer` draft 的能力，只能复制到剪贴板。经源码勘察，`conversation.input.left` 槽位的 `standardProps` 直接提供 `inputActions: InputActions`，其中 `setDraft(text)` 可整段替换草稿（`dsh-client-ui-conversation/src/client/contract/input.ts:282`，实现 `input/facade.ts:229-237`），并合并 undo 历史、光标落结尾。
+- **背景**：需求要求把优化结果「替换回输入框」。曾假设宿主不提供写 `composer` draft 的能力、只能复制到剪贴板。经源码勘察，`conversation.input.left` 槽位的 `standardProps` 直接提供 `inputActions: InputActions`，其中 `setDraft(text)` 可整段替换草稿（`dsh-client-ui-conversation/src/client/contract/input.ts:282`，实现 `input/facade.ts:229-237`），并合并 undo 历史、光标落结尾。
 - **决策**：采用 `props.inputActions.setDraft(resultText)` 作为替换实现，单次调用，整段替换。
 - **后果**：
   - 正面：无需 DOM hack，替换进入宿主 undo 栈，`Ctrl+Z` 可撤销。
   - 负面：`setDraft` 只写纯文本，会清除引用 chip / quote chip（`input.ts:281` 注释明确）；已登记 OQ-08 接受该行为。
-  - 约束：`phase !== 'plain'` 时禁用入口按钮（FR-41）；实现前需 spike 验证 `setDraft` 在宿主 0.2.2-rc.5 的实际行为（OQ-04）。
+  - 约束：`phase !== 'plain'` 时禁用入口按钮（FR-41）；实现前需 spike 验证 `setDraft` 在基线版本 0.2.2-rc.5 上的实际行为（OQ-04）。
 - **备选方案**：
   - **DOM 直接改 `contenteditable`**：官方 composer 是 Lexical 管理（`skeleton/ComposerContentEditable.tsx:42-46`），直接改 DOM 会被下一次 transaction 覆盖，且不触发 draft 持久化 —— 否决。
   - **`requestDraftInitialization`**：仅用于新会话初始化（`contract/input.ts:242-253`），对已挂载会话语义不符 —— 否决。
@@ -68,7 +68,7 @@
 
 - **状态**：已接受
 - **日期**：2026-12-04
-- **背景**：原 FR-16 设计为「取消后保留已收到的部分文本并标记已取消」。新需求要求「随时停止」，需明确停止后的结果处置。
+- **背景**：需求要求优化过程中「随时可停止」，需明确停止后的结果处置。
 - **决策**：`DONE` 之前的任何文本都不保留：停止（倒计时或优化中）、关闭卡片、流中断，一律丢弃缓冲区，回到 `READY` 或 `ERROR`，不提供复制/替换。
 - **后果**：
   - 正面：避免用户把截断的提示词替换回输入框；状态机简单（`result` 仅在 `DONE` 有值）。

@@ -24,15 +24,7 @@
 | OQ-03 | `shell.overlay` 可渲染自定义浮层；`conversation.input.left` 接受第三方按钮 | `dsh-client-ui-layout`、`dsh-cordis-client-runner` 槽位目录 | 入口退到命令通道，结果走对话流 |
 | OQ-04 | `useInput(s => s.draft)` 可读到草稿全文；`inputActions.setDraft(text)` 可整段写回且不触发额外副作用 | `contract/input.ts:306-326`、`input/facade.ts:229-237`、`slot-catalog.ts:1519` | 隐藏「替换」，只保留「复制 + 手动粘贴」 |
 
-## 3. 已关闭
-
-| 编号 | 问题 | 结论 | 关闭日期 |
-|---|---|---|---|
-| OQ-06 | 「载入上一条用户消息」在多模态消息、含工具结果时取什么 | 需求整条移除（FR-12 作废），不再存在该问题 | 2026-12-04 |
-| — | 原 OQ-04「Client 可经 `ctx.remote.sessions.events` 读到会话内用户消息文本」 | FR-12 作废后不再需要读取历史消息，假设消解 | 2026-12-04 |
-| — | 「宿主不提供写 composer draft 能力」（D-08 的前提） | 经源码核实不成立，`inputActions.setDraft` 可用（ADR-001） | 2026-12-04 |
-
-## 4. 待验证清单（编码第 0 步）
+## 3. 待验证清单（编码第 0 步）
 
 1. `inputActions.setDraft` 真实行为：是否清空 chip、是否触发 `onChange`、是否进入 undo 栈。
 2. `useInput(s => s.draft)` 的更新时机：是否在每次键入后同步，是否存在防抖延迟。
