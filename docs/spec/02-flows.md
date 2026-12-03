@@ -50,11 +50,11 @@
    ├─ RUNNING：POST /optimize，SSE 流式渲染
    │      ├─ start ─→ 记录 requestId
    │      ├─ delta ─→ 追加到缓冲区，实时渲染
-   │      ├─ done  ─→ DONE（定稿，计算 diff）
+   │      ├─ done  ─→ DONE（定稿）
    │      ├─ error ─→ ERROR
    │      └─ 停止  ─→ STOPPING → READY（丢弃缓冲区）
    │
-   └─ DONE：并排 diff 默认视图
+   └─ DONE：并排对照默认视图
           ├─ 复制 ─────→ 写剪贴板，停留 DONE
           ├─ 替换 ─────→ 校验 draftRev → setDraft，停留 DONE
           ├─ 重新生成 ─→ RUNNING（清空旧结果，立即重发）
@@ -71,7 +71,7 @@
 | 4 | 等待或点「立即开始」 | 计时结束 → `RUNNING` | — |
 | 5 | — | `POST /optimize`（SSE） | 校验、选模板、调模型 |
 | 6 | — | 逐帧渲染 `delta` | 持续推送 |
-| 7 | — | 收到 `done` → `DONE`，计算行级 diff | 关闭流 |
+| 7 | — | 收到 `done` → `DONE`，定稿 | 关闭流 |
 | 8 | 点「替换」 | 校验 `draftRev` → `setDraft(结果)` | 宿主写入草稿、合并 undo |
 
 ## 3. 倒计时流程
@@ -110,7 +110,7 @@
 | 触发条件 | 仅 `DONE` 态可见 |
 | 是否倒计时 | **否**，点击立即发起（Q6 决策） |
 | 参数 | 与上一次完全相同：`templateId`、`direction`、`mode`、`modelOverride` |
-| 原文 | 仍使用**打开卡片时的草稿快照**，不重新读取输入框（避免用户已改草稿导致结果与 diff 对不上） |
+| 原文 | 仍使用**打开卡片时的草稿快照**，不重新读取输入框（避免用户已改草稿导致结果与对照原文对不上） |
 | 旧结果 | 立即清空，进入 `RUNNING`；不保留历史版本（OQ-07） |
 | 失败 | 进 `ERROR`，可点「重试」 |
 
@@ -163,7 +163,7 @@ DONE ──点「替换」──→ 校验 draftRev
 | T-10 | `COUNTDOWN` | 点「停止」 | `READY` | 清计时器、丢弃参数 |
 | T-11 | `COUNTDOWN` | 关闭 | `CLOSED` | 清计时器 |
 | T-12 | `RUNNING` | 收到 `delta` | `RUNNING` | 追加缓冲、渲染 |
-| T-13 | `RUNNING` | 收到 `done` | `DONE` | 定稿、计算 diff |
+| T-13 | `RUNNING` | 收到 `done` | `DONE` | 定稿 |
 | T-14 | `RUNNING` | 收到 `error` | `ERROR` | 记录错误码、清缓冲 |
 | T-15 | `RUNNING` | 点「停止」 | `STOPPING` | `abort()` |
 | T-16 | `STOPPING` | abort 确认 | `READY` | 清缓冲、丢弃结果 |

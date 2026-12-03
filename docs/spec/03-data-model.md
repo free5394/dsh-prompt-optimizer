@@ -71,21 +71,13 @@ interface CardState {
 ```ts
 // 仅用于说明，不用于实现
 
-interface DiffLine {
-  kind: 'equal' | 'add' | 'remove';
-  oldLineNo: number | null;
-  newLineNo: number | null;
-  text: string;
-}
-
-interface DiffView {
-  lines: DiffLine[];
-  added: number;    // 新增行数
-  removed: number;  // 删除行数
+interface CompareView {
+  original: string;  // 原文全文，来自打开卡片时的草稿快照
+  result: string;    // 优化结果全文，来自 done.text
 }
 ```
 
-diff 采用**行级**比较（按 `\n` 切分后做 LCS），不做字符级高亮；空白差异按行内原文保留，不做 trim 归一化。
+并排对照两侧都按纯文本原样渲染：按 `\n` 分段，保留空白与换行，不做 trim、不做行级差异计算、不做增删高亮。
 
 ## 4. SSE 帧格式
 
