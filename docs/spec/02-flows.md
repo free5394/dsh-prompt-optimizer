@@ -151,29 +151,31 @@ DONE ──点「替换」──→ 校验 draftRev
 
 | # | 起始 | 事件 | 终止 | 副作用 |
 |---|---|---|---|---|
-| T-01 | — | 点按钮，草稿为空 | `EMPTY` | 记录 `draftRev` |
-| T-02 | — | 点按钮，`autoStart=false` | `READY` | 记录 `draftRev`、`draftText` |
-| T-03 | — | 点按钮，`autoStart=true`、`countdown>0` | `COUNTDOWN` | 启动计时器 |
-| T-04 | — | 点按钮，`autoStart=true`、`countdown=0` | `RUNNING` | 立即发请求 |
-| T-05 | `EMPTY` | 关闭 | `CLOSED` | 无 |
-| T-06 | `READY` | 点「开始优化」 | `RUNNING` | 发请求 |
-| T-07 | `READY` | 切换模板 | `READY` | 仅更新 `templateId`，不重启 |
-| T-08 | `COUNTDOWN` | 倒数归零 | `RUNNING` | 清计时器、发请求 |
-| T-09 | `COUNTDOWN` | 点「立即开始」 | `RUNNING` | 清计时器、发请求 |
-| T-10 | `COUNTDOWN` | 点「停止」 | `READY` | 清计时器、丢弃参数 |
-| T-11 | `COUNTDOWN` | 关闭 | `CLOSED` | 清计时器 |
-| T-12 | `RUNNING` | 收到 `delta` | `RUNNING` | 追加缓冲、渲染 |
-| T-13 | `RUNNING` | 收到 `done` | `DONE` | 定稿 |
-| T-14 | `RUNNING` | 收到 `error` | `ERROR` | 记录错误码、清缓冲 |
-| T-15 | `RUNNING` | 点「停止」 | `STOPPING` | `abort()` |
-| T-16 | `STOPPING` | abort 确认 | `READY` | 清缓冲、丢弃结果 |
-| T-17 | `STOPPING` | 收到迟到 `done` | `READY` | 忽略该帧 |
-| T-18 | `DONE` | 点「重新生成」 | `RUNNING` | 清旧结果、立即重发 |
-| T-19 | `DONE` | 点「替换」 | `DONE` | 校验 `draftRev` → `setDraft` |
-| T-20 | `DONE` | 关闭 | `CLOSED` | 保留草稿 |
-| T-21 | `ERROR` | 点「重试」 | `RUNNING` | 同参数重发 |
-| T-22 | `ERROR` | 关闭 | `CLOSED` | 无 |
-| T-23 | 任意 | 切换会话 | `CLOSED` | 若在 `RUNNING`/`STOPPING` 先 `abort()` |
+| TM-01 | — | 点按钮，草稿为空 | `EMPTY` | 记录 `draftRev` |
+| TM-02 | — | 点按钮，`autoStart=false` | `READY` | 记录 `draftRev`、`draftText` |
+| TM-03 | — | 点按钮，`autoStart=true`、`countdown>0` | `COUNTDOWN` | 启动计时器 |
+| TM-04 | — | 点按钮，`autoStart=true`、`countdown=0` | `RUNNING` | 立即发请求 |
+| TM-05 | `EMPTY` | 关闭 | `CLOSED` | 无 |
+| TM-06 | `READY` | 点「开始优化」 | `RUNNING` | 发请求 |
+| TM-07 | `READY` | 切换模板 | `READY` | 仅更新 `templateId`，不重启 |
+| TM-08 | `COUNTDOWN` | 倒数归零 | `RUNNING` | 清计时器、发请求 |
+| TM-09 | `COUNTDOWN` | 点「立即开始」 | `RUNNING` | 清计时器、发请求 |
+| TM-10 | `COUNTDOWN` | 点「停止」 | `READY` | 清计时器、丢弃参数 |
+| TM-11 | `COUNTDOWN` | 关闭 | `CLOSED` | 清计时器 |
+| TM-12 | `RUNNING` | 收到 `delta` | `RUNNING` | 追加缓冲、渲染 |
+| TM-13 | `RUNNING` | 收到 `done` | `DONE` | 定稿 |
+| TM-14 | `RUNNING` | 收到 `error` | `ERROR` | 记录错误码、清缓冲 |
+| TM-15 | `RUNNING` | 点「停止」 | `STOPPING` | `abort()` |
+| TM-16 | `STOPPING` | abort 确认 | `READY` | 清缓冲、丢弃结果 |
+| TM-17 | `STOPPING` | 收到迟到 `done` | `READY` | 忽略该帧 |
+| TM-18 | `DONE` | 点「重新生成」 | `RUNNING` | 清旧结果、立即重发 |
+| TM-19 | `DONE` | 点「替换」 | `DONE` | 校验 `draftRev` → `setDraft` |
+| TM-20 | `DONE` | 关闭 | `CLOSED` | 保留草稿 |
+| TM-21 | `ERROR` | 点「重试」 | `RUNNING` | 同参数重发 |
+| TM-22 | `ERROR` | 关闭 | `CLOSED` | 无 |
+| TM-23 | 任意 | 切换会话 | `CLOSED` | 若在 `RUNNING`/`STOPPING` 先 `abort()` |
+| TM-24 | `DONE` | 切换模板 | `DONE` | 仅更新 `templateId`；当前结果保留并标注来源模板，下次「重新生成」按新模板发起 |
+| TM-25 | `ERROR` | 切换模板 | `ERROR` | 仅更新 `templateId`；错误信息保留，下次「重试」按新模板发起 |
 
 ## 9. 异常与边界
 

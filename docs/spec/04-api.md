@@ -19,6 +19,7 @@
 | Cookie | 依赖宿主 `HttpOnly` 会话 cookie（`dsh-auth-<hash>`，`Path=/`、`SameSite=Strict`），同源 `fetch` 自动携带，插件不读取也不写入 cookie |
 | 方法限制 | 仅允许表中列出的方法；其余方法返回 `405`，不做隐式兜底 |
 | 字符口径 | 所有「字符数」按 Unicode 码点（`[...text].length`）计算，与前端预检一致 |
+| 语言协商 | 客户端在 `GET /templates` 与 `POST /optimize` 上携带 `Accept-Language`（如 `zh-CN`、`en`）；服务端据此选择模板正文与 `name` 的语言，无法匹配时回退 `en`。该头不影响错误文案——错误文案由客户端按 `code` 本地渲染 |
 
 **为什么不用 Typert Remote**：第三方插件无法生成 `./typert` 与 `./remote` 产物，自建 HTTP 路由 + 同源 cookie 是当前版本唯一稳定通道（`10-adr.md` ADR-003）。
 
@@ -98,7 +99,7 @@
 |---|---|---|---|---|
 | `prompt` | `string` | 是 | `trim()` 后长度 1–`maxInputChars` | 待优化原文；保留首尾之外的全部空白 |
 | `mode` | `'user' \| 'system' \| 'iterate'` | 是 | 枚举 | 与 `templateId` 所属 `mode` 不一致时返回 `E_BAD_REQUEST` |
-| `templateId` | `string` | 否 | 已存在的模板 id | 缺省取配置 `defaultTemplateId`；该模板 `mode` 与请求不一致时回退到同 `mode` 的首个内置模板 |
+| `templateId` | `string` | 否 | 已存在的模板 id | 显式提供时其 `mode` 必须与请求一致，否则 `E_BAD_REQUEST`；缺省取配置 `defaultTemplateId`，若该默认模板 `mode` 与请求不一致，回退到同 `mode` 的首个内置模板 |
 | `direction` | `string` | 否 | ≤ 500 字符 | 优化方向；`trim()` 后为空视为未提供 |
 | `stream` | `boolean` | 否 | 默认 `true` | `false` 时返回一次性 JSON，用于客户端降级 |
 
@@ -153,7 +154,7 @@ X-Accel-Buffering: no
 1. `requestRejection(req)` 鉴权。
 2. 读取并解析 JSON；非法 JSON → `E_BAD_REQUEST`。
 3. 校验字段类型、枚举、长度；`prompt` 超限 → `E_TOO_LONG`。
-4. 解析模板：内置 → 用户目录；找不到 → `E_BAD_REQUEST`；`mode` 不匹配按 §4.1 回退。
+4. 解析模板：内置 → 用户目录；找不到 → `E_BAD_REQUEST`；显式 `templateId` 的 `mode` 不匹配 → `E_BAD_REQUEST`；默认模板不匹配 → 按 §4.1 回退。
 5. 解析模型：`modelOverride` 非空则按 `provider/model` 解析，否则用 `ctx.agentDefaultModel.currentSelection()`；无可用模型 → `E_NO_MODEL`。
 6. 渲染消息数组（`05-templates.md` §4），写入 SSE 头，发 `start`。
 7. `ctx.llm.stream(...)` 逐段发 `delta`；累计文本。
@@ -198,7 +199,7 @@ X-Accel-Buffering: no
 | `E_AUTH` | `403` | 宿主 `requestRejection` 判定会话无效 | 否（刷新页面） | `error.auth` |
 | `E_NO_MODEL` | `409` | 无可用模型，或 `modelOverride` 指向不可用模型 | 否（去设置） | `error.noModel` |
 | `E_TOO_LONG` | `413` | `prompt` 字符数超过 `maxInputChars` | 否 | `error.tooLong` |
-| `E_ABORTED` | `499` | 客户端主动停止或断开 | 是（重新发起） | `error.aborted` |
+| `E_ABORTED` | `499` | 客户端主动停止或断开 | 是（重新发起） | —（静默丢弃，不展示） |
 | `E_MODEL_FAILED` | `502` | 模型调用失败、流中断、上游 4xx/5xx | 是（重试） | `error.modelFailed` |
 | `E_INTERNAL` | `500` | 插件内部未预期异常（兜底，不属于六类用户错误） | 是 | `error.internal` |
 
@@ -322,7 +323,7 @@ X-Accel-Buffering: no
 
 | 项 | 约束 |
 |---|---|
-| `locale/zh.json`、`locale/en.json` | 必须含 `meta.title`、`meta.description` 与 `06-ui.md` §7 的全部文案键 |
+| `locale/zh.json`、`locale/en.json` | 必须含 `meta.title`、`meta.description` 与 `06-ui.md` §7 的全部文案键（不含 `error.aborted`：`E_ABORTED` 静默丢弃，无可见文案） |
 | `./icon` | PNG，≤ 256 KiB，正方形，建议 256 × 256 |
 | 导出键 | `./locale/*` 与 `./icon` 必须在 `exports` 中显式列出，否则宿主打包器无法解析 |
 

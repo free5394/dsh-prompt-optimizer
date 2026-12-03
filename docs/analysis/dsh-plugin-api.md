@@ -50,6 +50,8 @@
 | `shell.overlay` | 根级浮层，放卡片 | `DSH/dsh-client-ui-layout/src/client/index.ts:107`；顶层渲染，`z-index: 20`，容器 `pointer-events: none`、子元素 `auto`；官方 15+ 处使用 |
 | `conversation.composer` | 整体接管输入区 | 选举式替换（`dsh-client-ui-renderer/src/client/registry.ts:93-96`），`owner` props 仅 `{sessionId, session, pendingInteraction}`（`dsh-client-ui-conversation/src/client/contract/slots.ts:651-659`），**读不到也写不了居民草稿**；官方 4 个用例全是模态场景 |
 
+**槽位选举语义**（`dsh-client-ui-renderer/src/client/scoped-slots.tsx:1451-1479`）：同一 `kind: 'single'` 槽位的 entries 按 `priority` 升序、同优先级保注册序，依次调用 `entry.select(ownerProps)`，第一个返回非 `null` 的渲染，其余不挂载；`select` 抛错被捕获后视为弃权（`chain selector crashed ... treating as declined`），继续下一个。
+
 **结论**：本插件用 `conversation.input.left` 放入口按钮，用 `shell.overlay` 放卡片；不接管 `conversation.composer`。
 
 ### 5.2 草稿读写
@@ -63,13 +65,14 @@
 
 ### 5.3 渲染与交互约束
 
-- 浮层必须 portal 到 `document.body`：docked composer 会裁切（`slot-catalog.ts:1482-1483`）。
-- Tooltip 用 `@deepseek-ai/dsh-client-ui-primitives` 的 `Tooltip`；官方用法 `skeleton/InputBar.tsx:20`（import）、`506-519`（`<Tooltip label side="top" delayMs={500} portal>`）。
+- 浮层用 `react-dom` 的 `createPortal` 挂到 `document.body`：`conversation.input.left` 等输入槽的契约注释明确「fixed overlays must portal to the document body because the docked composer contains them」（`contract/slots.ts:301-340`），且 docked composer 会裁切（`slot-catalog.ts:1482-1483`）。
+- Tooltip **自建**：纪律禁止 `require('@deepseek-ai/dsh-client-ui-primitives')`（`practices.md:35`），应照 `skeleton/InputBar.tsx:506-519` 的 markup/CSS/behavior 复刻（定位、`delayMs=500`、hover/focus 触发），类名换插件前缀。
 - 样式只取 `--dsw-alias-*` token；组件抛错会让整个 slot 空白，必须加 ErrorBoundary。
 
 ### 5.4 客户端可 require 的模块（仅 11 个）
 
 `react`、`react/jsx-runtime`、`react-dom`、`react-dom/client`、`@deepseek-ai/cordis`、`zod`、`@tanstack/react-virtual`、`@deepseek-ai/dsh-client-store`、`@deepseek-ai/dsh-client-ui-slots`、`@deepseek-ai/dsh-client-ui-primitives`、`@deepseek-ai/dsh-client-ui-dockkit`。
+**注意**：`@deepseek-ai/dsh-client-ui-primitives` 虽在平台可加载表内，但 `practices.md:35` 明令不得 `require`；本插件不依赖它，控件自写。
 
 ## §6 模型调用
 
@@ -105,7 +108,7 @@
 ## §9 已知限制与坑
 
 1. 第三方不能新增 Remote 命名空间；客户端→Host 只能走命令或自建 HTTP。
-2. 无 portal 原语，浮层必须 portal 到 body 并自行处理层级与定位。
+2. renderer 目录无内置 portal 原语；浮层用 `react-dom` 的 `createPortal` 自行挂到 `document.body`，并处理层级与定位。
 3. `conversation.composer` 接管成本高（需复刻附件、@、队列、审批），且拿不到居民草稿。
 4. 客户端沙箱不允许 import 宿主 Client 包；组件异常会导致整个 slot 空白。
 5. `setDraft` 会清除引用 chip / quote chip，替换前需确认。

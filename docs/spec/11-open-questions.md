@@ -14,7 +14,7 @@
 | OQ-08 | 草稿含引用 chip 时，替换会把 chip 降级为纯文本，是否可接受 | 可接受；仅在 `draftRev` 变化时弹确认，不额外提示 chip 丢失 | `02-flows.md`、`06-ui.md` | 若用户反馈 chip 丢失不可接受，改为「只插入不替换」或禁用替换 |
 | OQ-09 | 倒计时默认 5 秒是否需按用户群体分档 | 不分档，全局默认 5 秒 | `03-data-model.md` | 有使用数据后再评估 |
 | OQ-10 | 是否需要让用户强制指定模板语言（而非跟随界面语言） | 本期不提供，跟随宿主界面语言 | `05-templates.md` | 用户反馈中英混用影响使用后加配置项 |
-| OQ-11 | 卡片是否提供独立的「迭代」入口（对已生成结果继续修改） | 本期不提供；`iterate-general` 仅通过工具调用 | `05-templates.md`、`06-ui.md` | 迭代使用频率足够高时，在 `DONE` 态增加「继续优化」入口 |
+| OQ-11 | 卡片是否提供独立的「迭代」入口（对已生成结果继续修改） | 不提供「结果→再优化」的一键入口；`iterate` 组照常在模板下拉中列出，用户手动把上一版粘贴进输入框、把修改要求填进「优化方向」即可使用（`05-templates.md` §3 变量映射） | `05-templates.md`、`06-ui.md` | 迭代使用频率足够高时，在 `DONE` 态增加「继续优化」一键入口 |
 
 ## 2. 技术假设
 
@@ -32,6 +32,6 @@
 2. `useInput(s => s.draft)` 的更新时机：是否在每次键入后同步，是否存在防抖延迟。
 3. `draftRev` 是否对外可读、每次变更是否严格递增。
 4. `shell.overlay` 的 `pointer-events` 与层级是否与卡片遮罩共存。
-5. `Tooltip` 组件的完整 Props（`label`、`side`、`delayMs`、`portal` 已知可用，其余待确认）。
+5. 自建 Tooltip 需要复刻的行为：定位算法、`delayMs` 默认值、hover/focus 触发、Escape 关闭、与宿主动效的一致性。
 6. `webServer.register` 的 `requestRejection` 在同源 fetch 下是否按预期放行。
 7. SSE 在宿主开发服务器（Vite）下是否被缓冲；必要时加 `X-Accel-Buffering: no`。

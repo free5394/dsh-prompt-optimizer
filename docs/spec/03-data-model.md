@@ -38,7 +38,8 @@ type CardPhase =
   | 'RUNNING'    // 请求进行中
   | 'STOPPING'   // 中止确认中
   | 'DONE'       // 完成
-  | 'ERROR';     // 失败
+  | 'ERROR'      // 失败
+  | 'CLOSED';    // 已关闭（不渲染，仅用于迁移与清理）
 
 interface DraftSnapshot {
   text: string;      // 打开卡片时的草稿纯文本
@@ -48,7 +49,7 @@ interface DraftSnapshot {
 interface CardState {
   phase: CardPhase;
   templateId: string;          // 当前选中模板
-  mode: 'user' | 'system';     // 由模板决定
+  mode: 'user' | 'system' | 'iterate'; // 由模板决定
   direction: string;           // 「优化方向」，空串表示未填
   snapshot: DraftSnapshot;     // 打开时的草稿快照，重新生成也复用它
   result: string | null;       // DONE 时才有值；其余状态为 null
@@ -89,12 +90,14 @@ data: <json>
 
 ```
 
-| 事件 | 触发时机 | 数据字段 | 卡片动作 |
-|---|---|---|---|
-| `start` | 服务端已接受请求、开始调用模型前 | `{ requestId: string, templateId: string, mode: 'user'\|'system' }` | 记录 `requestId`，`RUNNING` 保持 |
-| `delta` | 每收到一段模型增量 | `{ requestId: string, text: string }` | 追加到缓冲区并渲染 |
-| `done` | 模型正常结束 | `{ requestId: string, text: string, usage?: { inputTokens: number, outputTokens: number } }` | 以 `text` 定稿 → `DONE` |
-| `error` | 任一环节失败 | `{ requestId?: string, code: string, message: string }` | → `ERROR` |
+帧的字段定义以 `04-api.md` §4.2 为唯一事实源，本节只描述客户端如何处理每一帧：
+
+| 事件 | 客户端动作 |
+|---|---|
+| `start` | 记录 `requestId`、`templateId`、`mode`、`model`，`RUNNING` 保持 |
+| `delta` | 追加 `text` 到缓冲区并渲染 |
+| `done` | 以 `text` 定稿（覆盖累积缓冲）→ `DONE` |
+| `error` | 记录 `code` / `message` / `retryable` → `ERROR` |
 
 **帧约束**：
 
@@ -109,10 +112,13 @@ data: <json>
 |---|---|---|---|---|---|
 | `E_AUTH` | 403 | `requestRejection(req)` 判定未授权 | 会话鉴权失败，请刷新页面后重试 | `ERROR` | 是（刷新后） |
 | `E_BAD_REQUEST` | 400 | 参数缺失、`mode` 非法、模板不存在 | 请求参数有误：{detail} | `ERROR` | 否 |
-| `E_TOO_LONG` | 413 | `prompt.length > maxInputChars` | 内容超出 {maxInputChars} 字符上限 | `ERROR` | 否（需缩短） |
+| `E_TOO_LONG` | 413 | `prompt.length > maxInputChars` | 内容超出 {max} 字符上限 | `ERROR` | 否（需缩短） |
 | `E_NO_MODEL` | 409 | 无可用默认模型或 `modelOverride` 不可用 | 未配置可用模型，请前往模型设置 | `ERROR` | 是（配置后） |
 | `E_MODEL_FAILED` | 502 | 模型调用异常、流中断、上游超时 | 模型调用失败：{detail} | `ERROR` | 是 |
 | `E_ABORTED` | 499 | 客户端主动 `abort()` | （不展示，静默丢弃） | `READY` | — |
+| `E_INTERNAL` | 500 | 插件内部未预期异常（兜底） | 插件内部错误，请重试 | `ERROR` | 是 |
+
+`{max}` 取配置 `maxInputChars`，`{detail}` 取服务端 `message`；两者都由客户端插值，不做二次包装。
 
 **文案约定**：
 

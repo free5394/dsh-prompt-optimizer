@@ -46,7 +46,7 @@ interface MessageTemplate {
 | `user-basic` | 基础优化 / Basic optimization | `user` | `originalPrompt`、`direction?` | 通用兜底：保留原意，补全必要要素，去冗余 |
 | `user-pro` | 专业优化 / Professional optimization | `user` | `originalPrompt`、`direction?` | 按角色、任务、上下文、约束、输出、质量六维重写 |
 | `user-plan` | 步骤化规划 / Step-by-step planning | `user` | `originalPrompt`、`direction?` | 把模糊需求改写为含前置条件、步骤、验收、回退的执行说明 |
-| `system-basic` | 基础优化 / Basic system prompt | `system` | `originalPrompt`、`direction?` | 把原文改写为「角色 / 能力 / 规则 / 工作流程 / 初始化」结构 |
+| `system-basic` | 基础结构优化 / Basic system prompt | `system` | `originalPrompt`、`direction?` | 把原文改写为「角色 / 能力 / 规则 / 工作流程 / 初始化」结构 |
 | `system-format` | 通用优化（带输出格式要求） / Optimization with output format | `system` | `originalPrompt`、`direction?` | 在基础结构上强制定义输出格式、字段与长度 |
 | `system-analytical` | 分析式结构优化 / Analytical structuring | `system` | `originalPrompt`、`direction?` | 11 段式深度结构化，适合复杂系统提示词 |
 | `iterate-general` | 通用迭代 / General iteration | `iterate` | `lastOptimizedPrompt`、`iterateInput`、`direction?` | 在上一版基础上按修改要求增量更新，输出完整新版 |
@@ -56,9 +56,18 @@ interface MessageTemplate {
 | 变量 | 出现模板 | 含义 | 缺失时 |
 |---|---|---|---|
 | `originalPrompt` | 全部 `user-*`、`system-*` | 待优化原文 | 必填；缺失则请求 `E_BAD_REQUEST` |
-| `lastOptimizedPrompt` | `iterate-general` | 上一版提示词 | 必填；缺失则请求 `E_BAD_REQUEST` |
-| `iterateInput` | `iterate-general` | 本次修改要求 | 必填；缺失则请求 `E_BAD_REQUEST` |
+| `lastOptimizedPrompt` | `iterate-general` | 上一版提示词 | 必填；取自请求体 `prompt` |
+| `iterateInput` | `iterate-general` | 本次修改要求 | 必填；取自请求体 `direction`，为空则 `E_BAD_REQUEST` |
 | `direction` | 全部 | 可选优化方向 | 渲染为空字符串 |
+
+**变量到请求体的映射**（服务端渲染时按此取值，接口只有一套字段）：
+
+| 模板 `mode` | `prompt` | `direction` |
+|---|---|---|
+| `user` / `system` | `originalPrompt` | `direction` |
+| `iterate` | `lastOptimizedPrompt` | `iterateInput`（必填，同时作为 `direction` 渲染） |
+
+`iterate` 模式没有独立的「原文」概念，卡片把用户粘贴的上一版当作 `prompt`，把「本次修改要求」当作 `direction`（`06-ui.md` §10）。
 
 **渲染规则**：
 
@@ -156,18 +165,19 @@ messages = [
 
 每个 `templates/<id>.md` 必须包含：
 
-1. 元数据表（id、mode、变量、版本、对应需求）；
-2. 中文正文（`system` 内容，或消息数组的逐条内容）；
-3. English body（与中文逐条对应）；
-4. 输出骨架示例（若有固定结构）；
-5. 变更记录。
+1. 文件头 blockquote（状态、id、mode、变量、版本、对应需求）；
+2. `## 1. 元数据` 表（显示名、说明、模板形态、适用场景、输出形态）；
+3. `## 2. 中文正文`（`system` 内容，或消息数组的逐条内容）；
+4. English body（与中文逐条对应）；
+5. 输出骨架示例（若有固定结构）；
+6. 变更记录。
 
 正文写作约束：
 
 - 使用第二人称「你」，祈使句，一条规则一行。
 - 不使用「尽可能」「尽量」等不可判定措辞；用「必须 / 禁止 / 应当」。
 - 不引用外部链接、不写具体模型名、不写插件内部实现细节。
-- 模板自身不使用 Markdown 代码块包裹，避免与输出格式冲突。
+- 本文档用 ``` 围栏标出正文边界，围栏本身不是模板内容；运行时的模板字符串内**不得**再出现 Markdown 代码围栏，避免与「输出不要包代码块」的规则冲突。
 - 中文模板中的示例一律用中文，英文模板用英文。
 
 ## 8. 与上游的许可隔离
@@ -184,7 +194,7 @@ messages = [
 
 ## 9. 与其他文档的关系
 
-- 模板在请求中的字段：`03-data-model.md` §5、`04-api.md` §4.1
+- 模板在请求中的字段：`03-data-model.md` §7、`04-api.md` §4.1
 - 模板选择器与方向输入的界面：`06-ui.md`
 - 模板相关的验收用例：`08-acceptance.md`
 - 未定项：`11-open-questions.md` OQ-10（语言强制）
