@@ -1,0 +1,374 @@
+# 04 接口契约
+
+> 状态：draft
+> 最后更新：2026-12-04
+> 上游依赖：`02-flows.md`、`03-data-model.md`
+
+本文件定义插件对 Client 暴露的 HTTP 接口、对模型暴露的工具契约、宿主配置结构，以及与宿主版本绑定的包清单契约。字段名、错误码以本文件为准；`03-data-model.md` 只定义数据结构，不重复路由语义。
+
+## 1. 通用约定
+
+| 项 | 约定 |
+|---|---|
+| 路由前缀 | `/dsh-prompt-optimizer`，客户端使用相对路径拼接，不写死 host 与端口 |
+| 传输 | HTTP/1.1，请求与响应均为 UTF-8 |
+| 请求体 | `Content-Type: application/json`；整体 ≤ 256 KiB（防止超大自定义模板对象） |
+| 响应缓存 | 所有响应带 `Cache-Control: no-store` |
+| 鉴权 | 每个请求先调用 `ctx.get('connection').requestRejection(req)`；返回值非 `undefined` 时原样结束响应（宿主返回 401/403） |
+| 跨源 | 不实现 CORS 响应头；仅接受同源请求 |
+| Cookie | 依赖宿主 `HttpOnly` 会话 cookie（`dsh-auth-<hash>`，`Path=/`、`SameSite=Strict`），同源 `fetch` 自动携带，插件不读取也不写入 cookie |
+| 方法限制 | 仅允许表中列出的方法；其余方法返回 `405`，不做隐式兜底 |
+| 字符口径 | 所有「字符数」按 Unicode 码点（`[...text].length`）计算，与前端预检一致 |
+
+**为什么不用 Typert Remote**：第三方插件无法生成 `./typert` 与 `./remote` 产物，自建 HTTP 路由 + 同源 cookie 是当前版本唯一稳定通道（`10-adr.md` ADR-003）。
+
+## 2. 路由总表
+
+| 方法 | 路径 | 用途 | 成功响应 |
+|---|---|---|---|
+| `GET` | `/dsh-prompt-optimizer/templates` | 获取内置 + 用户模板清单与分组 | `200 application/json` |
+| `POST` | `/dsh-prompt-optimizer/optimize` | 执行一次优化 | `200 text/event-stream`（默认）或 `200 application/json`（`stream=false`） |
+| `POST` | `/dsh-prompt-optimizer/reload` | 强制重扫用户模板目录，幂等 | `200 application/json` |
+
+路由通过 `ctx.webServer.register({ kind: 'exact', path, handler })` 注册；`handler(req, res)` 签名遵循宿主 `IncomingMessage` / `ServerResponse`。
+
+## 3. GET /templates
+
+### 3.1 请求
+
+无参数、无请求体。
+
+### 3.2 响应 `200`
+
+```jsonc
+{
+  "version": "0.1.0",
+  "templates": [
+    {
+      "id": "user-basic",
+      "name": { "zh": "基础优化", "en": "Basic optimization" },
+      "description": { "zh": "在保留原意的前提下让表达更清晰、具体。", "en": "Make the prompt clearer without changing intent." },
+      "mode": "user",
+      "builtin": true,
+      "variables": ["originalPrompt"]
+    }
+  ],
+  "errors": [
+    { "file": "my-template.json", "message": "缺少字段 name" }
+  ]
+}
+```
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `version` | `string` | 插件版本，来自 `package.json` |
+| `templates[]` | `TemplateSummary[]` | 内置在前、用户在后，组内按 `name.zh` 升序 |
+| `templates[].id` | `string` | `^[a-z0-9][a-z0-9-]{1,63}$`，全局唯一 |
+| `templates[].name` | `{zh,en}` | 非空，各 ≤ 64 字符 |
+| `templates[].description` | `{zh,en}` | 非空，各 ≤ 200 字符 |
+| `templates[].mode` | `'user' \| 'system' \| 'iterate'` | 决定分组 |
+| `templates[].builtin` | `boolean` | `true` = 内置，`false` = 用户模板 |
+| `templates[].variables` | `string[]` | 模板正文中出现的占位符名，按首次出现顺序去重 |
+| `errors[]` | `{file,message}[]` | 本次扫描中被跳过的用户模板文件；无错误时为空数组 |
+
+**不返回模板正文**：正文只留在服务端，避免把提示词工程资产整体暴露给页面脚本，也减少响应体积。
+
+### 3.3 失败
+
+| 场景 | HTTP | 响应体 |
+|---|---|---|
+| 鉴权失败 | 宿主决定 | 宿主原生响应 |
+| 未预期异常 | `500` | `{ "code": "E_INTERNAL", "message": "模板列表读取失败" }` |
+
+## 4. POST /optimize
+
+### 4.1 请求体
+
+```jsonc
+{
+  "prompt": "帮我写一个周报",
+  "mode": "user",
+  "templateId": "user-basic",
+  "direction": "更正式一些",
+  "stream": true
+}
+```
+
+| 字段 | 类型 | 必填 | 约束 | 说明 |
+|---|---|---|---|---|
+| `prompt` | `string` | 是 | `trim()` 后长度 1–`maxInputChars` | 待优化原文；保留首尾之外的全部空白 |
+| `mode` | `'user' \| 'system' \| 'iterate'` | 是 | 枚举 | 与 `templateId` 所属 `mode` 不一致时返回 `E_BAD_REQUEST` |
+| `templateId` | `string` | 否 | 已存在的模板 id | 缺省取配置 `defaultTemplateId`；该模板 `mode` 与请求不一致时回退到同 `mode` 的首个内置模板 |
+| `direction` | `string` | 否 | ≤ 500 字符 | 优化方向；`trim()` 后为空视为未提供 |
+| `stream` | `boolean` | 否 | 默认 `true` | `false` 时返回一次性 JSON，用于客户端降级 |
+
+### 4.2 流式响应（默认）
+
+响应头：
+
+```
+HTTP/1.1 200 OK
+Content-Type: text/event-stream; charset=utf-8
+Cache-Control: no-store
+Connection: keep-alive
+X-Accel-Buffering: no
+```
+
+**帧格式**：每条消息为 `event: <name>` + `data: <json>` + 空行；`data` 为单行 JSON（不换行、不缩进）。
+
+| 事件 | 触发时机 | `data` 结构 |
+|---|---|---|
+| `start` | 请求被接受、模型调用即将开始 | `{ requestId, templateId, mode, model: { provider, model } }` |
+| `delta` | 每收到一段增量文本 | `{ requestId, text }`（`text` 非空） |
+| `done` | 生成完整结束 | `{ requestId, text, durationMs, usage?: { inputTokens?, outputTokens? } }` |
+| `error` | 任何失败 | `{ requestId, code, message, retryable }` |
+
+**约束**：
+
+1. `requestId` 在 `start` 中给出，同一流内所有帧一致；服务端生成，格式 `req_<26 位 base32>`。
+2. `done.text` 是**完整结果**，不是增量；客户端用它覆盖累积缓冲，避免丢帧导致内容缺失。
+3. `delta` 允许合并发送（同一 tick 内多段文本可合并为一帧），不保证与模型 token 一一对应。
+4. 每 15 秒无数据时发送注释帧 `: keep-alive\n\n`，防止中间代理断流。
+5. `done` 与 `error` 互斥且只出现一次；出现后服务端关闭流。
+6. 客户端 `AbortController.abort()` 触发 `req.on('close')`，服务端同步 `abort()` 上游 `ctx.llm.stream` 的 `signal`，不补发 `done`。
+7. 客户端断开后服务端不得继续累积文本；已产生的 token 计费由宿主模型层决定，插件不做补偿。
+
+### 4.3 一次性响应（`stream=false`）
+
+```jsonc
+{
+  "requestId": "req_...",
+  "templateId": "user-basic",
+  "mode": "user",
+  "text": "……优化后的完整提示词……",
+  "durationMs": 3210,
+  "model": { "provider": "deepseek", "model": "deepseek-chat" }
+}
+```
+
+失败时返回对应 HTTP 状态码与统一错误体（§6），不返回 JSON 成功体。
+
+### 4.4 服务端处理顺序
+
+1. `requestRejection(req)` 鉴权。
+2. 读取并解析 JSON；非法 JSON → `E_BAD_REQUEST`。
+3. 校验字段类型、枚举、长度；`prompt` 超限 → `E_TOO_LONG`。
+4. 解析模板：内置 → 用户目录；找不到 → `E_BAD_REQUEST`；`mode` 不匹配按 §4.1 回退。
+5. 解析模型：`modelOverride` 非空则按 `provider/model` 解析，否则用 `ctx.agentDefaultModel.currentSelection()`；无可用模型 → `E_NO_MODEL`。
+6. 渲染消息数组（`05-templates.md` §4），写入 SSE 头，发 `start`。
+7. `ctx.llm.stream(...)` 逐段发 `delta`；累计文本。
+8. 结束发 `done`；异常按 §6 映射后发 `error`。
+
+## 5. POST /reload
+
+### 5.1 请求
+
+无请求体。重复调用结果一致（幂等）。
+
+### 5.2 响应 `200`
+
+```jsonc
+{
+  "reloaded": true,
+  "count": 8,
+  "errors": [
+    { "file": "broken.json", "message": "JSON 解析失败：Unexpected token }" }
+  ]
+}
+```
+
+| 字段 | 说明 |
+|---|---|
+| `count` | 重扫后**可用**的用户模板数（不含内置） |
+| `errors` | 被跳过的文件与原因；成功时为空数组 |
+
+**副作用**：仅重建内存中的用户模板索引，不改磁盘、不清缓存中的内置模板、不影响进行中的请求（进行中的请求已持有模板快照）。
+
+## 6. 错误模型
+
+统一错误体：
+
+```jsonc
+{ "code": "E_TOO_LONG", "message": "内容超出 20000 字符上限", "requestId": "req_..." }
+```
+
+| 错误码 | HTTP | 触发条件 | 可重试 | 客户端文案键 |
+|---|---|---|---|---|
+| `E_BAD_REQUEST` | `400` | JSON 非法、字段缺失/类型错误、枚举越界、模板不存在 | 否 | `error.badRequest` |
+| `E_AUTH` | `403` | 宿主 `requestRejection` 判定会话无效 | 否（刷新页面） | `error.auth` |
+| `E_NO_MODEL` | `409` | 无可用模型，或 `modelOverride` 指向不可用模型 | 否（去设置） | `error.noModel` |
+| `E_TOO_LONG` | `413` | `prompt` 字符数超过 `maxInputChars` | 否 | `error.tooLong` |
+| `E_ABORTED` | `499` | 客户端主动停止或断开 | 是（重新发起） | `error.aborted` |
+| `E_MODEL_FAILED` | `502` | 模型调用失败、流中断、上游 4xx/5xx | 是（重试） | `error.modelFailed` |
+| `E_INTERNAL` | `500` | 插件内部未预期异常（兜底，不属于六类用户错误） | 是 | `error.internal` |
+
+**错误优先级**：鉴权 > 参数 > 长度 > 模板/模型解析 > 模型调用。一次请求只返回第一个命中的错误。
+
+**流内错误**：已发送 `start` 后失败，HTTP 状态码已固定为 200，错误只能通过 `error` 事件传达；此时以事件中的 `code` 为准，不再改写状态码。
+
+## 7. 工具契约 `optimize_prompt`
+
+### 7.1 定义
+
+| 项 | 内容 |
+|---|---|
+| `name` | `optimize_prompt` |
+| `description` | 优化一段提示词，返回改写后的完整文本。适用于用户明确要求「优化/改写提示词」的场景；不要用它改写普通对话内容。 |
+| 注册方式 | `ctx.tools.register(definition)`，返回卸载函数，在 `ctx.on('dispose')` 时调用 |
+| 执行语义 | 与 HTTP `/optimize` 共用模板解析与模型调用；内部固定 `stream=false`，聚合完整文本后一次返回 |
+| 副作用 | 无文件写入、无网络（除模型调用）、不修改会话草稿 |
+
+### 7.2 参数（JSON Schema 风格，仅用于说明，不用于实现）
+
+```jsonc
+{
+  "type": "object",
+  "properties": {
+    "prompt": { "type": "string", "minLength": 1, "description": "待优化的提示词原文" },
+    "mode": { "type": "string", "enum": ["user", "system", "iterate"], "description": "优化模式，决定可用模板组" },
+    "templateId": { "type": "string", "description": "模板 id，省略时使用配置的默认模板" },
+    "direction": { "type": "string", "maxLength": 500, "description": "可选的优化方向" }
+  },
+  "required": ["prompt", "mode"],
+  "additionalProperties": false
+}
+```
+
+### 7.3 输出
+
+```jsonc
+{
+  "type": "object",
+  "properties": {
+    "text": { "type": "string", "description": "优化后的完整提示词" },
+    "templateId": { "type": "string" },
+    "mode": { "type": "string" },
+    "durationMs": { "type": "number" }
+  },
+  "required": ["text", "templateId", "mode"]
+}
+```
+
+`output.render(args, value)` 返回一个文本内容块，内容为 `value.text`，**不包裹代码块**、不追加解释。错误通过抛出带 `code` 的 `Error` 表达，由宿主工具层统一呈现。
+
+### 7.4 与 HTTP 的差异
+
+| 项 | HTTP `/optimize` | 工具 `optimize_prompt` |
+|---|---|---|
+| 流式 | 默认 SSE | 不支持，内部聚合 |
+| 超长判定 | `E_TOO_LONG`（413） | 抛 `E_TOO_LONG`，文案同 HTTP |
+| 默认模板 | 配置 `defaultTemplateId` | 同左；`mode` 不匹配时按 §4.1 回退 |
+| 结果用途 | 卡片展示、复制、替换 | 直接回给模型；不进入卡片 |
+
+## 8. Config 结构
+
+宿主通过 `export const Config = schemastery.z.object({...})` 渲染设置页，字段与默认值见 `03-data-model.md` §1。接口层只读取运行时的配置快照，不监听变更事件；配置修改在**下一次请求/下一次打开卡片**时生效。
+
+| 键 | 接口层用途 |
+|---|---|
+| `defaultTemplateId` | `/optimize` 与工具的缺省模板 |
+| `templateDir` | 用户模板扫描根目录 |
+| `maxInputChars` | 请求校验上限 |
+| `stream` | 客户端默认流式开关（请求体 `stream` 优先） |
+| `modelOverride` | 模型解析覆盖项 |
+| `countdownSeconds` | 仅客户端使用，接口层不读取 |
+| `autoStart` | 仅客户端使用，接口层不读取 |
+
+## 9. 包清单契约
+
+### 9.1 `package.json` 必需字段
+
+```jsonc
+{
+  "name": "dsh-prompt-optimizer",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "exports": {
+    ".": "./dist/index.js",
+    "./client": "./dist/client.js",
+    "./locale/*": "./locale/*",
+    "./icon": "./icon/icon.png"
+  },
+  "files": ["dist", "locale", "icon", "cordis.patch.yml"],
+  "engines": { "node": ">=24.9.0" },
+  "peerDependencies": {
+    "@deepseek-ai/dsh": ">=0.2.2-rc.5",
+    "@deepseek-ai/cordis": "~4.1.0"
+  },
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": ["@deepseek-ai/dsh-client-ui-conversation"]
+    }
+  }
+}
+```
+
+### 9.2 `cordis.patch.yml`
+
+```yaml
+# 仅用于说明，不用于实现
+- insert:
+    - id: dsh-prompt-optimizer
+      name: dsh-prompt-optimizer
+```
+
+插件行由宿主 `plugin_manager` 安装时写入 profile 的补丁链；不在仓库内提交 `cordis.yml` 本体。
+
+### 9.3 locale 与 icon
+
+| 项 | 约束 |
+|---|---|
+| `locale/zh.json`、`locale/en.json` | 必须含 `meta.title`、`meta.description` 与 `06-ui.md` §7 的全部文案键 |
+| `./icon` | PNG，≤ 256 KiB，正方形，建议 256 × 256 |
+| 导出键 | `./locale/*` 与 `./icon` 必须在 `exports` 中显式列出，否则宿主打包器无法解析 |
+
+## 10. 依赖的宿主接口清单
+
+| 宿主接口 | 用途 | 稳定性 |
+|---|---|---|
+| `ctx.webServer.register` | 注册三条 HTTP 路由 | 假设 OQ-02（exact 路由匹配） |
+| `ctx.get('connection').requestRejection` | 鉴权 | 假设 OQ-02 |
+| `ctx.tools.register` | 注册 `optimize_prompt` | 稳定（0.2.2-rc.5 已导出 `defineTool`） |
+| `ctx.llm.stream` | 模型流式调用 | 稳定（`GenerateOptions` 含 `signal`） |
+| `ctx.agentDefaultModel.currentSelection()` | 读取默认模型 | 稳定 |
+| `ctx.logger` | 结构化日志（不写正文） | 稳定 |
+| `ctx.storageDomain` | **本期不使用** | 预留：若后续需持久化历史 |
+
+## 11. 客户端调用伪代码（仅用于说明，不用于实现）
+
+```ts
+const base = '/dsh-prompt-optimizer'
+
+async function listTemplates(): Promise<TemplateList> {
+  const res = await fetch(`${base}/templates`, { credentials: 'same-origin' })
+  if (!res.ok) throw await toApiError(res)
+  return res.json()
+}
+
+async function optimize(req: OptimizeRequest, signal: AbortSignal, on: StreamHandlers) {
+  const res = await fetch(`${base}/optimize`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(req),
+    signal,
+  })
+  if (!res.ok) throw await toApiError(res)
+  if (!req.stream) { const body = await res.json(); on.done(body); return }
+  await readSse(res.body!, on)   // 按 §4.2 解析 event/data
+}
+```
+
+`toApiError` 读取统一错误体并映射为卡片 `ERROR` 状态；网络错误无响应体时按 `E_MODEL_FAILED` 处理。
+
+## 12. 与其他文档的关系
+
+- 状态与按钮行为：`02-flows.md`
+- 配置与帧字段类型：`03-data-model.md`
+- 模板渲染与变量：`05-templates.md`
+- 客户端展示：`06-ui.md`
+- 鉴权、限额、隐私：`07-security-nfr.md`
+- 验收用例：`08-acceptance.md`
