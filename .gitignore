@@ -1,0 +1,51 @@
+# ===== 依赖 =====
+node_modules/
+.pnpm-store/
+
+# ===== 构建产物 =====
+/dist/
+/build/
+/out/
+/lib/
+*.tsbuildinfo
+*.tgz
+
+# ===== 测试与覆盖率 =====
+/coverage/
+.nyc_output/
+playwright-report/
+test-results/
+
+# ===== 日志 =====
+logs/
+*.log
+
+# ===== 缓存 =====
+.cache/
+.turbo/
+.parcel-cache/
+.vite/
+.eslintcache
+.stylelintcache
+
+# ===== 本地环境变量 =====
+.env
+.env.*
+!.env.example
+
+# ===== 编辑器与系统临时文件 =====
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ===== 本地临时工作区（Agent / 调试产物） =====
+.scratch/
+.tmp/
+tmp/
+*.tmp
+.agent-teams/
