@@ -15,13 +15,13 @@
 | `01-requirements.md` | 用户故事、功能需求、非功能需求、优先级 | draft | B1 |
 | `02-flows.md` | 主流程时序、8 态状态机、异常流程、降级 | draft | B2 |
 | `03-data-model.md` | 配置项、卡片状态模型、SSE 帧、错误码枚举 | draft | B2 |
-| `04-api.md` | HTTP 路由、SSE 帧、工具契约、Config、包清单契约 | 待写 | B3 |
-| `05-templates.md` | 模板分类模型、7 个模板规格、证据护栏、双语与冲突规则 | 待写 | B4 |
-| `templates/*.md` | 7 个模板的中英正文（每模板一文件） | 待写 | B4 |
-| `06-ui.md` | 入口按钮、卡片布局、控件、状态视图、并排对照、样式约束 | draft（按钮与卡片章节已完成，其余待补） | B5 |
-| `07-security-nfr.md` | 鉴权、限额、隐私、错误边界、许可隔离、性能、日志 | 待写 | B5 |
-| `08-acceptance.md` | 验收标准、测试用例、冒烟清单、需求可追溯矩阵 | draft（仅交互变更部分） | B6 |
-| `09-plan.md` | 里程碑、任务拆分、风险、编码启动条件 | 待写 | B6 |
+| `04-api.md` | HTTP 路由、SSE 帧、工具契约、Config、包清单契约 | draft | B3 |
+| `05-templates.md` | 模板分类模型、7 个模板规格、证据护栏、双语与冲突规则 | draft | B4 |
+| `templates/*.md` | 7 个模板的中英正文（每模板一文件） | draft | B4 |
+| `06-ui.md` | 入口按钮、卡片布局、控件、状态视图、并排对照、样式约束 | draft | B5 |
+| `07-security-nfr.md` | 鉴权、限额、隐私、错误边界、许可隔离、性能、日志 | draft | B5 |
+| `08-acceptance.md` | 验收标准、测试用例、冒烟清单、需求可追溯矩阵 | draft | B6 |
+| `09-plan.md` | 里程碑、任务拆分、风险、编码启动条件 | draft | B6 |
 | `10-adr.md` | 架构决策记录 | draft（ADR-001–007） | B6 |
 | `11-open-questions.md` | 未定项与假设台账 | draft | B6 |
 

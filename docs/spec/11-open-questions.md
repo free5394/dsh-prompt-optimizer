@@ -13,6 +13,8 @@
 | OQ-07 | 「重新生成」是否保留上一版以便对比 | 不保留，只留最新一份（FR-20） | `02-flows.md` | 用户提出对比需求时再评估 |
 | OQ-08 | 草稿含引用 chip 时，替换会把 chip 降级为纯文本，是否可接受 | 可接受；仅在 `draftRev` 变化时弹确认，不额外提示 chip 丢失 | `02-flows.md`、`06-ui.md` | 若用户反馈 chip 丢失不可接受，改为「只插入不替换」或禁用替换 |
 | OQ-09 | 倒计时默认 5 秒是否需按用户群体分档 | 不分档，全局默认 5 秒 | `03-data-model.md` | 有使用数据后再评估 |
+| OQ-10 | 是否需要让用户强制指定模板语言（而非跟随界面语言） | 本期不提供，跟随宿主界面语言 | `05-templates.md` | 用户反馈中英混用影响使用后加配置项 |
+| OQ-11 | 卡片是否提供独立的「迭代」入口（对已生成结果继续修改） | 本期不提供；`iterate-general` 仅通过工具调用 | `05-templates.md`、`06-ui.md` | 迭代使用频率足够高时，在 `DONE` 态增加「继续优化」入口 |
 
 ## 2. 技术假设
 
@@ -20,7 +22,7 @@
 
 | 编号 | 假设 | 依据 | 若不成立的退路 |
 |---|---|---|---|
-| OQ-02 | 宿主 `webServer.register`、`llmModels`、`agentDefaultModel`、`tools.register`、`schemastery Config` 的签名与勘察一致 | `dsh-host-webserver`、`dsh-llm`、`dsh-tools` 的类型定义 | 按实测签名调整 `04-api.md` |
+| OQ-02 | 宿主 `webServer.register`、`connection.requestRejection`、`llmModels`、`agentDefaultModel`、`tools.register`、`schemastery Config` 的签名与勘察一致 | `dsh-host-webserver`、`dsh-llm`、`dsh-tools` 的类型定义 | 按实测签名调整 `04-api.md` |
 | OQ-03 | `shell.overlay` 可渲染自定义浮层；`conversation.input.left` 接受第三方按钮 | `dsh-client-ui-layout`、`dsh-cordis-client-runner` 槽位目录 | 入口退到命令通道，结果走对话流 |
 | OQ-04 | `useInput(s => s.draft)` 可读到草稿全文；`inputActions.setDraft(text)` 可整段写回且不触发额外副作用 | `contract/input.ts:306-326`、`input/facade.ts:229-237`、`slot-catalog.ts:1519` | 隐藏「替换」，只保留「复制 + 手动粘贴」 |
 

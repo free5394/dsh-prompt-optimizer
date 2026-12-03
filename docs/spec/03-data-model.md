@@ -14,7 +14,7 @@
 |---|---|---|---|---|---|
 | `defaultTemplateId` | `string` | `"user-basic"` | 必须是内置或用户模板 id；不存在时回退 `user-basic` 并告警一次 | 打开卡片时 | FR-06 |
 | `templateDir` | `string` | `"~/.dsh/prompt-optimizer/templates"` | 合法路径；不存在时视为空目录，不报错 | 每次列模板 / 重扫时 | FR-07 |
-| `maxInputChars` | `number` | `20000` | `1–200000` 的整数 | 每次请求前 | NFR-03 |
+| `maxInputChars` | `number` | `20000` | `1000–200000` 的整数 | 每次请求前 | NFR-03 |
 | `stream` | `boolean` | `true` | — | 每次请求时 | FR-14 |
 | `modelOverride` | `string \| null` | `null` | 形如 `provider/model`；`null` 表示使用会话默认模型 | 每次请求时 | FR-22 |
 | `countdownSeconds` | `number` | `5` | `0–60` 的整数；`0` = 立即开始 | 打开卡片时读取一次，不热更新 | FR-33 |
