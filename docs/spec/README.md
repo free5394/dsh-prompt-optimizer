@@ -41,6 +41,7 @@
 | `US-xx` | 用户故事 | `01-requirements.md` |
 | `FR-xx` | 功能需求（`FR-01`–`FR-42`，编号不连续，已删除的编号不复用） | `01-requirements.md`，被 `04`/`08` 引用 |
 | `NFR-xx` | 非功能需求 | `01-requirements.md`，被 `07` 引用 |
+| `S-xx` | 范围内能力 | `00-overview.md` |
 | `D-xx` | 明确不做项 | `00-overview.md` |
 | `AC-xx` | 验收标准 | `08-acceptance.md` |
 | `TC-xx` | 测试用例 | `08-acceptance.md` |

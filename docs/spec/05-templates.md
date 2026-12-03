@@ -49,7 +49,7 @@ interface MessageTemplate {
 | `system-basic` | 基础结构优化 / Basic system prompt | `system` | `originalPrompt`、`direction?` | 把原文改写为「角色 / 能力 / 规则 / 工作流程 / 初始化」结构 |
 | `system-format` | 通用优化（带输出格式要求） / Optimization with output format | `system` | `originalPrompt`、`direction?` | 在基础结构上强制定义输出格式、字段与长度 |
 | `system-analytical` | 分析式结构优化 / Analytical structuring | `system` | `originalPrompt`、`direction?` | 11 段式深度结构化，适合复杂系统提示词 |
-| `iterate-general` | 通用迭代 / General iteration | `iterate` | `lastOptimizedPrompt`、`iterateInput`、`direction?` | 在上一版基础上按修改要求增量更新，输出完整新版 |
+| `iterate-general` | 通用迭代 / General iteration | `iterate` | `lastOptimizedPrompt`、`iterateInput`（必填）、`direction`（同源） | 在上一版基础上按修改要求增量更新，输出完整新版 |
 
 ## 3. 变量与渲染
 
@@ -58,7 +58,7 @@ interface MessageTemplate {
 | `originalPrompt` | 全部 `user-*`、`system-*` | 待优化原文 | 必填；缺失则请求 `E_BAD_REQUEST` |
 | `lastOptimizedPrompt` | `iterate-general` | 上一版提示词 | 必填；取自请求体 `prompt` |
 | `iterateInput` | `iterate-general` | 本次修改要求 | 必填；取自请求体 `direction`，为空则 `E_BAD_REQUEST` |
-| `direction` | 全部 | 可选优化方向 | 渲染为空字符串 |
+| `direction` | 全部 | 可选优化方向 | 渲染为空字符串；`iterate-general` 中由 `iterateInput` 取值且必填 |
 
 **变量到请求体的映射**（服务端渲染时按此取值，接口只有一套字段）：
 
@@ -112,7 +112,7 @@ messages = [
 | 项 | 规则 |
 |---|---|
 | 内置模板 | 每份模板同时提供 `zh` 与 `en` 两套正文，结构一一对应，规则条目数量一致 |
-| 选择依据 | 跟随宿主界面语言（`zh*` → 中文，其余 → 英文）；用户可在设置中强制指定（本期不提供，登记 OQ-10） |
+| 选择依据 | 客户端在 `Accept-Language` 中携带界面语言，服务端据此选正文（`zh*` → 中文，其余 → 英文）；用户可在设置中强制指定（本期不提供，登记 OQ-10） |
 | 用户模板 | `name` / `description` 必须双语；`content` 只存一份，语言由作者决定，不做机器翻译 |
 | 变量名 | 两种语言共用同一套变量名，不本地化 |
 | 验收 | NFR-05：7 个模板 × 2 种语言，缺一即验收失败 |

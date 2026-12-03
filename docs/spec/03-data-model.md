@@ -104,25 +104,24 @@ data: <json>
 - `delta` 的 `text` 是增量，不是全量；客户端按 `requestId` 累积。
 - `done.text` 是完整结果，客户端以它为准覆盖累积值，避免丢帧导致的不一致。
 - 服务端每 15 秒发送一次 SSE 注释行 `: keep-alive`，防止中间层断连；客户端忽略注释行。
-- `stream=false` 时改为一次性 `application/json`：`{ requestId, text, usage? }` 或 `{ code, message }`。
+- `stream=false` 时改为一次性 `application/json`：成功为 `{ requestId, text, templateId, mode, durationMs, model, usage? }`，失败为 `{ code, message, retryable }`；字段定义见 `04-api.md` §4.3。
 
 ## 5. 错误码
 
-| 错误码 | HTTP 状态 | 触发条件 | 用户可见文案（中文） | 卡片状态 | 是否可重试 |
+| 错误码 | HTTP 状态 | 触发条件 | 文案键 | 卡片状态 | 是否可重试 |
 |---|---|---|---|---|---|
-| `E_AUTH` | 403 | `requestRejection(req)` 判定未授权 | 会话鉴权失败，请刷新页面后重试 | `ERROR` | 是（刷新后） |
-| `E_BAD_REQUEST` | 400 | 参数缺失、`mode` 非法、模板不存在 | 请求参数有误：{detail} | `ERROR` | 否 |
-| `E_TOO_LONG` | 413 | `prompt.length > maxInputChars` | 内容超出 {max} 字符上限 | `ERROR` | 否（需缩短） |
-| `E_NO_MODEL` | 409 | 无可用默认模型或 `modelOverride` 不可用 | 未配置可用模型，请前往模型设置 | `ERROR` | 是（配置后） |
-| `E_MODEL_FAILED` | 502 | 模型调用异常、流中断、上游超时 | 模型调用失败：{detail} | `ERROR` | 是 |
-| `E_ABORTED` | 499 | 客户端主动 `abort()` | （不展示，静默丢弃） | `READY` | — |
-| `E_INTERNAL` | 500 | 插件内部未预期异常（兜底） | 插件内部错误，请重试 | `ERROR` | 是 |
+| `E_AUTH` | 403 | `requestRejection(req)` 判定未授权 | `error.auth` | `ERROR` | 否（刷新页面后重开卡片） |
+| `E_BAD_REQUEST` | 400 | 参数缺失、`mode` 非法、模板不存在 | `error.badRequest` | `ERROR` | 否 |
+| `E_TOO_LONG` | 413 | `prompt.length > maxInputChars` | `error.tooLong` | `ERROR` | 否（需缩短） |
+| `E_NO_MODEL` | 409 | 无可用默认模型或 `modelOverride` 不可用 | `error.noModel` | `ERROR` | 否（配置后重开卡片） |
+| `E_MODEL_FAILED` | 502 | 模型调用异常、流中断、上游超时 | `error.modelFailed` | `ERROR` | 是 |
+| `E_ABORTED` | 499 | 客户端主动 `abort()` | —（不展示） | `READY` | —（非错误） |
+| `E_INTERNAL` | 500 | 插件内部未预期异常（兜底） | `error.internal` | `ERROR` | 是 |
 
-`{max}` 取配置 `maxInputChars`，`{detail}` 取服务端 `message`；两者都由客户端插值，不做二次包装。
+文案键的完整中英文见 `06-ui.md` §7；`{max}` 取配置 `maxInputChars`，由客户端插值。HTTP 状态与可重试语义以 `04-api.md` §6 为准。
 
 **文案约定**：
 
-- `{detail}` 取自服务端 `message`，客户端只做插值，不再二次包装。
 - 所有文案走 locale 文件，中英各一份（FR-25）。
 - `E_ABORTED` 是内部信号，不作为错误展示，避免用户主动停止后看到红色报错。
 
@@ -141,9 +140,9 @@ data: <json>
 | 字段 | 来源 | 说明 |
 |---|---|---|
 | `prompt` | 卡片 `snapshot.text` | 打开卡片时读取的草稿原文；重新生成也用它 |
-| `mode` | 当前模板的 `mode` | `user` / `system` |
+| `mode` | 当前模板的 `mode` | `user` / `system` / `iterate` |
 | `templateId` | 卡片 `templateId` | 必须存在于模板库 |
-| `direction` | 卡片 `direction` | 可空 |
+| `direction` | 卡片 `direction` | 可空；`mode=iterate` 时必填 |
 | `modelOverride` | 配置项 | 可空，空则用会话默认模型 |
 
 响应侧只使用 §4 的 SSE 帧与 §5 的错误码，不额外定义字段。

@@ -101,7 +101,7 @@
 
 | 场景 | 降级策略 |
 |---|---|
-| Client 组件渲染异常 | React Error Boundary 捕获，卡片位置显示一行「插件加载失败，请刷新页面」，slot 其余内容正常（NFR-08、FR-29） |
+| Client 组件渲染异常 | React Error Boundary 捕获，卡片位置显示一行 `error.boundary` 文案（`06-ui.md` §7），slot 其余内容正常（NFR-08、FR-29） |
 | `GET /templates` 失败 | 卡片进入 `ERROR`，提供「重试」；不阻塞输入框使用 |
 | `POST /optimize` 返回非 SSE | 按 JSON 错误体解析；无 JSON 时按网络错误处理 |
 | SSE 不被中间层支持 | 客户端可请求 `stream=false` 降级为一次性 JSON（设置项默认开启流式，失败后本次自动重试一次非流式） |
@@ -150,7 +150,7 @@
 
 | NFR | 落点 |
 |---|---|
-| NFR-01 零配置可用 | §9 性能、`06-ui.md` §11 默认值 |
+| NFR-01 零配置可用 | `03-data-model.md` §1 默认值、`06-ui.md` §11 |
 | NFR-02 首字延迟 | §9 |
 | NFR-03 输入上限 | §3 |
 | NFR-04 离线可用 | §1、§9（无外部网络） |
@@ -160,5 +160,5 @@
 | NFR-08 容错 | §8 |
 | NFR-09 隐私 | §6 |
 | NFR-10 体积 | §9 |
-| NFR-11 倒计时精度 | §9 |
-| NFR-12 替换原子性 | §4、`02-flows.md` §6 |
+| NFR-11 倒计时精度 | `02-flows.md` §3、§9 |
+| NFR-12 替换原子性 | `02-flows.md` §6 |

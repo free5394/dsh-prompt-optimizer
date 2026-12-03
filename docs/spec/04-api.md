@@ -100,7 +100,7 @@
 | `prompt` | `string` | 是 | `trim()` 后长度 1–`maxInputChars` | 待优化原文；保留首尾之外的全部空白 |
 | `mode` | `'user' \| 'system' \| 'iterate'` | 是 | 枚举 | 与 `templateId` 所属 `mode` 不一致时返回 `E_BAD_REQUEST` |
 | `templateId` | `string` | 否 | 已存在的模板 id | 显式提供时其 `mode` 必须与请求一致，否则 `E_BAD_REQUEST`；缺省取配置 `defaultTemplateId`，若该默认模板 `mode` 与请求不一致，回退到同 `mode` 的首个内置模板 |
-| `direction` | `string` | 否 | ≤ 500 字符 | 优化方向；`trim()` 后为空视为未提供 |
+| `direction` | `string` | 否（`mode=iterate` 时必填） | ≤ 500 字符 | 优化方向；`trim()` 后为空视为未提供，但 `mode=iterate` 时为空返回 `E_BAD_REQUEST` |
 | `stream` | `boolean` | 否 | 默认 `true` | `false` 时返回一次性 JSON，用于客户端降级 |
 
 ### 4.2 流式响应（默认）
@@ -199,7 +199,7 @@ X-Accel-Buffering: no
 | `E_AUTH` | `403` | 宿主 `requestRejection` 判定会话无效 | 否（刷新页面） | `error.auth` |
 | `E_NO_MODEL` | `409` | 无可用模型，或 `modelOverride` 指向不可用模型 | 否（去设置） | `error.noModel` |
 | `E_TOO_LONG` | `413` | `prompt` 字符数超过 `maxInputChars` | 否 | `error.tooLong` |
-| `E_ABORTED` | `499` | 客户端主动停止或断开 | 是（重新发起） | —（静默丢弃，不展示） |
+| `E_ABORTED` | `499` | 客户端主动停止或断开 | —（非错误，用户可重新开始） | —（静默丢弃，不展示） |
 | `E_MODEL_FAILED` | `502` | 模型调用失败、流中断、上游 4xx/5xx | 是（重试） | `error.modelFailed` |
 | `E_INTERNAL` | `500` | 插件内部未预期异常（兜底，不属于六类用户错误） | 是 | `error.internal` |
 
@@ -228,7 +228,7 @@ X-Accel-Buffering: no
     "prompt": { "type": "string", "minLength": 1, "description": "待优化的提示词原文" },
     "mode": { "type": "string", "enum": ["user", "system", "iterate"], "description": "优化模式，决定可用模板组" },
     "templateId": { "type": "string", "description": "模板 id，省略时使用配置的默认模板" },
-    "direction": { "type": "string", "maxLength": 500, "description": "可选的优化方向" }
+    "direction": { "type": "string", "maxLength": 500, "description": "可选的优化方向；mode=iterate 时必填" }
   },
   "required": ["prompt", "mode"],
   "additionalProperties": false
@@ -260,6 +260,7 @@ X-Accel-Buffering: no
 | 超长判定 | `E_TOO_LONG`（413） | 抛 `E_TOO_LONG`，文案同 HTTP |
 | 默认模板 | 配置 `defaultTemplateId` | 同左；`mode` 不匹配时按 §4.1 回退 |
 | 结果用途 | 卡片展示、复制、替换 | 直接回给模型；不进入卡片 |
+| `mode=iterate` 的 `direction` | 必填，空则 `E_BAD_REQUEST` | 同左 |
 
 ## 8. Config 结构
 
@@ -323,7 +324,7 @@ X-Accel-Buffering: no
 
 | 项 | 约束 |
 |---|---|
-| `locale/zh.json`、`locale/en.json` | 必须含 `meta.title`、`meta.description` 与 `06-ui.md` §7 的全部文案键（不含 `error.aborted`：`E_ABORTED` 静默丢弃，无可见文案） |
+| `locale/zh.json`、`locale/en.json` | 必须含 `meta.title`、`meta.description` 与 `06-ui.md` §7 的全部文案键（`E_ABORTED` 静默丢弃，无对应文案键） |
 | `./icon` | PNG，≤ 256 KiB，正方形，建议 256 × 256 |
 | 导出键 | `./locale/*` 与 `./icon` 必须在 `exports` 中显式列出，否则宿主打包器无法解析 |
 
