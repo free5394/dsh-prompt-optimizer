@@ -1,0 +1,128 @@
+# DSH 0.2.2-rc.5 插件接口勘察
+
+> 状态：draft
+> 最后更新：2026-12-04
+> 输入材料：`.research/dsh-plugin-report.md`（714 行源码勘察）
+> 约定：下文 `DSH/` 指宿主安装目录 `.../node_modules/@deepseek-ai/dsh/`；行号以 0.2.2-rc.5 为准。
+
+本文件记录本插件依赖的宿主接口、可用扩展点与已知限制，是 `docs/spec/04-api.md`、`06-ui.md`、`07-security-nfr.md` 的事实依据。所有结论来自源码阅读，**未经运行时验证**，验证项见 §10。
+
+## §1 宿主版本与包结构
+
+- 宿主包：`@deepseek-ai/dsh`，本插件基线 `0.2.2-rc.5`；`engines.node >= 24.9.0`。
+- 宿主按功能拆成多个子包（`dsh-agent`、`dsh-llm`、`dsh-tools`、`dsh-host-webserver`、`dsh-client-ui-conversation`、`dsh-client-ui-renderer` 等），插件通过 Cordis 服务容器按名字取用，不直接 import 宿主实现包。
+- 客户端代码运行在受限沙箱，只能 `require` 白名单模块（见 §5.4），不得 import 宿主 Client 包。
+
+## §2 插件入口、bundle patch 与安装
+
+| 项 | 结论 |
+|---|---|
+| 插件形态 | npm 包 + `cordis.patch.yml` 插入行；`package.json` 需 `dsh.bundle.patch` 指向该文件 |
+| 入口 | `src/index.ts` 导出 `name`、`Config`、`apply(ctx)`；卸载逻辑挂在 `ctx.on('dispose')` |
+| 安装 | 只能通过 `plugin_manager install_bundle(target=<包目录绝对路径>)` 装进 profile；不支持直接改宿主源码 |
+| 客户端声明 | `package.json` 的 `dsh.client = { platform: 'web', immediately: true, inject: ['@deepseek-ai/dsh-client-ui-conversation'] }`，并导出 `./client` |
+| 静态资源 | `./locale/*.json`（中英文案）、`./icon`（≤ 256 KiB） |
+| 元数据 | 插件名与简介取自 locale 的 `meta.title` / `meta.description` |
+| 版本 pin | 发布须 pin `@deepseek-ai/dsh-*@0.2.2-rc.5` 与 `@deepseek-ai/cordis@~4.1.0`（peerDependencies） |
+
+## §3 工具注册
+
+- 注册 API：`ctx.tools.register(definition, options?)`，返回卸载函数。
+- `parameters` 与 `output.schema` 使用 **JSON Schema 风格**（非 zod）；`execute(args, exec)` 返回 `unknown`；`output.render(args, value)` 返回 `ContentBlock[]`。
+- 推荐用 `defineTool()` 获得类型推导：`DSH/dsh-tools/lib/types/schema.d.ts:248`。
+- 完整样例：`DSH/dsh-tool-todo/src/index.ts:136-189`（含参数、输出、渲染）。
+- 工具结果直接回到模型上下文；**不要**用它驱动 UI（UI 走客户端自建通道）。
+
+## §4 配置与本地存储
+
+- 配置：`export const Config = schemastery.z.object({...})`，宿主据此自动渲染设置页；字段支持 `description`、默认值与范围校验。
+- 配置读取为运行时快照，不监听变更；修改在下次请求/下次打开卡片时生效。
+- 私有数据：`ctx.storageDomain.open(defineDomain({ name, version, tables, global }))`，配合 zod 定义表结构；适合需要跨会话保留的小数据。
+- 本插件不使用持久化存储（卡片状态只在客户端内存），仅保留扩展位。
+
+## §5 客户端槽位与渲染约束
+
+### 5.1 可用槽位
+
+| 槽位 | 用途 | 关键事实 |
+|---|---|---|
+| `conversation.input.left` | 输入框左侧工具区，放优化按钮 | `standardProps` 含 `inputActions: InputActions`（`DSH/dsh-cordis-client-runner/src/client/slot-catalog.ts:1479-1533`，`1520` 行） |
+| `shell.overlay` | 根级浮层，放卡片 | `DSH/dsh-client-ui-layout/src/client/index.ts:107`；顶层渲染，`z-index: 20`，容器 `pointer-events: none`、子元素 `auto`；官方 15+ 处使用 |
+| `conversation.composer` | 整体接管输入区 | 选举式替换（`dsh-client-ui-renderer/src/client/registry.ts:93-96`），`owner` props 仅 `{sessionId, session, pendingInteraction}`（`dsh-client-ui-conversation/src/client/contract/slots.ts:651-659`），**读不到也写不了居民草稿**；官方 4 个用例全是模态场景 |
+
+**结论**：本插件用 `conversation.input.left` 放入口按钮，用 `shell.overlay` 放卡片；不接管 `conversation.composer`。
+
+### 5.2 草稿读写
+
+| 能力 | API | 位置 |
+|---|---|---|
+| 读草稿 | `useInput(s => s.draft)` | `slot-catalog.ts:1519`；`InputState` 见 `contract/input.ts:306-326`（`draft` 308、`draftRev` 312、`phase` 319） |
+| 写草稿 | `inputActions.setDraft(text)` | 声明 `contract/input.ts:282`，实现 `input/facade.ts:229-237`：整段替换、合并 undo、光标落结尾、**清除引用 chip** |
+| 插入文本 | `inputActions.insertText(text)` | `contract/input.ts:280`；`adjudicating/submitting/sending` 阶段被拒（`input/facade.ts:151-154`） |
+| 其它 | `insertQuote`、`captureInsertion`、`persistDraft`、`addAttachments`、`removeAttachment`、`pruneAttachments`、`submit` | `contract/input.ts:264-293`；**没有 `getDraft`** |
+
+### 5.3 渲染与交互约束
+
+- 浮层必须 portal 到 `document.body`：docked composer 会裁切（`slot-catalog.ts:1482-1483`）。
+- Tooltip 用 `@deepseek-ai/dsh-client-ui-primitives` 的 `Tooltip`；官方用法 `skeleton/InputBar.tsx:20`（import）、`506-519`（`<Tooltip label side="top" delayMs={500} portal>`）。
+- 样式只取 `--dsw-alias-*` token；组件抛错会让整个 slot 空白，必须加 ErrorBoundary。
+
+### 5.4 客户端可 require 的模块（仅 11 个）
+
+`react`、`react/jsx-runtime`、`react-dom`、`react-dom/client`、`@deepseek-ai/cordis`、`zod`、`@tanstack/react-virtual`、`@deepseek-ai/dsh-client-store`、`@deepseek-ai/dsh-client-ui-slots`、`@deepseek-ai/dsh-client-ui-primitives`、`@deepseek-ai/dsh-client-ui-dockkit`。
+
+## §6 模型调用
+
+| 能力 | API | 位置 |
+|---|---|---|
+| 流式生成 | `ctx.llm.stream(GenerateOptions)` | `DSH/dsh-llm/lib/types/types.d.ts:538` |
+| 默认模型 | `ctx.agentDefaultModel.currentSelection()` → `{ provider, model, reasoningEffort? }` | 由宿主解析，插件不接触 API key |
+| system 段 | `ctx.systemPrompt.section({ name, order, text })` | 用于给 agent 注入说明，不适合放优化结果 |
+| 发送前钩子 | Host waterfall `agent/pre-step`，payload `{ agent, messages, turn, step, signal, modelSelection }`，可返回 `{ kind: 'reject' }` 或 `{ kind: 'enter', messages }` | `DSH/dsh-agent/lib/types/runtime-types.d.ts:340`；可整体替换用户消息，但**没有客户端「按下发送」拦截点** |
+
+**结论**：优化调用直接走 `ctx.llm.stream`，与卡片展示解耦；不使用 `agent/pre-step` 自动改写。
+
+## §7 HTTP 路由、SSE 与鉴权
+
+- 注册：`ctx.webServer.register({ kind: 'exact', path, handler })`（`DSH/dsh-host-webserver/lib/types/index.d.ts:39-45`、`188`）。
+- handler 签名：`(req: IncomingMessage, res: ServerResponse) => void | Promise<void>`。
+- SSE 官方范例：`DSH/dsh-client-hmr/src/index.ts:181-194`；响应头 `text/event-stream`、`no-cache`、`keep-alive`；`res.write()` 推帧，`res.on('close')` 清理。
+- 鉴权：`ctx.get('connection').requestRejection(req)`，非 `undefined` 时直接结束响应；官方用法 `DSH/dsh-host-open-in-app/src/index.ts:85`。
+- 会话 cookie：HttpOnly，名字 `dsh-auth-<base64url(sha256(authority))>`，`Path=/`、`SameSite=Strict`；同源 `fetch` 自动携带。
+- 无 CORS 支持：跨源请求不带 cookie，等于天然拒绝。
+
+## §8 命令通道与 Remote/Typert 限制
+
+| 通道 | 可用性 | 说明 |
+|---|---|---|
+| Typert Remote | 第三方基本不可用 | `@Remote` 只是标记，需 `dsh-typert-generator` 生成 `./typert` 与 `./remote`；npm 仅 `0.0.1-rc.1`，与 0.2.2 版本线不同 |
+| 命令 | 可用 | 客户端 `ctx.remote.commands.execute(agentId, '/x args', [], signal)` ↔ Host `ctx.commands.register(def)`（`DSH/dsh-commands/src/index.ts:285`）；不经模型，返回 `RemoteResult<CommandExecution>` |
+| 自建 HTTP | 可用，推荐 | 见 §7；不受 Remote 生成管线限制 |
+| 工具调用 | 无 `ctx.tools.invoke` | 客户端不能直接调工具 |
+
+**命令通道的代价**：结果会渲染成对话流里的命令节点（`CommandNode.outcome{kind,text}`，`client-ui-chat/.../command.ts:50-71`），用户需滚动才看见；`recordInput: true` 还会把参数与结果写入会话记录。故仅作兜底。
+
+## §9 已知限制与坑
+
+1. 第三方不能新增 Remote 命名空间；客户端→Host 只能走命令或自建 HTTP。
+2. 无 portal 原语，浮层必须 portal 到 body 并自行处理层级与定位。
+3. `conversation.composer` 接管成本高（需复刻附件、@、队列、审批），且拿不到居民草稿。
+4. 客户端沙箱不允许 import 宿主 Client 包；组件异常会导致整个 slot 空白。
+5. `setDraft` 会清除引用 chip / quote chip，替换前需确认。
+6. docked composer 会裁切浮层；`shell.overlay` 的 `z-index: 20` 压得住主面板，压不住侧栏抽屉。
+7. 命令结果进入对话流，噪音大，不适合传输大文本。
+8. `agent/pre-step` 只能改消息，不能阻止客户端已发出的请求。
+9. 插件与宿主版本强绑定；跨 rc 版本升级需重新验证槽位与类型。
+
+## §10 待运行时验证清单
+
+1. `ctx.tools.register` 的 JSON Schema 是否与宿主校验器完全兼容（`defineTool` 样例为准）。
+2. `webServer.register` 的 `kind: 'exact'` 匹配规则（大小写、尾斜杠、query）。
+3. `requestRejection` 在插件路由中的实际返回与放行条件。
+4. `shell.overlay` 的 `pointer-events`、层级与宿主抽屉/弹窗的叠加关系。
+5. `conversation.input.left` 的 `inputActions` 是否在所有会话状态注入。
+6. `useInput` 的更新时机与 `draftRev` 递增语义。
+7. `setDraft` 对 chip、undo 栈、光标位置的真实影响。
+8. SSE 在宿主开发服务器（Vite）下是否被缓冲；必要时加 `X-Accel-Buffering: no`。
+9. `ctx.llm.stream` 的中止语义与错误类型（是否抛 `AbortError`）。
+10. 插件 bundle 的客户端产物是否被宿主正确加载（`dsh.client.immediately` 的时序）。
