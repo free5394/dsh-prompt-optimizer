@@ -12,7 +12,7 @@
 
 | 键 | 类型 | 默认值 | 取值约束 | 生效时机 | 对应需求 |
 |---|---|---|---|---|---|
-| `defaultTemplateId` | `string` | `"system-basic"` | 必须是内置或用户模板 id；不存在时回退 `system-basic` 并告警一次 | 打开卡片时 | FR-06 |
+| `defaultTemplateId` | `string` | `"user-basic"` | 必须是内置或用户模板 id；不存在时回退 `user-basic` 并告警一次 | 打开卡片时 | FR-06 |
 | `templateDir` | `string` | `"~/.dsh/prompt-optimizer/templates"` | 合法路径；不存在时视为空目录，不报错 | 每次列模板 / 重扫时 | FR-07 |
 | `maxInputChars` | `number` | `20000` | `1–200000` 的整数 | 每次请求前 | NFR-03 |
 | `stream` | `boolean` | `true` | — | 每次请求时 | FR-14 |
