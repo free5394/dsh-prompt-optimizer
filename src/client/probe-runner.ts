@@ -54,7 +54,37 @@ export function serverProbesUnavailable(reason: string): ProbeResult[] {
   return SERVER_PROBE_IDS.map((id) => probeResult(id, 'unknown', `探针请求失败：${reason}`))
 }
 
-/** 拉取服务端探针。 */
+/**
+ * 读取响应体并尝试按 JSON 解析；非 JSON（含空体）返回 `undefined`。
+ *
+ * 宿主拒绝同源请求时可能返回 HTML 错误页，直接 `response.json()` 会抛错，
+ * 把「鉴权生效」这个明确结论一起吞掉。
+ */
+async function readJsonBody(response: Response): Promise<unknown> {
+  try {
+    const text = await response.text()
+    if (text.trim().length === 0) return undefined
+    return JSON.parse(text) as unknown
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * 401/403 且响应体不是 JSON：只有鉴权探针能下结论，其余服务端探针无从评估。
+ *
+ * 非 JSON 的拒绝说明请求在进入业务路由前就被拦下了，不能据此判定
+ * `webServer.register`、`llm.stream` 等服务是否可用。
+ */
+function requestRejectedProbes(status: number): ProbeResult[] {
+  return SERVER_PROBE_IDS.map((id) =>
+    id === 'connection.requestRejection'
+      ? probeResult(id, 'fail', `requestRejection 返回 ${status}，响应体非 JSON；鉴权生效`)
+      : probeResult(id, 'unknown', `未评估：探针请求被 ${status} 拒绝`),
+  )
+}
+
+/** 拉取服务端探针：先看状态码，再决定是否解析响应体。 */
 export async function fetchServerProbes(signal?: AbortSignal): Promise<ProbeResult[]> {
   try {
     const response = await fetch('/dsh-prompt-optimizer/probe', {
@@ -62,13 +92,16 @@ export async function fetchServerProbes(signal?: AbortSignal): Promise<ProbeResu
       cache: 'no-store',
       signal,
     })
-    const payload: unknown = await response.json()
-    if (response.status === 401 || response.status === 403) {
+    const status = response.status
+    const payload = await readJsonBody(response)
+    if (status === 401 || status === 403) {
+      if (payload === undefined) return requestRejectedProbes(status)
       return SERVER_PROBE_IDS.map((id) =>
-        probeResult(id, 'fail', `requestRejection 返回 ${response.status}，同源请求被拒绝`),
+        probeResult(id, 'fail', `requestRejection 返回 ${status}，同源请求被拒绝`),
       )
     }
-    if (!response.ok) return serverProbesUnavailable(`HTTP ${response.status}`)
+    if (!response.ok) return serverProbesUnavailable(`HTTP ${status}`)
+    if (payload === undefined) return serverProbesUnavailable('响应体不是 JSON')
     return parseServerProbes(payload) ?? serverProbesUnavailable('响应缺少 probes 数组')
   } catch (error) {
     return serverProbesUnavailable(error instanceof Error ? error.message : String(error))
@@ -78,7 +111,7 @@ export async function fetchServerProbes(signal?: AbortSignal): Promise<ProbeResu
 /**
  * 读取输入框当前值；找不到时返回 null。
  *
- * 0.2.2-rc.5 的 composer 是 Lexical 驱动的 contenteditable
+ * 宿主 composer 是 Lexical 驱动的 contenteditable
  * （`[data-composer-input]`），不是 textarea，因此按 innerText 读取。
  */
 export function readComposerValue(anchor: HTMLElement | null): string | null {
@@ -143,7 +176,7 @@ export function runDomProbes(input: DomProbeInput): ProbeResult[] {
     probeResult(
       'useInput.draftRev',
       Number.isInteger(input.draftRev) && input.draftRev >= input.draftRevBaseline ? 'pass' : 'fail',
-      `draftRev 打开时=${input.draftRevBaseline}，当前=${input.draftRev}；写入探针时另由 setDraft 探针验证递增`,
+      `draftRev 可读且为整数：当前=${input.draftRev}，插件加载时基线=${input.draftRevBaseline}；递增验证由 setDraft 探针承担`,
     ),
   )
 
