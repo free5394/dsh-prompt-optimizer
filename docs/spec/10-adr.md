@@ -128,3 +128,28 @@
   - 保留「重新生成」按钮 —— 与「开始优化即新建组」语义重复，且会诱导用户以为只是重跑当前组，否决。
   - 版本树/分支合并 —— 交互与实现复杂度高，当前需求无分支场景，否决。
   - 历史持久化到磁盘 —— 引入草稿/结果明文落盘风险，违反 NFR-09，否决。
+
+---
+
+## ADR-009 TypeScript 目标版本选定 7.0.2，6.0.3 降为程序化 API 兜底
+
+- **状态**：已接受
+- **日期**：2026-12-04
+- **背景**：项目现装 `typescript@5.9.3`（`package.json` 声明 `^5.9.0`）。TypeScript 6.0 是过渡版本（默认值切换、弃用项转为硬错误），7.0 是 Go 原生移植（官方称 8–12x 提速），6.0.3 为 JS 编译器线终版（2026-04-16），7.0.2 为当前 `latest`（2026-07-08）。`09-plan.md` T-02 已把目标写成 `typescript@7` → `@typescript/native-preview` → `typescript@5` 三级回退，但 `@typescript/native-preview` 已冻结（最新 `7.0.0-dev.20260707.2`，官方把 nightly 移回 `typescript@next`），该回退链失效。需在「不升级 / 升 6.0.3 / 升 7.0.2」之间定一个目标版本。
+- **决策**：
+  - 目标版本定为 `typescript@^7.0.2`：锁 major，不锁 minor。
+  - 6.0.3 不作为目标版本；仅在出现程序化 API 需求时，以官方兼容包 `@typescript/typescript6`（`tsc6` 可执行 + 6.0 API）引入，不动主依赖。
+  - T-02 回退链改为 `7.0.2` → `6.0.3`（`@typescript/typescript6` alias）→ `5.9.3`，删除已冻结的 `@typescript/native-preview`。
+  - 本轮不并行预装 TS6，不引入 CI（CI 配置另开 issue 单独处理）。
+  - 源码与 `tsconfig` 不做改动：实测 0 改动即可通过全部门禁，故本决策不附带任何重构。
+- **后果**：
+  - 正面：`tsc --noEmit` 2,177 ms → 337 ms，声明发射 2,335 ms → 369 ms（本仓库实测约 6.5x）；24 个 `.d.ts` 与 5.9.3 逐字节相同（0 文件、0 字节差异）；`pnpm add -D typescript@7.0.2` 只增 2 个包（typescript 本体 + 1 个平台二进制），平台包无 install script，`pnpm-workspace.yaml` 的 `allowBuilds` 无需调整；T-02 当场可关闭。
+  - 负面：7.0 不提供 programmatic API（官方称 7.1 提供），包内亦无 `tsserver.js`；编辑器语言服务改由 TypeScript 7 LSP 扩展提供，不再随依赖走。7.1 恢复 API 后若本仓库开始消费，需重估一次 —— 新 API 形态可能与 6.0 的 JS API 不同。
+  - 约束：任何依赖 TS API 的工具（typescript-eslint 的 type-aware 规则、typedoc、tsup / rollup-plugin-dts / api-extractor、`ts.transform` 类代码生成）都必须经 `@typescript/typescript6` 引入 6.0 API，禁止把主依赖退回 6.x —— 退回会同时作废本次提速与配置收敛，并制造二次迁移。
+  - 约束：`typescript@7.0.2` 附带 20 个平台预编译包（win32-x64/arm64、linux-x64/arm/arm64/loong64/riscv64/s390x/ppc64/mips64el、darwin-x64/arm64、`*bsd`、aix、sunos）。新增 CI 或容器化时须确认目标平台在列表内。
+- **数据来源**：2026-12-04 在本仓库实测 —— 同一份 `tsconfig.json` 与 `tsconfig.build.json` 分别交给 5.9.3、6.0.3、7.0.2 执行 `--noEmit` 与声明发射，产物做 SHA256 逐文件比对；`pnpm add`、`tsc --version`、平台包 manifest 在独立临时目录验证。测试基线 112/112 通过（`tsx` 走 esbuild，与 TS 版本无关，仅作回归基线）。版本与发布日取自 npm registry（`typescript` dist-tags、`@typescript/typescript-win32-x64` 包体）；版本定位引自 TypeScript 6.0 release notes 与 7.0 发布公告。
+- **备选方案**：
+  - **不升级（留在 5.9.3）**：零成本零风险，但 T-02 永久悬空；5.9.3 是 5 线终版，6.0 起的默认值变更与硬错误都不会回填，迁移成本随时间上升 —— 否决。不是错，只是把成本推给未来的自己。
+  - **升 6.0.3**：被 7 支配 —— 付出与 7 相同的固定成本（改依赖、重跑门禁与发布验证），只换来噪声级提速（2,132 ms vs 2,177 ms，−2%）和一份注定被替代的 API；且 6 从未出现在 T-02 回退链里，属于自造第三条路 —— 否决。
+  - **直接跳 `typescript@next`（7.2.0-dev）**：dev 通道无发布保证 —— 否决。
+  - **同时并行预装 TS6 作 API 兜底**：当前无任何 API 消费者（全仓库 `from 'typescript'`、`require('typescript')`、`ts.createProgram` 等模式匹配 0 处；lint 为 oxlint，构建为 esbuild 直调，无 typedoc / api-extractor / tsup）—— 预装即无买家库存，改为按需引入。

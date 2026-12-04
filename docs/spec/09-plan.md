@@ -28,7 +28,7 @@
 | 编号 | 任务 | 依赖 | 产出 | 预估 |
 |---|---|---|---|---|
 | T-01 | 确认沙箱权限：git/npm 在 `danger-full-access` 下可写 `.git` 与 `node_modules`；记录最终权限方案 | — | 环境说明（README 开发者章节） | 0.25 |
-| T-02 | 验证 TypeScript 7 工具链：`typescript@7` → `@typescript/native-preview` → `typescript@5` 三级回退；确认 `--emit` 能力 | — | `tsconfig.json` + 构建脚本草案 | 0.5 |
+| T-02 | 验证 TypeScript 7 工具链：`typescript@7` → `@typescript/typescript6`（6.0.3）→ `typescript@5` 三级回退；确认声明发射能力（`--emitDeclarationOnly` 实测可用，结论见 ADR-009） | — | `tsconfig.json` + 构建脚本草案 | 0.5 |
 | T-03 | 最小 hello 插件装进测试 profile：验证 `plugin_manager install_bundle`、`cordis.patch.yml`、`dsh.client` 注入 | T-01 | 可加载的空插件 | 0.25 |
 
 ### M1 插件骨架
@@ -120,7 +120,7 @@ T-01 → T-02 → T-04 → T-05 → T-08 → T-10 → T-11 → T-13 → T-17 →
 
 | 编号 | 风险 | 概率 | 影响 | 应对 |
 |---|---|---|---|---|
-| R-01 | TypeScript 7 无法 `--emit` 或包不可得 | 中 | 构建失败 | 按 T-02 三级回退；源码与 tsconfig 不变 |
+| R-01 | TypeScript 7 无法声明发射或包不可得 | 低 | 构建失败 | 按 T-02 三级回退（7 → 6.0.3 兼容包 → 5）；源码与 tsconfig 不变；7.0.2 已实测发射 24 个 `.d.ts` 且与 5.9.3 逐字节相同（ADR-009） |
 | R-02 | 沙箱 ACL 阻止 `git`/`npm` 写盘 | 高 | 无法提交/安装 | 全程使用 `danger-full-access`；失败时改用宿主终端执行 |
 | R-03 | `webServer.register` 的 exact 路由行为与文档不符 | 中 | 路由 404 | T-03 阶段先做 spike；必要时改用前缀路由 + 自行匹配 |
 | R-04 | `conversation.input.left` 的 `inputActions` 未按预期注入 | 中 | 无法读草稿/替换 | 退化为「粘贴输入 + 只复制」，登记 OQ-04 |
@@ -139,7 +139,7 @@ T-01 → T-02 → T-04 → T-05 → T-08 → T-10 → T-11 → T-13 → T-17 →
 2. `docs/spec/` 全部文档状态由 `draft` 改为 `approved`（用户逐份确认或一次性确认）。
 3. `11-open-questions.md` 中 OQ-02、OQ-03、OQ-04 已完成运行时 spike 验证，结论写入文档。
 4. 沙箱权限方案确定（T-01 完成）。
-5. TypeScript 7 可用性确认（T-02 完成），或用户同意回退 TypeScript 5。
+5. TypeScript 7 可用性确认（T-02 已完成，结论见 ADR-009），或用户同意回退 TypeScript 5。
 6. 7 个模板正文通过人工审阅（中英对照、无 AGPL 雷同）。
 
 未满足上述条件时，任何「先写一点代码试试」的请求都视为对规格的偏离，需先回到文档。
