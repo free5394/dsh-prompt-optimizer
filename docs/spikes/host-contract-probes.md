@@ -1,0 +1,85 @@
+# 宿主契约探针实录（DSH 0.2.2-rc.5）
+
+> 日期：2026-12-04
+> 环境：Windows 11、Node v24.15.0、DSH 0.2.2-rc.5
+> 测试 profile：`po-web`（由 `dsh --profile po-web --from-default-profile web --dump-config` 初始化）
+> 测试服务：`dsh --profile po-web --port 3099 --no-open`
+
+本文件是 issue #1 的运行时证据记录。探针分两层：服务端 `GET /dsh-prompt-optimizer/probe` 读取 Cordis 服务句柄，客户端在真实浏览器中读取槽位、DOM 与 `useInput` 状态；SSE 由浏览器 `fetch` 逐帧计时。原始 JSON 与截图位于 `.scratch/ui-probe/`（本地工作区，已加入 `.gitignore`）。
+
+## 1. 安装生命周期
+
+| 步骤 | 命令 | 结果 |
+|---|---|---|
+| 安装 | `dsh plugin --profile po-web add .` | pnpm link 到本仓库；`dsh --profile po-web --dump-config` 出现 `# == dsh-prompt-optimizer` 与 `- id: dsh-prompt-optimizer / name: dsh-prompt-optimizer` |
+| 卸载 | `dsh plugin --profile po-web remove dsh-prompt-optimizer` | dump-config 输出 `patch: entry "dsh-prompt-optimizer" not found`，插件条目消失 |
+| 重装 | `dsh plugin --profile po-web add .` | dump-config 再次出现条目，且之前的 `config.countdownSeconds: 6` 保留 |
+
+插件管理器详情页显示「提示词优化」v0.1.0、状态「运行中」、代码来源 `link:D:\dev\works\github\free5394\dsh-prompt-optimizer`；设置页配置区显示完整 7 项。截图为 `.scratch/ui-probe/plugin-detail.png`、`.scratch/ui-probe/plugin-config.png`。
+
+## 2. 客户端与宿主契约探针
+
+自动化脚本：`scripts/ui-probe.mjs`（Edge headless，`playwright-core`）。原始结果：`.scratch/ui-probe/evidence.json` 与 `card-open.png`、`card-empty.png`、`card-closed.png`。
+
+| # | 探针 | 结果 | 证据 |
+|---|---|---|---|
+| 1 | `conversation.input.left` 槽位 | pass | 入口按钮 1 个，`aria-label="优化提示词"`，24×24 px |
+| 2 | `shell.overlay` 浮层槽位 | pass | 图层 `pointer-events=none`，子元素 `pointer-events=none` |
+| 3 | `useInput` 草稿读取 | pass | 草稿与输入框逐字符一致，长度 17（含换行） |
+| 4 | `draftRev` 单调递增 | pass | 输入两行文本后 `draftRev=17` |
+| 5 | `inputActions.setDraft` 写回 | pass | 空草稿写入探针文本后 `draftRev 18 → 19`，长度 17；`setDraft('')` 可清空 |
+| 6 | 卡片 portal 到 `document.body` | pass | 卡片 `parentElement === document.body` |
+| 7 | 卡片不遮挡输入区 | pass | 卡片 `151–435`，输入区 `443–557`，间隙 8 px |
+| 8 | `webServer.register` 路由注册 | pass | `ctx.webServer.register` 为函数，探针路由返回 200 |
+| 9 | `connection.requestRejection` 同源鉴权 | pass | 同源浏览器请求放行；方法存在且调用成功 |
+| 10 | `llm.stream` 流式调用 | pass | `ctx.llm.stream` 为函数 |
+| 11 | `llmModels` 服务 | **fail** | 0.2.2-rc.5 未暴露 `llmModels`；已确认降级为 `ctx.llm` 路由 |
+| 12 | `agentDefaultModel.currentSelection` | pass | 返回 `{"provider":"deepseek-official","model":"deepseek-flash"}` |
+| 13 | `tools.register` 工具注册 | pass | `ctx.tools.register` 为函数 |
+| 14 | `schemastery Config` 默认值 | pass | `schema.uid=869`；默认值 `{"defaultTemplateId":"user-basic","templateDir":"~/.dsh/prompt-optimizer/templates","maxInputChars":20000,"stream":true,"modelOverride":null,"countdownSeconds":5,"autoStart":true}` |
+| 15 | SSE 在宿主开发服务器下的分块到达 | pass | 帧数 3，首帧 132 ms，总耗时 376 ms；响应头含 `cache-control: no-cache, no-transform` 与 `x-accel-buffering: no` |
+
+补充 UI 证据：
+
+- Tooltip：hover 650 ms 后可见，文案「优化提示词」。
+- 卡片尺寸：`482×429 px`（CSS 宽 480 px，含左右各 1 px 边框）；`max-height: min(560px, 60vh)` 生效。
+- 空态：清空输入框后打开卡片，显示「请先在输入框输入提示词」与说明文字，`data-dsh-po-empty` 存在。
+- Esc：卡片关闭，`data-dsh-po-card` 数量归 0；焦点回到入口按钮（`focusAfterEscape=true`）。
+- 焦点循环：关闭按钮聚焦时 `Shift+Tab` 回绕到页脚「关闭」，再 `Tab` 回到头部「关闭」，卡片内焦点不逃逸。
+- 草稿比对：输入「第一行：界面探针\n第二行：保留换行」后，卡片 `data-draft-length=17`，`innerText` 与 `useInput` 草稿完全一致；`setDraft` 写入「第一行：验证草稿\n第二行：保留换行」后长度同为 17，`draftRev` 从打开时 0 递增到 17，写入后再 18 → 19。
+
+## 3. 设置页配置契约
+
+脚本：`scripts/ui-config-probe.mjs`，原始结果 `.scratch/ui-probe/config-evidence.json`，截图 `.scratch/ui-probe/plugin-config.png`。
+
+- 插件详情页出现 `[data-plugin-config]` 配置区，标题「配置」。
+- 7 个字段全部渲染，默认值：`user-basic`、`~/.dsh/prompt-optimizer/templates`、`20000`、`true`、空（`modelOverride=null`）、`5`、`true`。
+- `countdownSeconds=61` 被拒绝，提示「倒计时秒数 必须是 0–60 的整数。」；`countdownSeconds=0` 可保存（值为 0）；改为 `6` 后保存成功，`cordis.patch.yml` 对应条目写入 `config.countdownSeconds: 6`。
+- `modelOverride=bad-model` 被拒绝，提示「指定模型必须是 provider/model 形式」；清空后恢复 `null`。
+- 配置保存走宿主 `settings` 服务，无需重启插件；当前值在下一次打开卡片时读取。
+
+### 3.1 宿主契约偏差（已确认）
+
+1. **设置有自动渲染的错觉**：宿主不会仅凭 `export const Config` 自动生成设置页。必须在插件 bundle 的 `package.json` 中声明 `dsh.client`，并在客户端通过 `plugins.bundle.config` 槽位注册配置组件；`ConfigForm` 使用 `ctx.configForms.get('dsh-prompt-optimizer')` 读写表单。
+2. **volatile 字段**：`dsh-settings` 的 `volatileForm()` 只收集 `schemastery` 中带 `.volatile()` 标记的字段。七项配置全部加 `.volatile()` 后，`settings.describe()` 才返回该 entry 的 form；否则配置区会一直停在「正在读取配置…」。
+3. **Volatile 值不是普通原始值**：`new Config({})` 的字段是带 `get()` 与 `Symbol(cosmokit.volatile.write)` 的实时包装，`JSON.stringify` 得到 `{}`；读取默认值必须逐字段调用 `.get()`。`export const Config` 也不能标注为 `z<PromptOptimizerConfig>`（Volatile 类型不兼容），应由 `Config` 类型自身携带 `Volatile<T>` 或省略显式标注。
+
+## 4. 对开放问题的回写
+
+- **OQ-02**：`webServer.register`、`connection.requestRejection`、`llm.stream`、`agentDefaultModel.currentSelection`、`tools.register`、`schemastery Config` 的签名与源码勘察一致；`llmModels` 在 0.2.2-rc.5 中不存在，插件模型路由统一走 `ctx.llm.stream`，后续工单不得再依赖 `llmModels`。
+- **OQ-03**：`conversation.input.left` 与 `shell.overlay` 均可正常挂载第三方组件；`shell.overlay` 的图层本身 click-through，卡片必须 portal 到 `document.body` 才能避开 docked composer 的裁切。
+- **OQ-04**：`useInput(s => s.draft)` 可读全文且无防抖；`draftRev` 对外可读并在输入后递增；`inputActions.setDraft(text)` 可整段写回并递增 `draftRev`。`setDraft` 的 chip 清除行为未在本轮构造引用 chip 验证，保留为残余假设；空草稿时 Lexical `innerText` 返回 `"\n"`，客户端比对需归一化为空串。
+- **OQ-05**（会话切换自动关闭）：本轮未构造双会话切换，保留待后续运行时确认。
+
+## 5. 复现命令
+
+```powershell
+pnpm run typecheck
+pnpm run lint
+pnpm test
+pnpm run build
+dsh plugin --profile po-web add .
+dsh --profile po-web --port 3099 --no-open
+node scripts/ui-probe.mjs "http://127.0.0.1:3099/?token=<TOKEN>" .scratch/ui-probe
+node scripts/ui-config-probe.mjs "http://127.0.0.1:3099/?token=<TOKEN>" .scratch/ui-probe
+```

@@ -18,13 +18,13 @@
 
 ## 2. 技术假设
 
-以下假设来自源码勘察，未经宿主运行时实测；编码阶段第一步做 spike 验证。
+以下假设已于 2026-12-04 在 DSH 0.2.2-rc.5 测试 profile 中实测，完整证据见 `docs/spikes/host-contract-probes.md`。
 
-| 编号 | 假设 | 依据 | 若不成立的退路 |
+| 编号 | 假设 | 实测结果 | 若不成立的退路 |
 |---|---|---|---|
-| OQ-02 | 宿主 `webServer.register`、`connection.requestRejection`、`llmModels`、`agentDefaultModel`、`tools.register`、`schemastery Config` 的签名与勘察一致 | `dsh-host-webserver`、`dsh-llm`、`dsh-tools` 的类型定义 | 按实测签名调整 `04-api.md` |
-| OQ-03 | `shell.overlay` 可渲染自定义浮层；`conversation.input.left` 接受第三方按钮 | `dsh-client-ui-layout`、`dsh-cordis-client-runner` 槽位目录 | 入口退到命令通道，结果走对话流 |
-| OQ-04 | `useInput(s => s.draft)` 可读到草稿全文；`inputActions.setDraft(text)` 可整段写回且不触发额外副作用 | `contract/input.ts:306-326`、`input/facade.ts:229-237`、`slot-catalog.ts:1519` | 隐藏「替换」，只保留「复制 + 手动粘贴」 |
+| OQ-02 | 宿主 `webServer.register`、`connection.requestRejection`、`llmModels`、`agentDefaultModel`、`tools.register`、`schemastery Config` 的签名与勘察一致 | 除 `llmModels` 外全部通过；0.2.2-rc.5 未暴露 `llmModels`，模型调用统一走 `ctx.llm.stream` | 已按实测调整：后续工单不依赖 `llmModels` |
+| OQ-03 | `shell.overlay` 可渲染自定义浮层；`conversation.input.left` 接受第三方按钮 | 通过；`shell.overlay` 图层为 click-through，卡片需 portal 到 `document.body` | 入口退到命令通道，结果走对话流（不需要） |
+| OQ-04 | `useInput(s => s.draft)` 可读到草稿全文；`inputActions.setDraft(text)` 可整段写回且不触发额外副作用 | `draft` 无防抖、`draftRev` 严格递增、`setDraft` 可写回并递增 `draftRev` 均通过；chip 清除行为尚未构造引用 chip 验证 | 暂保留「替换」能力；若 chip 丢失不可接受，改为只插入不替换 |
 
 ## 3. 待验证清单（编码第 0 步）
 

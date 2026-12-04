@@ -266,7 +266,7 @@ X-Accel-Buffering: no
 
 ## 8. Config 结构
 
-宿主通过 `export const Config = schemastery.z.object({...})` 渲染设置页，字段与默认值见 `03-data-model.md` §1。接口层只读取运行时的配置快照，不监听变更事件；配置修改在**下一次请求/下一次打开卡片**时生效。
+宿主通过 `export const Config = schemastery.z.object({...})` 声明配置，字段与默认值见 `03-data-model.md` §1；设置页由插件注册到客户端 `plugins.bundle.config` 槽位的表单组件渲染（DSH 0.2.2-rc.5 不会仅凭 `Config` 自动生成控件）。接口层只读取运行时的配置快照，不监听变更事件；配置修改在**下一次请求/下一次打开卡片**时生效。
 
 | 键 | 接口层用途 |
 |---|---|

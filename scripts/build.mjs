@@ -1,0 +1,90 @@
+/**
+ * 构建脚本：服务端入口输出 ESM，客户端入口输出宿主可加载的 CJS 包装。
+ *
+ * 客户端包装形态与官方 bundle 一致：
+ * `window.__ModuleLoader__.load({ id, factory: (require) => { ...; return module.exports } })`。
+ * `require` 只接受宿主壳白名单里的模块，其余一律打进 bundle。
+ */
+
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import { build } from 'esbuild'
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const dist = resolve(root, 'dist')
+
+const CLIENT_EXTERNALS = [
+  'react',
+  'react/jsx-runtime',
+  'react-dom',
+  'react-dom/client',
+  '@deepseek-ai/cordis',
+  'zod',
+  '@tanstack/react-virtual',
+  '@deepseek-ai/dsh-client-store',
+  '@deepseek-ai/dsh-client-ui-slots',
+  '@deepseek-ai/dsh-client-ui-primitives',
+  '@deepseek-ai/dsh-client-ui-dockkit',
+]
+
+const SERVER_EXTERNALS = ['@deepseek-ai/dsh', '@deepseek-ai/cordis', '@deepseek-ai/schemastery']
+
+async function buildServer() {
+  await build({
+    entryPoints: [resolve(root, 'src/index.ts')],
+    outfile: resolve(dist, 'index.js'),
+    bundle: true,
+    format: 'esm',
+    platform: 'node',
+    target: 'node22',
+    external: SERVER_EXTERNALS,
+    sourcemap: false,
+    logLevel: 'info',
+  })
+}
+
+async function buildClient() {
+  const result = await build({
+    entryPoints: [resolve(root, 'src/client/index.tsx')],
+    outfile: resolve(dist, 'client.bundle.js'),
+    bundle: true,
+    write: false,
+    format: 'cjs',
+    platform: 'browser',
+    target: 'es2022',
+    jsx: 'automatic',
+    external: CLIENT_EXTERNALS,
+    define: { 'process.env.NODE_ENV': '"production"' },
+    sourcemap: false,
+    logLevel: 'info',
+  })
+  const body = result.outputFiles[0]?.text
+  if (body === undefined) throw new Error('客户端 bundle 为空')
+  const wrapped = [
+    '/* dsh-prompt-optimizer client bundle */',
+    'window.__ModuleLoader__.load({',
+    '  id: "dsh-prompt-optimizer",',
+    '  factory: (require) => {',
+    '    var module = { exports: {} };',
+    '    var exports = module.exports;',
+    body,
+    '    return module.exports;',
+    '  },',
+    '});',
+    '',
+  ].join('\n')
+  await writeFile(resolve(dist, 'client.js'), wrapped, 'utf8')
+}
+
+async function main() {
+  await mkdir(dist, { recursive: true })
+  await buildServer()
+  await buildClient()
+  const pkg = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'))
+  if (pkg.name !== 'dsh-prompt-optimizer') throw new Error('package.json name 不匹配')
+  process.stdout.write('构建完成：dist/index.js, dist/client.js\n')
+}
+
+await main()

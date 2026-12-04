@@ -1,0 +1,87 @@
+/**
+ * 客户端用到的宿主契约最小面。
+ *
+ * 这些类型不引用 `@deepseek-ai/dsh-client-*` 包：浏览器 bundle 只能 require
+ * 宿主壳提供的白名单模块，类型层也不引入未随宿主发布的依赖。字段名与
+ * `dsh-client-ui-conversation` 的 `InputState` / `InputActions` 保持一致。
+ */
+
+import type { ComponentType } from 'react'
+
+/** 翻译函数；键缺省时回退到中文词典。 */
+export type Translate = (key: string, params?: Record<string, string | number>) => string
+
+/** 输入框状态切片；只声明本插件读取的字段。 */
+export interface InputState {
+  /** 剪贴板文本投影，与 textarea.value 应逐字符一致。 */
+  readonly draft: string
+  /** 草稿版本号，每次变更严格递增。 */
+  readonly draftRev: number
+  /** 输入框阶段；非 plain 时入口按钮禁用。 */
+  readonly phase: 'plain' | 'adjudicating' | 'claimed' | 'submitting' | 'sending'
+}
+
+/** 输入框动作；本票只使用 setDraft 与 submit。 */
+export interface InputActions {
+  setDraft(text: string): void
+  submit(): void
+}
+
+/** 快照选择器 hook；选择器返回值变化时触发重渲染。 */
+export interface SnapshotSelectorHook<T> {
+  <S>(selector: (state: T) => S): S
+}
+
+/** 槽位组件拿到的标准 props（session scope）。 */
+export interface SessionSlotProps {
+  readonly useInput?: SnapshotSelectorHook<InputState>
+  readonly inputActions?: InputActions
+}
+
+/** 带 locale 的槽位 props。 */
+export interface LocalizedSlotProps extends SessionSlotProps {
+  readonly t?: Translate
+}
+
+/** 槽位注册选项；只声明本插件用到的字段。 */
+export interface SlotOptions {
+  readonly name: string
+  readonly id?: string
+  readonly key?: string
+  readonly order?: number
+  readonly locale?: string
+  readonly inject?: (...args: never[]) => Record<string, unknown>
+}
+
+/** 宿主配置表单快照；字段与 `dsh-client-ui-settings` 的 ConfigFormSnapshot 一致。 */
+export interface ConfigFormSnapshot<T> {
+  readonly status: 'loading' | 'ready' | 'unavailable'
+  readonly value: T | undefined
+  readonly base: unknown
+  readonly user: unknown
+  readonly revision: number | undefined
+  readonly writable: boolean
+}
+
+/** 宿主配置表单句柄；字段与 `dsh-client-ui-settings` 的 ConfigForm 一致。 */
+export interface ConfigFormHandle<T> {
+  getSnapshot(): ConfigFormSnapshot<T>
+  subscribe(listener: () => void): () => void
+  mutate(ops: readonly { op: 'set' | 'unset'; path: readonly string[]; value?: unknown }[], expectedRevision?: number): Promise<boolean>
+}
+
+/** 客户端 Cordis 上下文的最小面。 */
+export interface ClientContext {
+  effect(callback: () => (() => void) | void, label?: string): () => void
+  readonly locale: {
+    register(ns: string, dicts: Record<string, Record<string, string>>): () => void
+    bind(ns: string): Translate
+  }
+  readonly slots: {
+    inject(slotName: string, callback: () => () => void): () => void
+    register(options: SlotOptions, component: ComponentType<LocalizedSlotProps>): () => void
+  }
+  readonly configForms?: {
+    get<T>(namespace: string): ConfigFormHandle<T>
+  }
+}

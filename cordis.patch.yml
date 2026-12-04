@@ -1,0 +1,4 @@
+# DSH bundle 补丁：安装本包时把插件行插入 profile 的插件链。
+- insert:
+    - id: dsh-prompt-optimizer
+      name: dsh-prompt-optimizer

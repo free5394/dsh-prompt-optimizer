@@ -110,13 +110,13 @@
 
 ## 8. 关键假设
 
-以下假设未经宿主运行时实测（仅源码勘察），编码阶段第一步做 spike 验证；任一不成立则触发对应退路（见 `10-adr.md`）。
+以下假设已于 2026-12-04 在 DSH 0.2.2-rc.5 测试 profile 实测，结果见 `docs/spikes/host-contract-probes.md`。
 
-| 编号 | 假设 | 若不成立的退路 |
+| 编号 | 假设 | 实测结果 / 退路 |
 |---|---|---|
-| OQ-02 | 宿主 `webServer.register`、`llmModels`、`agentDefaultModel`、`tools.register`、`schemastery Config` 与勘察记录一致 | 按实测签名调整 `04-api.md` |
-| OQ-03 | 客户端 `shell.overlay` 可渲染，`conversation.input.left` 接受自定义按钮 | 入口退到命令通道，结果走对话流 |
-| OQ-04 | 客户端 `useInput(s => s.draft)` 能读到草稿全文，`inputActions.setDraft(text)` 能整段写回且不触发额外副作用 | 替换按钮隐藏，只保留「复制 + 手动粘贴」降级路径（FR-38） |
+| OQ-02 | 宿主 `webServer.register`、`llmModels`、`agentDefaultModel`、`tools.register`、`schemastery Config` 与勘察记录一致 | 除 `llmModels` 外全部通过；`llmModels` 不存在，模型调用统一走 `ctx.llm.stream` |
+| OQ-03 | 客户端 `shell.overlay` 可渲染，`conversation.input.left` 接受自定义按钮 | 通过；`shell.overlay` 为 click-through，卡片必须 portal 到 `document.body` |
+| OQ-04 | 客户端 `useInput(s => s.draft)` 能读到草稿全文，`inputActions.setDraft(text)` 能整段写回且不触发额外副作用 | `draft` / `draftRev` / `setDraft` 均通过；引用 chip 清除行为保留为残余假设 |
 
 ## 9. 变更记录
 

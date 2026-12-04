@@ -8,7 +8,7 @@
 
 ## 1. 配置项（Config）
 
-配置通过宿主 `schemastery` 的 `export const Config` 声明，由宿主设置页自动渲染。全部为全局配置，不区分会话。
+配置通过宿主 `schemastery` 的 `export const Config` 声明；每个字段必须带 `.volatile()` 才会进入宿主 `settings` 服务的可变表单，设置页由插件通过客户端 `plugins.bundle.config` 槽位注册的配置组件渲染（DSH 0.2.2-rc.5 实测契约，见 `docs/spikes/host-contract-probes.md`）。全部为全局配置，不区分会话。
 
 | 键 | 类型 | 默认值 | 取值约束 | 生效时机 | 对应需求 |
 |---|---|---|---|---|---|
