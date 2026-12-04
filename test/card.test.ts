@@ -1,0 +1,101 @@
+/**
+ * 卡片状态机单测：六相位迁移与错误保留。
+ */
+
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+
+import { canStart, createCardState, reduceCard, selectedVersion, type CardState } from '../src/shared/card.ts'
+
+const SNAPSHOT = { text: '帮我写一封邮件', rev: 3 }
+const CONFIG = { templateId: 'user-basic', mode: 'user' as const }
+
+function ready(): CardState {
+  return reduceCard(createCardState(SNAPSHOT, CONFIG), {
+    type: 'templates',
+    templates: [
+      { id: 'user-basic', name: { zh: '基础', en: 'Basic' }, description: { zh: '', en: '' }, mode: 'user', builtin: true, variables: [] },
+    ],
+  })
+}
+
+const REQUEST = { prompt: SNAPSHOT.text, mode: 'user' as const, templateId: 'user-basic', stream: true }
+
+describe('createCardState', () => {
+  it('空草稿进入 empty，非空进入 ready', () => {
+    assert.equal(createCardState({ text: '  ', rev: 0 }, CONFIG).phase, 'empty')
+    assert.equal(createCardState(SNAPSHOT, CONFIG).phase, 'ready')
+  })
+})
+
+describe('reduceCard', () => {
+  it('start 后进入 running 并记录 pending', () => {
+    const state = reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 })
+    assert.equal(state.phase, 'running')
+    assert.equal(state.pendingRun?.request.prompt, SNAPSHOT.text)
+    assert.equal(canStart(state), false)
+  })
+
+  it('delta 只追加到 running 状态', () => {
+    let state = reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 })
+    state = reduceCard(state, { type: 'delta', text: '你' })
+    state = reduceCard(state, { type: 'delta', text: '好' })
+    assert.equal(state.streamBuffer, '你好')
+    assert.equal(reduceCard(ready(), { type: 'delta', text: 'x' }).streamBuffer, '')
+  })
+
+  it('done 用完整文本建组，结果覆盖流缓冲', () => {
+    let state = reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 })
+    state = reduceCard(state, { type: 'accepted', requestId: 'req_1' })
+    state = reduceCard(state, { type: 'delta', text: '半截' })
+    state = reduceCard(state, { type: 'done', text: '完整结果', at: 2 })
+    assert.equal(state.phase, 'done')
+    assert.equal(state.streamBuffer, '')
+    assert.equal(state.groups.length, 1)
+    assert.equal(selectedVersion(state)?.text, '完整结果')
+    assert.equal(state.requestId, undefined)
+  })
+
+  it('无完整组时失败进入 error，有完整组时留在 done', () => {
+    const failed = reduceCard(reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 }), {
+      type: 'fail',
+      code: 'E_MODEL_FAILED',
+    })
+    assert.equal(failed.phase, 'error')
+    assert.equal(failed.errorCode, 'E_MODEL_FAILED')
+
+    let done = reduceCard(reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 }), {
+      type: 'done',
+      text: '结果',
+      at: 2,
+    })
+    done = reduceCard(done, { type: 'start', request: REQUEST, at: 3 })
+    done = reduceCard(done, { type: 'fail', code: 'E_INTERNAL' })
+    assert.equal(done.phase, 'done')
+    assert.equal(done.errorCode, 'E_INTERNAL')
+    assert.equal(selectedVersion(done)?.text, '结果')
+  })
+
+  it('本地预检失败不发请求也能进入 error', () => {
+    const state = reduceCard(ready(), { type: 'reject', code: 'E_TOO_LONG' })
+    assert.equal(state.phase, 'error')
+    assert.equal(state.errorCode, 'E_TOO_LONG')
+  })
+
+  it('stop 无历史回 ready，有历史回 done', () => {
+    assert.equal(reduceCard(reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 }), { type: 'stop' }).phase, 'ready')
+    let done = reduceCard(reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 }), {
+      type: 'done',
+      text: '结果',
+      at: 2,
+    })
+    done = reduceCard(done, { type: 'start', request: REQUEST, at: 3 })
+    assert.equal(reduceCard(done, { type: 'stop' }).phase, 'done')
+  })
+
+  it('close 清空在途请求', () => {
+    const state = reduceCard(reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 }), { type: 'close' })
+    assert.equal(state.phase, 'closed')
+    assert.equal(state.pendingRun, undefined)
+  })
+})

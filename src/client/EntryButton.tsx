@@ -2,14 +2,15 @@
  * 输入框左侧入口按钮。
  *
  * 只在 composer 处于 `plain` 阶段时可用；Tooltip 延迟 500ms，hover 与键盘
- * 聚焦都触发，点击后打开 {@link DraftCard}。
+ * 聚焦都触发，点击后打开优化卡片。
  */
 
 import { useEffect, useRef, useState } from 'react'
 
-import { DraftCard } from './DraftCard.tsx'
+import { CONFIG_DEFAULTS } from '../shared/config.ts'
+import { Card } from './Card.tsx'
 import { Tooltip } from './Tooltip.tsx'
-import type { InputState, LocalizedSlotProps, SnapshotSelectorHook } from './types.ts'
+import type { InputState, LocalizedSlotProps, RuntimeConfig, SnapshotSelectorHook } from './types.ts'
 
 const EMPTY_INPUT: InputState = { draft: '', draftRev: 0, phase: 'plain' }
 
@@ -18,17 +19,20 @@ const noopUseInput: SnapshotSelectorHook<InputState> = (selector) => selector(EM
 const TOOLTIP_DELAY_MS = 500
 
 /** 入口按钮。 */
-export function EntryButton({ useInput, inputActions, t }: LocalizedSlotProps) {
+export function EntryButton({ useInput, inputActions, t, config }: LocalizedSlotProps) {
   const useInputHook = useInput ?? noopUseInput
   const phase = useInputHook((state) => state.phase)
   const draft = useInputHook((state) => state.draft)
   const draftRev = useInputHook((state) => state.draftRev)
-  const draftRevBaseline = useRef(draftRev)
   const disabled = phase !== 'plain' || inputActions === undefined || t === undefined
-  const [open, setOpen] = useState(false)
+  const [snapshot, setSnapshot] = useState<{ draft: string; rev: number } | null>(null)
   const [tooltipVisible, setTooltipVisible] = useState(false)
   const buttonRef = useRef<HTMLButtonElement>(null)
   const timerRef = useRef<number | undefined>(undefined)
+  const latest = useRef({ draft, draftRev })
+  useEffect(() => {
+    latest.current = { draft, draftRev }
+  }, [draft, draftRev])
 
   const clearTimer = () => {
     if (timerRef.current !== undefined) {
@@ -67,7 +71,17 @@ export function EntryButton({ useInput, inputActions, t }: LocalizedSlotProps) {
   const toggle = () => {
     if (disabled) return
     setTooltipVisible(false)
-    setOpen((value) => !value)
+    setSnapshot((current) => {
+      if (current !== null) return null
+      return { draft: latest.current.draft, rev: latest.current.draftRev }
+    })
+  }
+
+  const open = snapshot !== null
+  const runtime: RuntimeConfig = config?.() ?? {
+    maxInputChars: CONFIG_DEFAULTS.maxInputChars,
+    defaultTemplateId: CONFIG_DEFAULTS.defaultTemplateId,
+    stream: CONFIG_DEFAULTS.stream,
   }
 
   return (
@@ -108,14 +122,18 @@ export function EntryButton({ useInput, inputActions, t }: LocalizedSlotProps) {
         </svg>
       </button>
       <Tooltip label={tooltip} anchor={buttonRef.current} visible={tooltipVisible && !open} />
-      {open && !disabled && inputActions !== undefined && t !== undefined ? (
-        <DraftCard
+      {open && inputActions !== undefined && t !== undefined ? (
+        <Card
           anchor={buttonRef.current ?? document.body}
           useInput={useInputHook}
           inputActions={inputActions}
           t={t}
-          draftRevBaseline={draftRevBaseline.current}
-          onClose={() => setOpen(false)}
+          initialDraft={snapshot.draft}
+          initialRev={snapshot.rev}
+          initialTemplateId={runtime.defaultTemplateId}
+          maxInputChars={runtime.maxInputChars}
+          streaming={runtime.stream}
+          onClose={() => setSnapshot(null)}
         />
       ) : null}
       <span className="dsh-po-draft-source" data-dsh-po-draft-source={draft.length} hidden />

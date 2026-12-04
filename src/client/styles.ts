@@ -337,4 +337,102 @@ export const STYLES = `
 .dsh-po-config__error {
   color: var(--dsw-alias-state-error-primary);
 }
+.dsh-po-select,
+.dsh-po-input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 12px;
+}
+.dsh-po-select:focus-visible,
+.dsh-po-input:focus-visible {
+  border-color: var(--dsw-alias-border-l1);
+  outline: 2px solid var(--dsw-alias-border-l1);
+  outline-offset: 1px;
+}
+.dsh-po-select:disabled,
+.dsh-po-input:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.dsh-po-counter {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-tertiary);
+  text-align: right;
+}
+.dsh-po-details > summary {
+  cursor: pointer;
+  margin-bottom: 6px;
+}
+.dsh-po-preview {
+  margin: 0;
+  max-height: 320px;
+  overflow: auto;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  font-family: var(--dsw-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.dsh-po-preview--original {
+  max-height: 120px;
+  color: var(--dsw-alias-label-secondary);
+}
+.dsh-po-group-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-secondary);
+}
+.dsh-po-status {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--dsw-alias-label-tertiary);
+}
+.dsh-po-banner {
+  margin-bottom: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 12%, transparent);
+  color: var(--dsw-alias-label-error);
+  font-size: 12px;
+  line-height: 18px;
+}
+.dsh-po-error-text {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-error);
+}
+.dsh-po-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+.dsh-po-link {
+  display: inline-block;
+  margin-top: 6px;
+  color: var(--dsw-alias-button-primary-fill);
+  font-size: 12px;
+  text-decoration: underline;
+}
+.dsh-po-card__footer {
+  justify-content: flex-start;
+}
 `
