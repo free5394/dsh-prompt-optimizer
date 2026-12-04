@@ -64,18 +64,6 @@ export const SERVER_PROBE_IDS = [
   'schemastery.Config',
 ] as const satisfies readonly ProbeId[]
 
-/** 客户端探针编号。 */
-export const CLIENT_PROBE_IDS = [
-  'slot.conversation.input.left',
-  'slot.shell.overlay',
-  'useInput.draft',
-  'useInput.draftRev',
-  'inputActions.setDraft',
-  'portal.card',
-  'card.positioning',
-  'sse.stream',
-] as const satisfies readonly ProbeId[]
-
 /** 构造一条探针记录；标题缺省取 {@link PROBE_TITLES}。 */
 export function probeResult(
   id: ProbeId,
@@ -110,11 +98,4 @@ export function draftsMatch(input: {
   readonly composerValue: string | null
 }): boolean {
   return input.composerValue !== null && input.draft === input.composerValue
-}
-
-/** 草稿长度的可读描述，空草稿与纯空白分开表达。 */
-export function describeDraft(draft: string): string {
-  if (draft.length === 0) return '空草稿'
-  if (draft.trim().length === 0) return `${draft.length} 字符（全为空白）`
-  return `${draft.length} 字符 / ${draft.split('\n').length} 行`
 }

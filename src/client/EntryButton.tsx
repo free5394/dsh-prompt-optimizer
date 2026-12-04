@@ -21,7 +21,6 @@ const TOOLTIP_DELAY_MS = 500
 export function EntryButton({ useInput, inputActions, t }: LocalizedSlotProps) {
   const useInputHook = useInput ?? noopUseInput
   const phase = useInputHook((state) => state.phase)
-  const draft = useInputHook((state) => state.draft)
   const draftRev = useInputHook((state) => state.draftRev)
   const draftRevBaseline = useRef(draftRev)
   const disabled = phase !== 'plain' || inputActions === undefined || t === undefined
@@ -118,7 +117,6 @@ export function EntryButton({ useInput, inputActions, t }: LocalizedSlotProps) {
           onClose={() => setOpen(false)}
         />
       ) : null}
-      <span className="dsh-po-draft-source" data-dsh-po-draft-source={draft.length} hidden />
     </>
   )
 }
