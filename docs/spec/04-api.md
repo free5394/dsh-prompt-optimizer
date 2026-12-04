@@ -97,11 +97,13 @@
 
 | 字段 | 类型 | 必填 | 约束 | 说明 |
 |---|---|---|---|---|
-| `prompt` | `string` | 是 | `trim()` 后长度 1–`maxInputChars` | 待优化原文；保留首尾之外的全部空白 |
-| `mode` | `'user' \| 'system' \| 'iterate'` | 是 | 枚举 | 与 `templateId` 所属 `mode` 不一致时返回 `E_BAD_REQUEST` |
-| `templateId` | `string` | 否 | 已存在的模板 id | 显式提供时其 `mode` 必须与请求一致，否则 `E_BAD_REQUEST`；缺省取配置 `defaultTemplateId`，若该默认模板 `mode` 与请求不一致，回退到同 `mode` 的首个内置模板 |
+| `prompt` | `string` | 是 | `trim()` 后长度 1–`maxInputChars` | 待优化原文。新建组时为打开卡片时的草稿快照全文；继续优化时为当前选中版本全文；服务端不区分来源，也不接收版本 id |
+| `mode` | `'user' \| 'system' \| 'iterate'` | 是 | 枚举 | `iterate` 仅由「继续优化」使用；与 `templateId` 所属 `mode` 不一致时返回 `E_BAD_REQUEST` |
+| `templateId` | `string` | 否 | 已存在的模板 id | 显式提供时其 `mode` 必须与请求一致，否则 `E_BAD_REQUEST`；缺省取配置 `defaultTemplateId`，若该默认模板 `mode` 与请求不一致，回退到同 `mode` 的首个内置模板（`iterate` 即 `iterate-general`） |
 | `direction` | `string` | 否（`mode=iterate` 时必填） | ≤ 500 字符 | 优化方向；`trim()` 后为空视为未提供，但 `mode=iterate` 时为空返回 `E_BAD_REQUEST` |
 | `stream` | `boolean` | 否 | 默认 `true` | `false` 时返回一次性 JSON，用于客户端降级 |
+
+**客户端版本概念不进入请求**：优化组、版本号、`baseVersionId`、历史组都只存在于客户端 `CardState`。服务端每次只看到 `prompt` / `mode` / `templateId` / `direction`；继续优化时由客户端把当前选中版本全文放入 `prompt`，固定 `mode=iterate`，并使用模态框选中的 `iterate` 模板（默认 `iterate-general`）。
 
 ### 4.2 流式响应（默认）
 
@@ -127,7 +129,7 @@ X-Accel-Buffering: no
 **约束**：
 
 1. `requestId` 在 `start` 中给出，同一流内所有帧一致；服务端生成，格式 `req_<26 位 base32>`。
-2. `done.text` 是**完整结果**，不是增量；客户端用它覆盖累积缓冲，避免丢帧导致内容缺失。
+2. `done.text` 是**完整结果**，不是增量；客户端用它覆盖累积缓冲，避免丢帧导致内容缺失。客户端据 `pendingRun` 决定它成为新优化组的 v1，还是当前组的 vN+1；服务端不感知版本号。
 3. `delta` 允许合并发送（同一 tick 内多段文本可合并为一帧），不保证与模型 token 一一对应。
 4. 每 15 秒无数据时发送注释帧 `: keep-alive\n\n`，防止中间代理断流。
 5. `done` 与 `error` 互斥且只出现一次；出现后服务端关闭流。
@@ -296,7 +298,7 @@ X-Accel-Buffering: no
   "engines": { "node": ">=24.9.0" },
   "peerDependencies": {
     "@deepseek-ai/dsh": ">=0.2.2-rc.5",
-    "@deepseek-ai/cordis": "~4.1.0"
+    "@deepseek-ai/cordis": ">=4.1.0 <5"
   },
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
@@ -364,7 +366,7 @@ async function optimize(req: OptimizeRequest, signal: AbortSignal, on: StreamHan
 }
 ```
 
-`toApiError` 读取统一错误体并映射为卡片 `ERROR` 状态；网络错误无响应体时按 `E_MODEL_FAILED` 处理。
+`toApiError` 读取统一错误体并映射为卡片错误：已有完整优化组时停留 `DONE` 并显示错误横幅，无任何完整组时才进入 `ERROR`；网络错误无响应体时按 `E_MODEL_FAILED` 处理。
 
 ## 12. 与其他文档的关系
 

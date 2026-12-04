@@ -77,11 +77,11 @@ Apply the change described in evidence.iterateInput to evidence.lastOptimizedPro
 
 | 变量 | 来源 | 约束 |
 |---|---|---|
-| `lastOptimizedPrompt` | 用户粘贴进输入框的上一版提示词（请求体 `prompt`） | 1–`maxInputChars` 字符 |
-| `iterateInput` | 用户在「优化方向」输入框填写的本轮要求（请求体 `direction`） | 1–500 字符；**必填**，为空返回 `E_BAD_REQUEST` |
+| `lastOptimizedPrompt` | 当前选中版本全文（继续优化请求体 `prompt`） | 1–`maxInputChars` 字符 |
+| `iterateInput` | 继续优化模态框的「本次修改要求」（请求体 `direction`） | 1–500 字符；**必填**，为空返回 `E_BAD_REQUEST` |
 | `direction` | 与 `iterateInput` 同源（服务端把 `direction` 同时渲染为两者） | 本模板中必填 |
 
-**注意**：卡片模板下拉的「迭代」组包含本模板。用户选中后，把上一版提示词粘贴进输入框、把本轮修改要求填进「优化方向」，再点「开始优化」即可；卡片不提供「结果→再优化」的一键入口（`11-open-questions.md` OQ-11）。
+**注意**：本模板**不在卡片主下拉展示**，仅由「继续优化」模态框使用。客户端以当前选中版本全文为 `prompt`、以模态框中的修改要求为 `direction`；不读取输入框，也不要求用户粘贴上一版（`06-ui.md` §14、`11-open-questions.md` OQ-11）。
 
 ## 5. 变更记录
 

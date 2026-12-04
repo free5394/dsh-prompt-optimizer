@@ -49,15 +49,15 @@ interface MessageTemplate {
 | `system-basic` | 基础结构优化 / Basic system prompt | `system` | `originalPrompt`、`direction?` | 把原文改写为「角色 / 能力 / 规则 / 工作流程 / 初始化」结构 |
 | `system-format` | 通用优化（带输出格式要求） / Optimization with output format | `system` | `originalPrompt`、`direction?` | 在基础结构上强制定义输出格式、字段与长度 |
 | `system-analytical` | 分析式结构优化 / Analytical structuring | `system` | `originalPrompt`、`direction?` | 11 段式深度结构化，适合复杂系统提示词 |
-| `iterate-general` | 通用迭代 / General iteration | `iterate` | `lastOptimizedPrompt`、`iterateInput`（必填）、`direction`（同源） | 在上一版基础上按修改要求增量更新，输出完整新版 |
+| `iterate-general` | 通用迭代 / General iteration | `iterate` | `lastOptimizedPrompt`、`iterateInput`（必填）、`direction`（同源） | 仅在「继续优化」中使用：以当前选中版本为上一版，按修改要求增量更新，输出完整新版 |
 
 ## 3. 变量与渲染
 
 | 变量 | 出现模板 | 含义 | 缺失时 |
 |---|---|---|---|
 | `originalPrompt` | 全部 `user-*`、`system-*` | 待优化原文 | 必填；缺失则请求 `E_BAD_REQUEST` |
-| `lastOptimizedPrompt` | `iterate-general` | 上一版提示词 | 必填；取自请求体 `prompt` |
-| `iterateInput` | `iterate-general` | 本次修改要求 | 必填；取自请求体 `direction`，为空则 `E_BAD_REQUEST` |
+| `lastOptimizedPrompt` | `iterate-general` | 上一版提示词 | 必填；取自请求体 `prompt`（继续优化时客户端传当前选中版本全文） |
+| `iterateInput` | `iterate-general` | 本次修改要求 | 必填；取自请求体 `direction`（继续优化模态框输入），为空则 `E_BAD_REQUEST` |
 | `direction` | 全部 | 可选优化方向 | 渲染为空字符串；`iterate-general` 中由 `iterateInput` 取值且必填 |
 
 **变量到请求体的映射**（服务端渲染时按此取值，接口只有一套字段）：
@@ -67,7 +67,7 @@ interface MessageTemplate {
 | `user` / `system` | `originalPrompt` | `direction` |
 | `iterate` | `lastOptimizedPrompt` | `iterateInput`（必填，同时作为 `direction` 渲染） |
 
-`iterate` 模式没有独立的「原文」概念，卡片把用户粘贴的上一版当作 `prompt`，把「本次修改要求」当作 `direction`（`06-ui.md` §10）。
+`iterate` 模式没有独立的「原文」概念：继续优化时，客户端把**当前选中版本全文**作为 `prompt`，把模态框里的「本次修改要求」作为 `direction`（`06-ui.md` §10、§14）。主下拉不展示 `iterate` 模板；`mode=iterate` 只由继续优化发起。
 
 **渲染规则**：
 
@@ -195,6 +195,6 @@ messages = [
 ## 9. 与其他文档的关系
 
 - 模板在请求中的字段：`03-data-model.md` §7、`04-api.md` §4.1
-- 模板选择器与方向输入的界面：`06-ui.md`
+- 模板选择器、方向输入与继续优化模态框：`06-ui.md` §9、§10、§14
 - 模板相关的验收用例：`08-acceptance.md`
 - 未定项：`11-open-questions.md` OQ-10（语言强制）
