@@ -15,11 +15,11 @@
 | M2 模板层 | 7 个内置模板 + 用户模板加载 | 模板模型、渲染、校验、单测 | 2.5 人日 |
 | M3 服务端 | 三条 HTTP 路由 + SSE + 模型调用 | `/templates`、`/optimize`、`/reload`、错误映射、接口测试 | 3 人日 |
 | M4 工具 | `optimize_prompt` 可用 | 工具定义、共用管线、工具测试 | 1 人日 |
-| M5 客户端 | 按钮、卡片、状态机、对照、替换 | Client 入口、组件、i18n、错误边界、组件测试 | 5 人日 |
+| M5 客户端 | 按钮、卡片、状态机、上下结果、版本链、历史、继续优化、替换 | Client 入口、组件、i18n、错误边界、组件测试 | 7.75 人日 |
 | M6 集成验收 | 装进真实 profile 跑通 | 安装冒烟、体积检查、手工验收 | 1.5 人日 |
 | M7 文档发布 | 使用说明与发布检查 | README、CHANGELOG、发布清单 | 1 人日 |
 
-合计 **16.25 人日**（等于 §2 任务明细逐项相加；单人开发，不含返工与外部阻塞）。
+合计 **19 人日**（等于 §2 任务明细逐项相加；单人开发，不含返工与外部阻塞）。
 
 ## 2. 任务拆分
 
@@ -78,15 +78,19 @@
 | T-24 | Client 入口：注册 `conversation.input.left` 槽位组件，确认 bundle 由宿主注入 | T-05 | `src/client/index.tsx` | 0.5 |
 | T-25 | 入口按钮：图标、`aria-label`、Tooltip、`phase !== 'plain'` 禁用 | T-24 | `EntryButton.tsx` | 0.25 |
 | T-26 | 卡片容器：portal、定位、遮罩、焦点管理 | T-25 | `Card.tsx` | 0.5 |
-| T-27 | 状态机：8 态迁移、`draftRev` 快照、清理副作用 | T-26 | `useCardMachine.ts` | 0.5 |
+| T-27 | 状态机：8 态迁移、`draftRev` 快照、优化组/版本链/`pendingRun` 不变量、清理副作用 | T-26 | `useCardMachine.ts` | 0.75 |
 | T-28 | 倒计时：时间戳计算、立即开始、停止、后台节流 | T-27 | `useCountdown.ts` | 0.25 |
 | T-29 | SSE 客户端：`fetch` + `ReadableStream` 解析、AbortController | T-27 | `useOptimize.ts` | 0.5 |
-| T-30 | 并排对照视图 + 纯文本视图 + 复制 | T-29 | `CompareView.tsx` | 0.5 |
+| T-30 | 上下结果区（原始可折叠 + 当前选中版本）+ 版本条 + 复制 | T-29 | `CompareView.tsx` | 0.75 |
 | T-31 | 替换：`setDraft`、`draftRev` 校验、确认弹窗、已替换回显 | T-30 | `ReplaceAction.tsx` | 0.25 |
 | T-32 | 模板选择器 + 优化方向输入 | T-26 | `TemplatePicker.tsx`、`DirectionInput.tsx` | 0.5 |
 | T-33 | i18n：locale 加载、键校验、语言切换 | T-24 | `i18n.ts` | 0.25 |
 | T-34 | 错误边界与降级：组件级 ErrorBoundary、HTTP 失败重试、非流式回退 | T-29 | `ErrorBoundary.tsx` | 0.25 |
-| T-35 | 客户端测试：状态机、倒计时、SSE 解析、替换确认 | T-27–T-31 | `test/client/*.test.tsx` | 0.75 |
+| T-35 | 客户端测试：状态机、倒计时、SSE 解析、替换确认、版本/历史/继续优化 | T-27–T-31、T-42–T-44 | `test/client/*.test.tsx` | 1 |
+| T-42 | 优化组与版本链：新建组、组内追加版本、版本切换、历史恢复、关闭清理 | T-27 | `useGroups.ts`、`GroupHistory.tsx` 状态部分 | 0.5 |
+| T-43 | 继续优化模态框：portal、基于版本预览、方向校验、iterate 模板条件显示、焦点与键盘 | T-26、T-42 | `ContinueDialog.tsx` | 0.5 |
+| T-44 | 历史优化区：默认折叠、历史组只读查看/复制、恢复为当前、当前组换入历史 | T-42 | `GroupHistory.tsx` | 0.5 |
+| T-45 | 补充测试：继续优化、版本切换、历史恢复/只读、有组失败保留、DONE 控件只影响下次 | T-42–T-44 | `test/client/*.test.tsx` | 0.5 |
 
 ### M6 集成验收
 
@@ -95,7 +99,7 @@
 | T-36 | 构建与体积：`npm run build`、统计 `dist/` ≤ 200 KB、检查 external | T-35 | 构建报告 | 0.25 |
 | T-37 | 安装到测试 profile：`plugin_manager install_bundle`、重启、入口可见 | T-36 | 安装记录 | 0.5 |
 | T-38 | 兼容性矩阵：0.2.2-rc.5 必测；后续 rc 版本记录差异 | T-37 | 兼容性表 | 0.25 |
-| T-39 | 手工验收：执行 `08-acceptance.md` §4 的 8 条冒烟 | T-37 | 验收记录 | 0.5 |
+| T-39 | 手工验收：执行 `08-acceptance.md` §4 的 10 条冒烟 | T-37 | 验收记录 | 0.5 |
 
 ### M7 文档发布
 
@@ -110,7 +114,7 @@
 T-01 → T-02 → T-04 → T-05 → T-08 → T-10 → T-11 → T-13 → T-17 → T-18 → T-22 → T-24 → T-26 → T-27 → T-29 → T-30 → T-35 → T-36 → T-37 → T-39 → T-41
 ```
 
-最长链为 M2 模板层与 M5 客户端；M3 可与 M2 后半段并行，M4 依赖 M3 完成。
+`T-42 → T-44 → T-35` 与 `T-42 → T-43 → T-35` 是 T-27 之后的并行分支，不改变最长链。最长链为 M2 模板层与 M5 客户端（版本链、继续优化、历史）；M3 可与 M2 后半段并行，M4 依赖 M3 完成。
 
 ## 4. 风险登记
 
