@@ -114,7 +114,7 @@
 
 | 编号 | 假设 | 实测结果 / 退路 |
 |---|---|---|
-| OQ-02 | 宿主 `webServer.register`、`llmModels`、`agentDefaultModel`、`tools.register`、`schemastery Config` 与勘察记录一致 | 除 `llmModels` 外全部通过；`llmModels` 不存在，模型调用统一走 `ctx.llm.stream` |
+| OQ-02 | 宿主 `webServer.register`、`llmModels`、`agentDefaultModel`、`tools.register`、`schemastery Config` 与勘察记录一致 | `agentDefaultModel`、`schemastery Config` 行为实测通过；`webServer.register`、`tools.register`、`connection.requestRejection`、`llm.stream` 仅核对句柄存在性；`llmModels` 不存在，模型调用统一走 `ctx.llm.stream` |
 | OQ-03 | 客户端 `shell.overlay` 可渲染，`conversation.input.left` 接受自定义按钮 | 通过；`shell.overlay` 为 click-through，卡片必须 portal 到 `document.body` |
 | OQ-04 | 客户端 `useInput(s => s.draft)` 能读到草稿全文，`inputActions.setDraft(text)` 能整段写回且不触发额外副作用 | `draft` / `draftRev` / `setDraft` 均通过；引用 chip 清除行为保留为残余假设 |
 
@@ -125,3 +125,4 @@
 | 2026-12-03 | 初版范围与术语 | B1 首次交付 |
 | 2026-12-04 | 交互重构：自动读取草稿、倒计时自动开始、随时停止、结果替换回输入框、按钮仅图标 | S-01/S-04/S-05 改写，新增 S-10/S-11 与 D-11/D-12；术语表补充 9 条 |
 | 2026-12-04 | 结果模型升级：上下对照、优化组与版本链、历史折叠/恢复、继续优化；移除重新生成与并排/纯文本切换 | S-05 扩写，D-03/D-12 调整，新增术语 4 条，ADR-008 |
+| 2026-12-04 | spike 实测回写：15 项探针、OQ-02/03/04 结论、`llmModels` 退路 | §8 关键假设改为实测结论；`11-open-questions.md` §2/§3 改写为核验结果，残余项收敛为 chip 清除与会话切换 |

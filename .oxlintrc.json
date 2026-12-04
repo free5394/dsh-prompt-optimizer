@@ -1,0 +1,23 @@
+{
+  // oxlint 支持 JSONC（allowComments），这里保留设置理由。
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["react"],
+  "env": {
+    "browser": true,
+    "node": true,
+    "es2024": true
+  },
+  "categories": {
+    "correctness": "error"
+  },
+  "rules": {
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "warn",
+    // React Compiler 的 refs 规则：本仓库用 ref 缓存最新草稿、并把测量出的
+    // DOM 节点交给 portal 定位，均为有意为之，规则会持续误报。
+    "react/refs": "off",
+    // 同属 Compiler 规则：Tooltip 需要在 layout effect 里测量后 setState，
+    // 探针卡在挂载时同步启动一次异步探测，也属于必要的外部同步。
+    "react/set-state-in-effect": "off"
+  }
+}

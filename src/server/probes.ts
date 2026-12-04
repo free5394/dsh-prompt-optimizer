@@ -44,7 +44,7 @@ export function runServerProbes(input: ServerProbeInput): ProbeResult[] {
 
   results.push(
     methodOf(input.webServer, 'register')
-      ? probeResult('webServer.register', 'pass', 'ctx.webServer.register 为函数，路由已注册')
+      ? probeResult('webServer.register', 'pass', 'ctx.webServer.register 为函数')
       : probeResult('webServer.register', 'fail', 'ctx.webServer 或 register 不存在'),
   )
 
@@ -63,7 +63,7 @@ export function runServerProbes(input: ServerProbeInput): ProbeResult[] {
 
   results.push(
     input.llmModels === undefined
-      ? probeResult('llmModels', 'fail', '0.2.2-rc.5 未暴露 llmModels 服务；降级为 ctx.llm 路由')
+      ? probeResult('llmModels', 'fail', '宿主未暴露 llmModels 服务；降级为 ctx.llm 路由')
       : probeResult('llmModels', 'pass', `llmModels 存在：${typeof input.llmModels}`),
   )
 

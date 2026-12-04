@@ -1,21 +1,40 @@
 /**
  * 服务端插件入口。
  *
- * 本票只承担两件事：
+ * 承担四件事：
  * 1. 提供 7 项配置的 schemastery 描述，让宿主设置页能渲染并持久化默认值；
- * 2. 暴露两条只读契约探针路由，供浏览器端记录 `webServer.register`、
- *    `requestRejection`、`llm`、`agentDefaultModel`、`tools.register` 与
- *    SSE 分块行为的真实结果。
- *
- * 真正的优化路由（`/templates`、`/optimize`、`/reload`）属于后续票，不在此实现。
+ * 2. 注册 `GET /templates`、`POST /optimize` 两条业务路由；
+ * 3. 保留 issue #1 的两条只读契约探针路由；
+ * 4. 把宿主的 `llm` / `agentDefaultModel` / `connection` 服务适配成路由层依赖。
  */
 
+import { readFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import z from '@deepseek-ai/schemastery'
 
+import { OPTIMIZE_PATH, TEMPLATES_PATH } from './shared/api.ts'
 import { CONFIG_DEFAULTS, CONFIG_KEYS, type PromptOptimizerConfig } from './shared/config.ts'
 import type { ProbeResult } from './shared/probes.ts'
 import { runServerProbes } from './server/probes.ts'
+import { sendJson } from './server/http.ts'
+import {
+  optimizeHandler,
+  templatesHandler,
+  type AgentDefaultModelLike,
+  type LlmLike,
+  type RouteDeps,
+} from './server/routes.ts'
+
+/** 插件版本；`dist/index.js` 与 `src/index.ts` 到 package.json 都是上一级。 */
+const PACKAGE_VERSION = ((): string => {
+  try {
+    const raw = readFileSync(new URL('../package.json', import.meta.url), 'utf8')
+    const parsed = JSON.parse(raw) as { version?: unknown }
+    return typeof parsed.version === 'string' ? parsed.version : '0.0.0'
+  } catch {
+    return '0.0.0'
+  }
+})()
 
 /**
  * 宿主 Cordis 上下文的最小面。
@@ -28,7 +47,12 @@ export interface HostContext {
   get?(serviceName: string): unknown
 }
 
-/** Cordis 函数插件名；profile 补丁里的 `name` 与包名一致。 */
+/**
+ * Cordis 函数插件名（插件树里的显示名）。
+ *
+ * 与包名 `dsh-prompt-optimizer` 不是同一个值：`cordis.patch.yml` 用包名加载
+ * 本插件，这里只标注插件自身。
+ */
 export const name = 'prompt-optimizer'
 
 /** 服务端需要的宿主服务；缺少时插件不加载，避免半可用状态。 */
@@ -84,35 +108,84 @@ function readService(ctx: HostContext, serviceName: string): unknown {
   return carrier.get?.(serviceName)
 }
 
-/** 同源鉴权；返回 401/403 时调用方直接结束响应。 */
-function rejectRequest(ctx: HostContext, req: IncomingMessage): 401 | 403 | undefined {
+/**
+ * 同源鉴权。
+ *
+ * 返回 401/403 表示宿主拒绝了这次请求；返回 503 表示鉴权能力本身不可用。
+ * 探针路由按「默认拒绝」处理：拿不到 `requestRejection` 时不能放行。
+ */
+function rejectRequest(ctx: HostContext, req: IncomingMessage): 401 | 403 | 503 | undefined {
   const connection = readService(ctx, 'connection') as
     | { requestRejection?: (request: IncomingMessage) => 401 | 403 | undefined }
     | undefined
-  return connection?.requestRejection?.(req)
+  const reject = connection?.requestRejection
+  if (typeof reject !== 'function') return 503
+  try {
+    return reject(req)
+  } catch {
+    return 503
+  }
 }
 
-/** 统一的 JSON 响应。 */
-function sendJson(res: ServerResponse, status: number, body: unknown): void {
-  const payload = JSON.stringify(body)
-  res.writeHead(status, {
-    'content-type': 'application/json; charset=utf-8',
-    'cache-control': 'no-store',
-    'content-length': Buffer.byteLength(payload),
-  })
-  res.end(payload)
+/** 只读路由的方法校验：非 GET 直接 405。 */
+function rejectMethod(req: IncomingMessage, res: ServerResponse): boolean {
+  if (req.method === 'GET') return false
+  sendJson(res, 405, { rejected: 405, reason: '探针路由只接受 GET' }, { allow: 'GET' })
+  return true
 }
 
 /**
- * 从 schema 实例读取默认值。
+ * 解开 Cordis 的 volatile 包装。
+ *
+ * 不同版本的宿主可能把配置值包成带 `get()` 的包装、带 `value` 的对象，或
+ * 两者嵌套；七项配置都是标量，这里逐层拆到标量为止。
+ */
+function unwrapConfigValue(value: unknown): unknown {
+  let current = value
+  for (let depth = 0; depth < 3; depth += 1) {
+    if (current === null || typeof current !== 'object') break
+    const holder = current as { get?: () => unknown; value?: unknown }
+    if (typeof holder.get === 'function') {
+      try {
+        current = holder.get()
+        continue
+      } catch {
+        return undefined
+      }
+    }
+    if ('value' in holder) {
+      current = holder.value
+      continue
+    }
+    break
+  }
+  return current
+}
+
+/**
+ * 读取单个配置值。
+
  *
  * `volatile()` 字段在 Cordis 中是带 `get()` 的实时包装；直接 JSON 序列化会得到
- * `{}`，所以这里逐个解包，读不到时回落到共享常量。
+ * `{}`，所以这里先尝试 `get()`，再退回普通属性与共享默认值。
  */
-function readConfigDefaults(): PromptOptimizerConfig {
-  const instance = new Config({}) as unknown as Record<string, { get?: () => unknown } | undefined>
-  const entries = CONFIG_KEYS.map((key: string) => [key, instance[key]?.get?.() ?? (CONFIG_DEFAULTS as unknown as Record<string, unknown>)[key]])
+function readConfigValue(source: unknown, key: string): unknown {
+  const holder = source as Record<string, unknown> | undefined
+  const value = holder?.[key]
+  const resolved = unwrapConfigValue(value)
+  if (resolved !== undefined) return resolved
+  return (CONFIG_DEFAULTS as unknown as Record<string, unknown>)[key]
+}
+
+/** 把 schema 实例或普通对象规范化为配置快照。 */
+function readConfig(source: unknown): PromptOptimizerConfig {
+  const entries = CONFIG_KEYS.map((key: string) => [key, readConfigValue(source, key)])
   return Object.fromEntries(entries) as unknown as PromptOptimizerConfig
+}
+
+/** 从 schema 实例读取默认值（探针用）。 */
+function readConfigDefaults(): PromptOptimizerConfig {
+  return readConfig(new Config({}))
 }
 
 /** 收集服务端探针读取的句柄与配置。 */
@@ -132,7 +205,12 @@ function collectProbeInput(ctx: HostContext) {
 /** 探针路由处理器。 */
 function probeHandler(ctx: HostContext) {
   return (req: IncomingMessage, res: ServerResponse): void => {
+    if (rejectMethod(req, res)) return
     const rejection = rejectRequest(ctx, req)
+    if (rejection === 503) {
+      sendJson(res, 503, { rejected: 503, reason: 'connection.requestRejection 不可用', probes: [] })
+      return
+    }
     if (rejection !== undefined) {
       sendJson(res, rejection, { rejected: rejection, probes: [] satisfies ProbeResult[] })
       return
@@ -145,7 +223,12 @@ function probeHandler(ctx: HostContext) {
 /** SSE 探针处理器：三帧、间隔 120ms，用于观察首帧到达时间。 */
 function streamHandler(ctx: HostContext) {
   return (req: IncomingMessage, res: ServerResponse): void => {
+    if (rejectMethod(req, res)) return
     const rejection = rejectRequest(ctx, req)
+    if (rejection === 503) {
+      sendJson(res, 503, { rejected: 503, reason: 'connection.requestRejection 不可用' })
+      return
+    }
     if (rejection !== undefined) {
       sendJson(res, rejection, { rejected: rejection })
       return
@@ -172,36 +255,39 @@ data: ${JSON.stringify({ index, at: Date.now() })}
   }
 }
 
-/** 插件主体：注册配置与探针路由。 */
-export function apply(ctx: HostContext): void {
-  const webServer = readService(ctx, 'webServer') as
-    | {
-        register: (route: {
-          kind: 'exact'
-          path: string
-          handler: (req: IncomingMessage, res: ServerResponse) => void
-        }) => () => void
-      }
-    | undefined
+/** 宿主 webServer 的最小面。 */
+interface WebServerLike {
+  register: (route: {
+    kind: 'exact'
+    path: string
+    handler: (req: IncomingMessage, res: ServerResponse) => void
+  }) => () => void
+}
+
+/** 插件主体：注册配置与业务/探针路由。 */
+export function apply(ctx: HostContext, config?: unknown): void {
+  const webServer = readService(ctx, 'webServer') as WebServerLike | undefined
   if (webServer === undefined) return
 
-  ctx.effect(
-    () =>
-      webServer.register({
-        kind: 'exact',
-        path: PROBE_PATH,
-        handler: probeHandler(ctx),
-      }),
-    `prompt-optimizer: GET ${PROBE_PATH}`,
-  )
+  const deps: RouteDeps = {
+    version: PACKAGE_VERSION,
+    config: () => readConfig(config),
+    llm: () => readService(ctx, 'llm') as LlmLike | undefined,
+    defaultModel: () => readService(ctx, 'agentDefaultModel') as AgentDefaultModelLike | undefined,
+    reject: (req) => rejectRequest(ctx, req),
+  }
 
-  ctx.effect(
-    () =>
-      webServer.register({
-        kind: 'exact',
-        path: PROBE_STREAM_PATH,
-        handler: streamHandler(ctx),
-      }),
-    `prompt-optimizer: GET ${PROBE_STREAM_PATH}`,
-  )
+  const routes: { path: string; handler: (req: IncomingMessage, res: ServerResponse) => void }[] = [
+    { path: PROBE_PATH, handler: probeHandler(ctx) },
+    { path: PROBE_STREAM_PATH, handler: streamHandler(ctx) },
+    { path: TEMPLATES_PATH, handler: templatesHandler(deps) },
+    { path: OPTIMIZE_PATH, handler: optimizeHandler(deps) },
+  ]
+
+  for (const route of routes) {
+    ctx.effect(
+      () => webServer.register({ kind: 'exact', path: route.path, handler: route.handler }),
+      `prompt-optimizer: ${route.path}`,
+    )
+  }
 }
