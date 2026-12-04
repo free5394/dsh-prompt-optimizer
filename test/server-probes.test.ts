@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import { CONFIG_DEFAULTS } from '../src/shared/config.ts'
+import { SERVER_PROBE_IDS } from '../src/shared/probes.ts'
 import { parseServerProbes, serverProbesUnavailable } from '../src/client/probe-runner.ts'
 import { configEvidence, runServerProbes, type ServerProbeInput } from '../src/server/probes.ts'
 
@@ -54,6 +55,28 @@ describe('runServerProbes', () => {
     const probe = results.find((result) => result.id === 'llmModels')
     assert.equal(probe?.status, 'fail')
     assert.match(probe?.evidence ?? '', /降级为 ctx\.llm/)
+  })
+
+  it('llmModels 证据不硬编码宿主版本号', () => {
+    const results = runServerProbes(fullInput({ llmModels: undefined }))
+    const evidence = results.find((result) => result.id === 'llmModels')?.evidence ?? ''
+    assert.doesNotMatch(evidence, /\d+\.\d+\.\d+/)
+    assert.match(evidence, /宿主未暴露 llmModels 服务/)
+  })
+
+  it('四条存在性判据的证据只陈述「为函数」，不声称行为已验证', () => {
+    const results = runServerProbes(fullInput())
+    const existenceOnly = [
+      ['webServer.register', 'ctx.webServer.register 为函数'],
+      ['connection.requestRejection', 'ctx.connection.requestRejection 为函数'],
+      ['llm.stream', 'ctx.llm.stream 为函数'],
+      ['tools.register', 'ctx.tools.register 为函数'],
+    ] as const
+    for (const [id, expected] of existenceOnly) {
+      const evidence = results.find((result) => result.id === id)?.evidence ?? ''
+      assert.equal(evidence, expected)
+      assert.doesNotMatch(evidence, /路由已注册|调用成功|放行/)
+    }
   })
 
   it('currentSelection 抛错时记录错误信息', () => {
@@ -133,6 +156,21 @@ describe('parseServerProbes', () => {
     assert.equal(parseServerProbes(null), undefined)
     assert.equal(parseServerProbes({ probes: [] }), undefined)
     assert.equal(parseServerProbes({ probes: 'x' }), undefined)
+  })
+
+  it('跳过缺少 evidence 的条目与非对象条目', () => {
+    const parsed = parseServerProbes({
+      probes: [null, 'x', { id: 'tools.register', status: 'pass' }, { id: 'llm.stream', status: 'pass', evidence: 'ok' }],
+    })
+    assert.deepEqual(parsed?.map((result) => result.id), ['llm.stream'])
+  })
+
+  it('四种合法状态都能通过', () => {
+    const states = ['pass', 'fail', 'unknown', 'skipped'] as const
+    const parsed = parseServerProbes({
+      probes: states.map((status, index) => ({ id: SERVER_PROBE_IDS[index], status, evidence: status })),
+    })
+    assert.deepEqual(parsed?.map((result) => result.status), [...states])
   })
 })
 

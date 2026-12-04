@@ -34,7 +34,7 @@ export interface ProbeResult {
   readonly evidence: string
 }
 
-/** 中文标题表；客户端卡片与服务端日志共用。 */
+/** 服务端结果的中文标题与兼容回退；客户端卡片已改用 locale 键。 */
 export const PROBE_TITLES: Record<ProbeId, string> = {
   'webServer.register': 'webServer.register 路由注册',
   'connection.requestRejection': 'connection.requestRejection 鉴权',
@@ -46,7 +46,7 @@ export const PROBE_TITLES: Record<ProbeId, string> = {
   'slot.conversation.input.left': 'conversation.input.left 槽位',
   'slot.shell.overlay': 'shell.overlay 浮层槽位',
   'useInput.draft': 'useInput 草稿读取',
-  'useInput.draftRev': 'draftRev 单调递增',
+  'useInput.draftRev': 'draftRev 可读且为整数',
   'inputActions.setDraft': 'inputActions.setDraft 写回',
   'portal.card': '卡片 portal 到 document.body',
   'card.positioning': '卡片不遮挡输入区',

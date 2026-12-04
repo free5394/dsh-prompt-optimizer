@@ -5,7 +5,7 @@
 > 测试 profile：`po-web`（由 `dsh --profile po-web --from-default-profile web --dump-config` 初始化）
 > 测试服务：`dsh --profile po-web --port 3099 --no-open`
 
-本文件是 issue #1 的运行时证据记录。探针分两层：服务端 `GET /dsh-prompt-optimizer/probe` 读取 Cordis 服务句柄，客户端在真实浏览器中读取槽位、DOM 与 `useInput` 状态；SSE 由浏览器 `fetch` 逐帧计时。原始 JSON 与截图位于 `.scratch/ui-probe/`（本地工作区，已加入 `.gitignore`）。
+本文件是 issue #1 的运行时证据记录。探针分两层：服务端 `GET /dsh-prompt-optimizer/probe` 读取 Cordis 服务句柄，客户端在真实浏览器中读取槽位、DOM 与 `useInput` 状态；SSE 由浏览器 `fetch` 逐帧计时。每行证据按「行为实测 / 句柄存在性 / 脚本观测」标注强度，图例见 §2；只验证句柄是函数的项不据此声称行为正确。原始 JSON 与截图位于 `.scratch/ui-probe/`（本地工作区，已加入 `.gitignore`）。
 
 ## 1. 安装生命周期
 
@@ -21,23 +21,43 @@
 
 自动化脚本：`scripts/ui-probe.mjs`（Edge headless，`playwright-core`）。原始结果：`.scratch/ui-probe/evidence.json` 与 `card-open.png`、`card-empty.png`、`card-closed.png`。
 
-| # | 探针 | 结果 | 证据 |
-|---|---|---|---|
-| 1 | `conversation.input.left` 槽位 | pass | 入口按钮 1 个，`aria-label="优化提示词"`，24×24 px |
-| 2 | `shell.overlay` 浮层槽位 | pass | 图层 `pointer-events=none`，子元素 `pointer-events=none` |
-| 3 | `useInput` 草稿读取 | pass | 草稿与输入框逐字符一致，长度 17（含换行） |
-| 4 | `draftRev` 单调递增 | pass | 输入两行文本后 `draftRev=17` |
-| 5 | `inputActions.setDraft` 写回 | pass | 空草稿写入探针文本后 `draftRev 18 → 19`，长度 17；`setDraft('')` 可清空 |
-| 6 | 卡片 portal 到 `document.body` | pass | 卡片 `parentElement === document.body` |
-| 7 | 卡片不遮挡输入区 | pass | 卡片 `151–435`，输入区 `443–557`，间隙 8 px |
-| 8 | `webServer.register` 路由注册 | pass | `ctx.webServer.register` 为函数，探针路由返回 200 |
-| 9 | `connection.requestRejection` 同源鉴权 | pass | 同源浏览器请求放行；方法存在且调用成功 |
-| 10 | `llm.stream` 流式调用 | pass | `ctx.llm.stream` 为函数 |
-| 11 | `llmModels` 服务 | **fail** | 0.2.2-rc.5 未暴露 `llmModels`；已确认降级为 `ctx.llm` 路由 |
-| 12 | `agentDefaultModel.currentSelection` | pass | 返回 `{"provider":"deepseek-official","model":"deepseek-flash"}` |
-| 13 | `tools.register` 工具注册 | pass | `ctx.tools.register` 为函数 |
-| 14 | `schemastery Config` 默认值 | pass | `schema.uid=869`；默认值 `{"defaultTemplateId":"user-basic","templateDir":"~/.dsh/prompt-optimizer/templates","maxInputChars":20000,"stream":true,"modelOverride":null,"countdownSeconds":5,"autoStart":true}` |
-| 15 | SSE 在宿主开发服务器下的分块到达 | pass | 帧数 3，首帧 132 ms，总耗时 376 ms；响应头含 `cache-control: no-cache, no-transform` 与 `x-accel-buffering: no` |
+证据类型图例（每一行只标一种，证据强度依次递减）：
+
+- **行为实测**：探针读取真实值并对其内容做断言（返回值、逐字符比对、矩形、逐帧计时）。
+- **句柄存在性**：只断言 `typeof ctx.X.Y === 'function'`，不调用、不验证行为。这类行不得据此声称该服务的行为已验证。
+- **脚本观测**：由 `scripts/ui-probe.mjs` 在真实宿主里额外记录的现象，不属于探针输出的判据，单列在 §2.1。
+
+| # | 探针 | 结果 | 证据类型 | 证据 |
+|---|---|---|---|---|
+| 1 | `conversation.input.left` 槽位 | pass | 行为实测 | 入口按钮已挂载：`button`（`aria-label="优化提示词"`、24×24 px 由脚本观测补充） |
+| 2 | `shell.overlay` 浮层槽位 | pass | 行为实测 | 图层 `pointer-events=none`；子元素 `pointer-events=none` 为记录值，不作判据 |
+| 3 | `useInput` 草稿读取 | pass | 行为实测 | 草稿与输入框逐字符一致，长度 17（含换行） |
+| 4 | `draftRev` 字段可读且为整数 | pass | 行为实测 | `draftRev` 可读且为整数：当前=17；递增验证由 `setDraft` 探针承担 |
+| 5 | `inputActions.setDraft` 写回 | pass | 行为实测 | 空草稿写入探针文本后 `draftRev 18 → 19`，长度 17；`setDraft('')` 可清空 |
+| 6 | 卡片 portal 到 `document.body` | pass | 行为实测 | 卡片 `parentElement === document.body` |
+| 7 | 卡片不遮挡输入区 | pass | 行为实测 | 卡片 `151–435`、输入区 `443–557`，两矩形不相交（8 px 为两矩形差） |
+| 8 | `webServer.register` 句柄 | pass | 句柄存在性 | `ctx.webServer.register` 为函数 |
+| 9 | `connection.requestRejection` 句柄 | pass | 句柄存在性 | `ctx.connection.requestRejection` 为函数 |
+| 10 | `llm.stream` 句柄 | pass | 句柄存在性 | `ctx.llm.stream` 为函数 |
+| 11 | `llmModels` 服务 | **fail** | 句柄存在性 | 宿主未暴露 `llmModels` 服务；降级为 `ctx.llm` 路由 |
+| 12 | `agentDefaultModel.currentSelection` | pass | 行为实测 | 返回 `{"provider":"deepseek-official","model":"deepseek-flash"}` |
+| 13 | `tools.register` 句柄 | pass | 句柄存在性 | `ctx.tools.register` 为函数 |
+| 14 | `schemastery Config` 默认值 | pass | 行为实测 | `schema.uid=869`；默认值 `{"defaultTemplateId":"user-basic","templateDir":"~/.dsh/prompt-optimizer/templates","maxInputChars":20000,"stream":true,"modelOverride":null,"countdownSeconds":5,"autoStart":true}` |
+| 15 | SSE 在宿主开发服务器下的分块到达 | pass | 行为实测 | 帧数 3，首帧 132 ms，总耗时 376 ms（`src/client/probe-runner.ts:237-241` 判 `帧数>=3` 且非整段缓冲） |
+
+统计：15 项 = 行为实测 10 项（#1–7、#12、#14、#15）+ 句柄存在性 5 项（#8–11、#13）。其中 #14 为逐项比对默认值，#4 只覆盖字段可读性，#15 由浏览器 `fetch` 逐帧计时（`src/client/probe-runner.ts:211-247`）。探针总数与服务端 7 项 + 客户端 8 项（`src/shared/probes.ts:57-77`）一致，卡片按同一列表渲染。
+
+
+
+### 2.1 脚本观测（不计入上表判据）
+
+`scripts/ui-probe.mjs` 在真实宿主里记录到、但探针本身不校验的现象：
+
+| 观察对象 | 观测结果 | 说明 |
+|---|---|---|
+| 探针路由可达性 | `GET /dsh-prompt-optimizer/probe` 返回 200 | 只证明路由在运行时可达，不证明 `register` 的行为符合契约 |
+| 同源鉴权放行 | 同源浏览器请求未被拒绝 | 只证明当前宿主下 `requestRejection` 未拦截，未构造跨源/未授权请求 |
+| SSE 响应头 | 含 `cache-control: no-cache, no-transform` 与 `x-accel-buffering: no` | 响应头由 `scripts/ui-probe.mjs` 记录，`runSseProbe` 不校验头部，只计时分块 |
 
 补充 UI 证据：
 
@@ -66,9 +86,9 @@
 
 ## 4. 对开放问题的回写
 
-- **OQ-02**：`webServer.register`、`connection.requestRejection`、`llm.stream`、`agentDefaultModel.currentSelection`、`tools.register`、`schemastery Config` 的签名与源码勘察一致；`llmModels` 在 0.2.2-rc.5 中不存在，插件模型路由统一走 `ctx.llm.stream`，后续工单不得再依赖 `llmModels`。
+- **OQ-02**：`agentDefaultModel.currentSelection` 与 `schemastery Config` 已按行为实测核对（返回真实选择、默认值逐项比对）；`webServer.register`、`connection.requestRejection`、`llm.stream`、`tools.register` 四条只核对句柄存在性，行为未逐条验证，脚本观测另见 §2.1；`llmModels` 在本轮实测的宿主中不存在（句柄存在性判据判 fail），插件模型路由统一走 `ctx.llm.stream`，后续工单不得再依赖 `llmModels`。
 - **OQ-03**：`conversation.input.left` 与 `shell.overlay` 均可正常挂载第三方组件；`shell.overlay` 的图层本身 click-through，卡片必须 portal 到 `document.body` 才能避开 docked composer 的裁切。
-- **OQ-04**：`useInput(s => s.draft)` 可读全文且无防抖；`draftRev` 对外可读并在输入后递增；`inputActions.setDraft(text)` 可整段写回并递增 `draftRev`。`setDraft` 的 chip 清除行为未在本轮构造引用 chip 验证，保留为残余假设；空草稿时 Lexical `innerText` 返回 `"\n"`，客户端比对需归一化为空串。
+- **OQ-04**：`useInput(s => s.draft)` 可读全文且无防抖；`draftRev` 对外可读且为整数（探针只校验可读性，递增由 `inputActions.setDraft` 探针验证）；`inputActions.setDraft(text)` 可整段写回并递增 `draftRev`。`setDraft` 的 chip 清除行为未在本轮构造引用 chip 验证，保留为残余假设；空草稿时 Lexical `innerText` 返回 `"\n"`，客户端比对需归一化为空串。
 - **OQ-05**（会话切换自动关闭）：本轮未构造双会话切换，保留待后续运行时确认。
 
 ## 5. 复现命令
