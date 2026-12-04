@@ -1,0 +1,57 @@
+/**
+ * 统一错误码。
+ *
+ * 服务端与客户端共用同一份码表：服务端决定 HTTP 状态与 `retryable`，客户端
+ * 用 `ERROR_I18N_KEY` 查本地化文案。码表顺序即判定优先级。
+ */
+
+import type { ErrorCode } from './api.ts'
+
+/** 判定优先级：鉴权 > 参数 > 长度 > 模板/模型解析 > 模型调用 > 内部。 */
+export const ERROR_CODES: readonly ErrorCode[] = [
+  'E_AUTH',
+  'E_BAD_REQUEST',
+  'E_NO_MODEL',
+  'E_TOO_LONG',
+  'E_ABORTED',
+  'E_MODEL_FAILED',
+  'E_INTERNAL',
+]
+
+/** 每个错误码的 HTTP 状态；已发 start 之后这些状态不再改变响应码。 */
+export const ERROR_STATUS: Record<ErrorCode, number> = {
+  E_BAD_REQUEST: 400,
+  E_AUTH: 403,
+  E_NO_MODEL: 409,
+  E_TOO_LONG: 413,
+  E_ABORTED: 499,
+  E_MODEL_FAILED: 502,
+  E_INTERNAL: 500,
+}
+
+/** 客户端展示用的 locale 键。 */
+export const ERROR_I18N_KEY: Record<ErrorCode, string> = {
+  E_BAD_REQUEST: 'error.badRequest',
+  E_AUTH: 'error.auth',
+  E_NO_MODEL: 'error.noModel',
+  E_TOO_LONG: 'error.tooLong',
+  E_ABORTED: 'error.aborted',
+  E_MODEL_FAILED: 'error.modelFailed',
+  E_INTERNAL: 'error.internal',
+}
+
+/** 判断未知字符串是否为合法错误码。 */
+export function isErrorCode(value: unknown): value is ErrorCode {
+  return typeof value === 'string' && (ERROR_CODES as readonly string[]).includes(value)
+}
+
+/** 是否允许用户直接重试。 */
+export const ERROR_RETRYABLE: Record<ErrorCode, boolean> = {
+  E_BAD_REQUEST: false,
+  E_AUTH: false,
+  E_NO_MODEL: false,
+  E_TOO_LONG: false,
+  E_ABORTED: false,
+  E_MODEL_FAILED: true,
+  E_INTERNAL: true,
+}

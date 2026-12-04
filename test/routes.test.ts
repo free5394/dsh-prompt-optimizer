@@ -1,45 +1,46 @@
 /**
- * 探针路由的单元测试。
- *
- * 意图：两条诊断探针路由必须「默认拒绝」——只接受 GET，鉴权能力缺失时返回 503，
- * 而不是静默放行。这里用 fake ctx 捕获 `webServer.register` 注册的 handler，
- * 再喂入构造出来的 req/res，验证状态码与响应头。
+ * 路由层单测：同源拒绝、清单不含正文、SSE 帧序列与非流式回退。
  */
 
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import { describe, it } from 'node:test'
 
-import { apply, PROBE_PATH, PROBE_STREAM_PATH, type HostContext } from '../src/index.ts'
+import { parseSse } from '../src/shared/sse.ts'
+import { CONFIG_DEFAULTS, type PromptOptimizerConfig } from '../src/shared/config.ts'
+import { optimizeHandler, templatesHandler, type LlmStreamChunk, type RouteDeps } from '../src/server/routes.ts'
 
-interface CapturedResponse {
-  status: number
-  headers: Record<string, string | number>
-  body: string
-  ended: boolean
-}
+const CONFIG: PromptOptimizerConfig = { ...CONFIG_DEFAULTS }
 
-interface Handler {
-  path: string
-  run: (req: FakeRequest, res: FakeResponse) => void
-}
-
-/** 最小的 IncomingMessage 替身：只需要 method 与 close 事件。 */
 class FakeRequest extends EventEmitter {
-  constructor(readonly method: string) {
+  method = 'POST'
+  headers: Record<string, string> = { 'accept-language': 'zh-CN' }
+  private readonly payload: string | undefined
+
+  constructor(payload?: string) {
     super()
+    this.payload = payload
+  }
+
+  start(): void {
+    if (this.payload !== undefined) this.emit('data', Buffer.from(this.payload, 'utf8'))
+    this.emit('end')
   }
 }
 
-/** 最小的 ServerResponse 替身：记录 writeHead / write / end。 */
-class FakeResponse {
-  status = 0
-  headers: Record<string, string | number> = {}
+class FakeResponse extends EventEmitter {
+  statusCode = 0
+  headers: Record<string, string> = {}
   chunks: string[] = []
-  ended = false
+  writableEnded = false
+  private resolveFinished: (() => void) | undefined
+  readonly finished = new Promise<void>((resolve) => {
+    this.resolveFinished = resolve
+  })
 
-  writeHead(status: number, headers: Record<string, string | number> = {}): this {
-    this.status = status
+  writeHead(status: number, headers: Record<string, string> = {}): this {
+    this.statusCode = status
     this.headers = { ...headers }
     return this
   }
@@ -49,145 +50,155 @@ class FakeResponse {
     return true
   }
 
-  end(chunk?: string): this {
-    if (chunk !== undefined) this.chunks.push(chunk)
-    this.ended = true
+  end(payload?: string): this {
+    if (payload !== undefined) this.chunks.push(payload)
+    if (!this.writableEnded) {
+      this.writableEnded = true
+      this.resolveFinished?.()
+    }
     return this
   }
 
-  snapshot(): CapturedResponse {
-    return { status: this.status, headers: this.headers, body: this.chunks.join(''), ended: this.ended }
+  body(): string {
+    return this.chunks.join('')
   }
 }
 
-/** 构造 fake ctx：`ctx.get` 返回给定服务表，`webServer.register` 捕获 handler。 */
-function fakeCtx(services: Record<string, unknown>): { ctx: HostContext; handlers: Handler[] } {
-  const handlers: Handler[] = []
-  const webServer = {
-    register(route: { path: string; handler: (req: never, res: never) => void }) {
-      handlers.push({ path: route.path, run: route.handler as unknown as Handler['run'] })
-      return () => {}
-    },
+function deps(overrides: Partial<RouteDeps> = {}): RouteDeps {
+  return {
+    config: () => CONFIG,
+    llm: () => undefined,
+    defaultModel: () => ({ currentSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-flash' }) }),
+    reject: () => undefined,
+    version: '0.1.0',
+    ...overrides,
   }
-  const table: Record<string, unknown> = { webServer, ...services }
-  const ctx: HostContext = {
-    effect(callback: () => (() => void) | void) {
-      const disposer = callback()
-      return typeof disposer === 'function' ? disposer : () => {}
-    },
-    get(name: string) {
-      return table[name]
-    },
-  }
-  return { ctx, handlers }
 }
 
-function handlerFor(handlers: Handler[], path: string): Handler {
-  const found = handlers.find((handler) => handler.path === path)
-  assert.ok(found, `未注册路由 ${path}`)
-  return found
+function streamOf(chunks: LlmStreamChunk[]): AsyncIterable<LlmStreamChunk> {
+  return (async function* () {
+    for (const chunk of chunks) yield chunk
+  })()
 }
 
-function invoke(handler: Handler, method: string): { req: FakeRequest; res: FakeResponse } {
-  const req = new FakeRequest(method)
+async function post(handler: (req: IncomingMessage, res: ServerResponse) => void, body: unknown): Promise<FakeResponse> {
+  const req = new FakeRequest(JSON.stringify(body))
   const res = new FakeResponse()
-  handler.run(req, res)
-  return { req, res }
+  handler(req as unknown as IncomingMessage, res as unknown as ServerResponse)
+  req.start()
+  await res.finished
+  return res
 }
 
-describe('探针路由：方法收紧', () => {
-  for (const path of [PROBE_PATH, PROBE_STREAM_PATH]) {
-    for (const method of ['POST', 'PUT', 'DELETE']) {
-      it(`${path} 拒绝 ${method} 并声明 allow: GET`, () => {
-        const { ctx, handlers } = fakeCtx({ connection: { requestRejection: () => undefined } })
-        apply(ctx)
-        const { res } = invoke(handlerFor(handlers, path), method)
-        const snapshot = res.snapshot()
+describe('GET /templates', () => {
+  it('返回清单且不含模板正文', () => {
+    const req = new FakeRequest()
+    req.method = 'GET'
+    const res = new FakeResponse()
+    templatesHandler(deps())(req as unknown as IncomingMessage, res as unknown as ServerResponse)
+    assert.equal(res.statusCode, 200)
+    const body = JSON.parse(res.body()) as { templates: Record<string, unknown>[] }
+    assert.equal(body.templates[0]?.id, 'user-basic')
+    assert.equal('content' in (body.templates[0] ?? {}), false)
+    assert.equal(res.headers['cache-control'], 'no-store')
+  })
 
-        assert.equal(snapshot.status, 405)
-        assert.equal(snapshot.headers.allow, 'GET')
-        assert.equal(snapshot.headers['cache-control'], 'no-store')
-        assert.equal(JSON.parse(snapshot.body).rejected, 405)
-        assert.equal(snapshot.ended, true)
-      })
+  it('同源鉴权不通过时返回 403', () => {
+    const req = new FakeRequest()
+    req.method = 'GET'
+    const res = new FakeResponse()
+    templatesHandler(deps({ reject: () => 403 }))(req as unknown as IncomingMessage, res as unknown as ServerResponse)
+    assert.equal(res.statusCode, 403)
+    assert.equal(res.body(), '')
+  })
+
+  it('非 GET 方法返回 405', () => {
+    const req = new FakeRequest()
+    req.method = 'POST'
+    const res = new FakeResponse()
+    templatesHandler(deps())(req as unknown as IncomingMessage, res as unknown as ServerResponse)
+    assert.equal(res.statusCode, 405)
+  })
+})
+
+describe('POST /optimize', () => {
+  it('无 llm 服务时返回 E_NO_MODEL', async () => {
+    const res = await post(optimizeHandler(deps()), { prompt: '你好', mode: 'user' })
+    assert.equal(res.statusCode, 409)
+    assert.equal((JSON.parse(res.body()) as { code: string }).code, 'E_NO_MODEL')
+  })
+
+  it('配置覆盖的模型不可用时返回 E_NO_MODEL', async () => {
+    const llm = {
+      stream: () => streamOf([]),
+      resolveModelInfo: async () => {
+        throw new Error('model not found')
+      },
     }
-  }
-
-  it('HEAD 同样不是 GET，返回 405', () => {
-    const { ctx, handlers } = fakeCtx({ connection: { requestRejection: () => undefined } })
-    apply(ctx)
-    const { res } = invoke(handlerFor(handlers, PROBE_PATH), 'HEAD')
-    assert.equal(res.status, 405)
-  })
-})
-
-describe('探针路由：鉴权能力缺失即拒绝', () => {
-  for (const path of [PROBE_PATH, PROBE_STREAM_PATH]) {
-    it(`${path} 在 connection 缺失时返回 503`, () => {
-      const { ctx, handlers } = fakeCtx({})
-      apply(ctx)
-      const { res } = invoke(handlerFor(handlers, path), 'GET')
-      const snapshot = res.snapshot()
-
-      assert.equal(snapshot.status, 503)
-      assert.equal(snapshot.headers['cache-control'], 'no-store')
-      assert.match(JSON.parse(snapshot.body).reason, /requestRejection 不可用/)
-    })
-
-    it(`${path} 在 requestRejection 抛错时返回 503`, () => {
-      const { ctx, handlers } = fakeCtx({
-        connection: {
-          requestRejection() {
-            throw new Error('boom')
-          },
-        },
-      })
-      apply(ctx)
-      const { res } = invoke(handlerFor(handlers, path), 'GET')
-      assert.equal(res.status, 503)
-    })
-  }
-})
-
-describe('探针路由：鉴权正常时行为不变', () => {
-  for (const path of [PROBE_PATH, PROBE_STREAM_PATH]) {
-    it(`${path} 透传 requestRejection 的 401`, () => {
-      const { ctx, handlers } = fakeCtx({ connection: { requestRejection: () => 401 } })
-      apply(ctx)
-      const { res } = invoke(handlerFor(handlers, path), 'GET')
-      const snapshot = res.snapshot()
-
-      assert.equal(snapshot.status, 401)
-      assert.equal(snapshot.headers['cache-control'], 'no-store')
-      assert.equal(JSON.parse(snapshot.body).rejected, 401)
-    })
-  }
-
-  it('GET probe 同源放行时返回 200 与七项探针', () => {
-    // 不覆盖 webServer：注册桩本身就带 register 方法，正好让该项探针判 pass。
-    const { ctx, handlers } = fakeCtx({ connection: { requestRejection: () => undefined } })
-    apply(ctx)
-    const { res } = invoke(handlerFor(handlers, PROBE_PATH), 'GET')
-    const snapshot = res.snapshot()
-
-    assert.equal(snapshot.status, 200)
-    assert.equal(snapshot.headers['content-type'], 'application/json; charset=utf-8')
-    assert.equal(snapshot.headers['cache-control'], 'no-store')
-    const body = JSON.parse(snapshot.body) as { probes: Array<{ id: string }> }
-    assert.equal(body.probes.length, 7)
-    assert.equal(body.probes[0]?.id, 'webServer.register')
+    const res = await post(
+      optimizeHandler(deps({ llm: () => llm, config: () => ({ ...CONFIG, modelOverride: 'foo/bar' }) })),
+      { prompt: '你好', mode: 'user' },
+    )
+    assert.equal(res.statusCode, 409)
+    assert.equal((JSON.parse(res.body()) as { code: string }).code, 'E_NO_MODEL')
   })
 
-  it('GET stream 放行时返回 SSE 响应头', () => {
-    const { ctx, handlers } = fakeCtx({ connection: { requestRejection: () => undefined } })
-    apply(ctx)
-    const { req, res } = invoke(handlerFor(handlers, PROBE_STREAM_PATH), 'GET')
+  it('流式返回 start/delta/done，done.text 为完整结果', async () => {
+    const llm = {
+      stream: () =>
+        streamOf([
+          { type: 'text-delta', text: '你' },
+          { type: 'text-delta', text: '好' },
+          { type: 'usage', usage: { inputTokens: 10, outputTokens: 2 } },
+          { type: 'finish', reason: { kind: 'stop' } },
+        ]),
+    }
+    const res = await post(optimizeHandler(deps({ llm: () => llm })), { prompt: '你好', mode: 'user' })
+    assert.equal(res.statusCode, 200)
+    const frames = parseSse(res.body())
+    assert.deepEqual(
+      frames.map((frame) => frame.event),
+      ['start', 'delta', 'delta', 'done'],
+    )
+    const done = frames.at(-1)?.data as { text: string; usage?: { inputTokens?: number } }
+    assert.equal(done.text, '你好')
+    assert.equal(done.usage?.inputTokens, 10)
+  })
 
-    assert.equal(res.status, 200)
-    assert.equal(res.headers['content-type'], 'text/event-stream; charset=utf-8')
-    assert.equal(res.headers['cache-control'], 'no-cache, no-transform')
-    assert.equal(res.headers['x-accel-buffering'], 'no')
-    // 关掉 120ms 定时器，避免测试进程被拖住。
-    req.emit('close')
+  it('模型 finish=error 时发 error 帧且 retryable=true', async () => {
+    const llm = {
+      stream: () =>
+        streamOf([
+          { type: 'text-delta', text: '半' },
+          { type: 'finish', reason: { kind: 'error', failure: { message: '上游失败' } } },
+        ]),
+    }
+    const res = await post(optimizeHandler(deps({ llm: () => llm })), { prompt: '你好', mode: 'user' })
+    const frames = parseSse(res.body())
+    assert.equal(frames.at(-1)?.event, 'error')
+    const error = frames.at(-1)?.data as { code: string; retryable: boolean }
+    assert.equal(error.code, 'E_MODEL_FAILED')
+    assert.equal(error.retryable, true)
+  })
+
+  it('stream=false 时返回 JSON 结果', async () => {
+    const llm = {
+      stream: () => streamOf([{ type: 'text-delta', text: '完整结果' }, { type: 'finish', reason: { kind: 'stop' } }]),
+    }
+    const res = await post(optimizeHandler(deps({ llm: () => llm })), { prompt: '你好', mode: 'user', stream: false })
+    assert.equal(res.statusCode, 200)
+    const body = JSON.parse(res.body()) as { text: string; requestId: string; templateId: string }
+    assert.equal(body.text, '完整结果')
+    assert.match(body.requestId, /^req_[a-z2-7]{26}$/)
+    assert.equal(body.templateId, 'user-basic')
+  })
+
+  it('超长输入在调用模型前返回 413', async () => {
+    const res = await post(optimizeHandler(deps({ llm: () => ({ stream: () => streamOf([]) }) })), {
+      prompt: 'x'.repeat(CONFIG.maxInputChars + 1),
+      mode: 'user',
+    })
+    assert.equal(res.statusCode, 413)
+    assert.equal((JSON.parse(res.body()) as { code: string }).code, 'E_TOO_LONG')
   })
 })
