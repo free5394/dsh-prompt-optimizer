@@ -28,7 +28,7 @@
 | 编号 | 任务 | 依赖 | 产出 | 预估 |
 |---|---|---|---|---|
 | T-01 | 确认沙箱权限：git/npm 在 `danger-full-access` 下可写 `.git` 与 `node_modules`；记录最终权限方案 | — | 环境说明（README 开发者章节） | 0.25 |
-| T-02 | 验证 TypeScript 7 工具链：`typescript@7` → `@typescript/typescript6`（6.0.3）→ `typescript@5` 三级回退；确认声明发射能力（`--emitDeclarationOnly` 实测可用，结论见 ADR-009） | — | `tsconfig.json` + 构建脚本草案 | 0.5 |
+| T-02 | 验证 TypeScript 7 工具链：`typescript@7.0.2` → `@typescript/typescript6`（6.0.3）→ `typescript@5.9.3` 三级回退；确认声明发射能力（`--emitDeclarationOnly` 实测可用，结论见 ADR-009） | — | `tsconfig.json` + 构建脚本草案 | 0.5 |
 | T-03 | 最小 hello 插件装进测试 profile：验证 `plugin_manager install_bundle`、`cordis.patch.yml`、`dsh.client` 注入 | T-01 | 可加载的空插件 | 0.25 |
 
 ### M1 插件骨架

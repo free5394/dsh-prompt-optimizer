@@ -144,10 +144,10 @@
   - 源码与 `tsconfig` 不做改动：实测 0 改动即可通过全部门禁，故本决策不附带任何重构。
 - **后果**：
   - 正面：`tsc --noEmit` 2,177 ms → 337 ms，声明发射 2,335 ms → 369 ms（本仓库实测约 6.5x）；24 个 `.d.ts` 与 5.9.3 逐字节相同（0 文件、0 字节差异）；`pnpm add -D typescript@7.0.2` 只增 2 个包（typescript 本体 + 1 个平台二进制），平台包无 install script，`pnpm-workspace.yaml` 的 `allowBuilds` 无需调整；T-02 当场可关闭。
-  - 负面：7.0 不提供 programmatic API（官方称 7.1 提供），包内亦无 `tsserver.js`；编辑器语言服务改由 TypeScript 7 LSP 扩展提供，不再随依赖走。7.1 恢复 API 后若本仓库开始消费，需重估一次 —— 新 API 形态可能与 6.0 的 JS API 不同。
+  - 负面：7.0 不提供**稳定的** programmatic API（官方称 7.1 提供）：`exports['.']` 只导出版本号，无 `main`/`types`，无 `lib/typescript.js`，`tsserver.js` 亦缺；但包内确实带 `./unstable/sync`、`./unstable/async`、`./unstable/ast/*` 等 unstable 子路径导出（实装核对），这些路径无兼容承诺，不能作为依赖基座。编辑器语言服务改由 TypeScript 7 LSP 扩展提供，不再随依赖走。7.1 恢复 API 后若本仓库开始消费，需重估一次 —— 新 API 形态可能与 6.0 的 JS API 不同。
   - 约束：任何依赖 TS API 的工具（typescript-eslint 的 type-aware 规则、typedoc、tsup / rollup-plugin-dts / api-extractor、`ts.transform` 类代码生成）都必须经 `@typescript/typescript6` 引入 6.0 API，禁止把主依赖退回 6.x —— 退回会同时作废本次提速与配置收敛，并制造二次迁移。
   - 约束：`typescript@7.0.2` 附带 20 个平台预编译包（win32-x64/arm64、linux-x64/arm/arm64/loong64/riscv64/s390x/ppc64/mips64el、darwin-x64/arm64、`*bsd`、aix、sunos）。新增 CI 或容器化时须确认目标平台在列表内。
-- **数据来源**：2026-12-04 在本仓库实测 —— 同一份 `tsconfig.json` 与 `tsconfig.build.json` 分别交给 5.9.3、6.0.3、7.0.2 执行 `--noEmit` 与声明发射，产物做 SHA256 逐文件比对；`pnpm add`、`tsc --version`、平台包 manifest 在独立临时目录验证。测试基线 112/112 通过（`tsx` 走 esbuild，与 TS 版本无关，仅作回归基线）。版本与发布日取自 npm registry（`typescript` dist-tags、`@typescript/typescript-win32-x64` 包体）；版本定位引自 TypeScript 6.0 release notes 与 7.0 发布公告。
+- **数据来源**：2026-12-04 在本仓库实测 —— 同一份 `tsconfig.json` 与 `tsconfig.build.json` 分别交给 5.9.3、6.0.3、7.0.2 执行 `--noEmit` 与声明发射，产物做 SHA256 逐文件比对（6.0.3 的声明发射实测 2,165 ms / 24 个文件 / 0 差异，由 `@typescript/typescript6@6.0.2` 引入，其编译器自报 `6.0.3`）；`pnpm add`、`tsc --version`、平台包 manifest 在独立临时目录验证。测试基线 112/112 通过（`tsx` 走 esbuild，与 TS 版本无关，仅作回归基线）。版本与发布日取自 npm registry（`typescript` dist-tags、`@typescript/typescript-win32-x64` 包体）；版本定位引自 TypeScript 6.0 release notes 与 7.0 发布公告。
 - **备选方案**：
   - **不升级（留在 5.9.3）**：零成本零风险，但 T-02 永久悬空；5.9.3 是 5 线终版，6.0 起的默认值变更与硬错误都不会回填，迁移成本随时间上升 —— 否决。不是错，只是把成本推给未来的自己。
   - **升 6.0.3**：被 7 支配 —— 付出与 7 相同的固定成本（改依赖、重跑门禁与发布验证），只换来噪声级提速（2,132 ms vs 2,177 ms，−2%）和一份注定被替代的 API；且 6 从未出现在 T-02 回退链里，属于自造第三条路 —— 否决。

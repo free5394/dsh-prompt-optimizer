@@ -4,12 +4,12 @@
 
 ## 布局结论
 
-**本仓库使用 single-context**：全仓库共用根目录一份 `GLOSSARY.md`，架构决定放在 `docs/adr/`。不使用 `GLOSSARY-MAP.md`，也不设各子项目独立的 `GLOSSARY.md`。
+**本仓库使用 single-context**：全仓库共用根目录一份 `GLOSSARY.md`，架构决定放在 `docs/spec/10-adr.md`（ADR-001 起；`docs/adr/` 目录在本仓库不存在）。不使用 `GLOSSARY-MAP.md`，也不设各子项目独立的 `GLOSSARY.md`。
 
 ## 探查之前，先读这些
 
 - 仓库根目录的 **`GLOSSARY.md`**。
-- **`docs/adr/`**：读与你要动的那块区域相关的 ADR。
+- **`docs/spec/10-adr.md`**：读与你要动的那块区域相关的 ADR。
 
 如果这些文件里有缺失的，就**直接继续，不必声张**。不要指出它们缺失，也不要建议预先创建。`/domain-modeling` 技能（经由 `/grill-with-docs` 和 `/improve-codebase-architecture` 到达）会在术语或决定真正确定下来时按需创建它们。
 
@@ -20,9 +20,7 @@
 ```
 /
 ├── GLOSSARY.md
-├── docs/adr/
-│   ├── 0001-event-sourced-orders.md
-│   └── 0002-postgres-for-write-model.md
+├── docs/spec/10-adr.md        # ADR-001 … ADR-009 顺序编号
 └── src/
 ```
 
