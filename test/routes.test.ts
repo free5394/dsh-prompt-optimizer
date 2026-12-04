@@ -1,0 +1,204 @@
+/**
+ * 路由层单测：同源拒绝、清单不含正文、SSE 帧序列与非流式回退。
+ */
+
+import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { describe, it } from 'node:test'
+
+import { parseSse } from '../src/shared/sse.ts'
+import { CONFIG_DEFAULTS, type PromptOptimizerConfig } from '../src/shared/config.ts'
+import { optimizeHandler, templatesHandler, type LlmStreamChunk, type RouteDeps } from '../src/server/routes.ts'
+
+const CONFIG: PromptOptimizerConfig = { ...CONFIG_DEFAULTS }
+
+class FakeRequest extends EventEmitter {
+  method = 'POST'
+  headers: Record<string, string> = { 'accept-language': 'zh-CN' }
+  private readonly payload: string | undefined
+
+  constructor(payload?: string) {
+    super()
+    this.payload = payload
+  }
+
+  start(): void {
+    if (this.payload !== undefined) this.emit('data', Buffer.from(this.payload, 'utf8'))
+    this.emit('end')
+  }
+}
+
+class FakeResponse extends EventEmitter {
+  statusCode = 0
+  headers: Record<string, string> = {}
+  chunks: string[] = []
+  writableEnded = false
+  private resolveFinished: (() => void) | undefined
+  readonly finished = new Promise<void>((resolve) => {
+    this.resolveFinished = resolve
+  })
+
+  writeHead(status: number, headers: Record<string, string> = {}): this {
+    this.statusCode = status
+    this.headers = { ...headers }
+    return this
+  }
+
+  write(chunk: string): boolean {
+    this.chunks.push(chunk)
+    return true
+  }
+
+  end(payload?: string): this {
+    if (payload !== undefined) this.chunks.push(payload)
+    if (!this.writableEnded) {
+      this.writableEnded = true
+      this.resolveFinished?.()
+    }
+    return this
+  }
+
+  body(): string {
+    return this.chunks.join('')
+  }
+}
+
+function deps(overrides: Partial<RouteDeps> = {}): RouteDeps {
+  return {
+    config: () => CONFIG,
+    llm: () => undefined,
+    defaultModel: () => ({ currentSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-flash' }) }),
+    reject: () => undefined,
+    version: '0.1.0',
+    ...overrides,
+  }
+}
+
+function streamOf(chunks: LlmStreamChunk[]): AsyncIterable<LlmStreamChunk> {
+  return (async function* () {
+    for (const chunk of chunks) yield chunk
+  })()
+}
+
+async function post(handler: (req: IncomingMessage, res: ServerResponse) => void, body: unknown): Promise<FakeResponse> {
+  const req = new FakeRequest(JSON.stringify(body))
+  const res = new FakeResponse()
+  handler(req as unknown as IncomingMessage, res as unknown as ServerResponse)
+  req.start()
+  await res.finished
+  return res
+}
+
+describe('GET /templates', () => {
+  it('返回清单且不含模板正文', () => {
+    const req = new FakeRequest()
+    req.method = 'GET'
+    const res = new FakeResponse()
+    templatesHandler(deps())(req as unknown as IncomingMessage, res as unknown as ServerResponse)
+    assert.equal(res.statusCode, 200)
+    const body = JSON.parse(res.body()) as { templates: Record<string, unknown>[] }
+    assert.equal(body.templates[0]?.id, 'user-basic')
+    assert.equal('content' in (body.templates[0] ?? {}), false)
+    assert.equal(res.headers['cache-control'], 'no-store')
+  })
+
+  it('同源鉴权不通过时返回 403', () => {
+    const req = new FakeRequest()
+    req.method = 'GET'
+    const res = new FakeResponse()
+    templatesHandler(deps({ reject: () => 403 }))(req as unknown as IncomingMessage, res as unknown as ServerResponse)
+    assert.equal(res.statusCode, 403)
+    assert.equal(res.body(), '')
+  })
+
+  it('非 GET 方法返回 405', () => {
+    const req = new FakeRequest()
+    req.method = 'POST'
+    const res = new FakeResponse()
+    templatesHandler(deps())(req as unknown as IncomingMessage, res as unknown as ServerResponse)
+    assert.equal(res.statusCode, 405)
+  })
+})
+
+describe('POST /optimize', () => {
+  it('无 llm 服务时返回 E_NO_MODEL', async () => {
+    const res = await post(optimizeHandler(deps()), { prompt: '你好', mode: 'user' })
+    assert.equal(res.statusCode, 409)
+    assert.equal((JSON.parse(res.body()) as { code: string }).code, 'E_NO_MODEL')
+  })
+
+  it('配置覆盖的模型不可用时返回 E_NO_MODEL', async () => {
+    const llm = {
+      stream: () => streamOf([]),
+      resolveModelInfo: async () => {
+        throw new Error('model not found')
+      },
+    }
+    const res = await post(
+      optimizeHandler(deps({ llm: () => llm, config: () => ({ ...CONFIG, modelOverride: 'foo/bar' }) })),
+      { prompt: '你好', mode: 'user' },
+    )
+    assert.equal(res.statusCode, 409)
+    assert.equal((JSON.parse(res.body()) as { code: string }).code, 'E_NO_MODEL')
+  })
+
+  it('流式返回 start/delta/done，done.text 为完整结果', async () => {
+    const llm = {
+      stream: () =>
+        streamOf([
+          { type: 'text-delta', text: '你' },
+          { type: 'text-delta', text: '好' },
+          { type: 'usage', usage: { inputTokens: 10, outputTokens: 2 } },
+          { type: 'finish', reason: { kind: 'stop' } },
+        ]),
+    }
+    const res = await post(optimizeHandler(deps({ llm: () => llm })), { prompt: '你好', mode: 'user' })
+    assert.equal(res.statusCode, 200)
+    const frames = parseSse(res.body())
+    assert.deepEqual(
+      frames.map((frame) => frame.event),
+      ['start', 'delta', 'delta', 'done'],
+    )
+    const done = frames.at(-1)?.data as { text: string; usage?: { inputTokens?: number } }
+    assert.equal(done.text, '你好')
+    assert.equal(done.usage?.inputTokens, 10)
+  })
+
+  it('模型 finish=error 时发 error 帧且 retryable=true', async () => {
+    const llm = {
+      stream: () =>
+        streamOf([
+          { type: 'text-delta', text: '半' },
+          { type: 'finish', reason: { kind: 'error', failure: { message: '上游失败' } } },
+        ]),
+    }
+    const res = await post(optimizeHandler(deps({ llm: () => llm })), { prompt: '你好', mode: 'user' })
+    const frames = parseSse(res.body())
+    assert.equal(frames.at(-1)?.event, 'error')
+    const error = frames.at(-1)?.data as { code: string; retryable: boolean }
+    assert.equal(error.code, 'E_MODEL_FAILED')
+    assert.equal(error.retryable, true)
+  })
+
+  it('stream=false 时返回 JSON 结果', async () => {
+    const llm = {
+      stream: () => streamOf([{ type: 'text-delta', text: '完整结果' }, { type: 'finish', reason: { kind: 'stop' } }]),
+    }
+    const res = await post(optimizeHandler(deps({ llm: () => llm })), { prompt: '你好', mode: 'user', stream: false })
+    assert.equal(res.statusCode, 200)
+    const body = JSON.parse(res.body()) as { text: string; requestId: string; templateId: string }
+    assert.equal(body.text, '完整结果')
+    assert.match(body.requestId, /^req_[a-z2-7]{26}$/)
+    assert.equal(body.templateId, 'user-basic')
+  })
+
+  it('超长输入在调用模型前返回 413', async () => {
+    const res = await post(optimizeHandler(deps({ llm: () => ({ stream: () => streamOf([]) }) })), {
+      prompt: 'x'.repeat(CONFIG.maxInputChars + 1),
+      mode: 'user',
+    })
+    assert.equal(res.statusCode, 413)
+    assert.equal((JSON.parse(res.body()) as { code: string }).code, 'E_TOO_LONG')
+  })
+})

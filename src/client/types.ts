@@ -41,6 +41,15 @@ export interface SessionSlotProps {
 /** 带 locale 的槽位 props。 */
 export interface LocalizedSlotProps extends SessionSlotProps {
   readonly t?: Translate
+  /** 打开卡片时读取的配置快照；测试或宿主缺省时回落到默认值。 */
+  readonly config?: () => RuntimeConfig
+}
+
+/** 客户端需要的配置子集。 */
+export interface RuntimeConfig {
+  readonly maxInputChars: number
+  readonly defaultTemplateId: string
+  readonly stream: boolean
 }
 
 /** 槽位注册选项；只声明本插件用到的字段。 */

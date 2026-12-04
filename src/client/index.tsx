@@ -9,7 +9,8 @@ import { ConfigForm } from './ConfigForm.tsx'
 import { EntryButton } from './EntryButton.tsx'
 import { EN, NS, translator, ZH } from './locale.ts'
 import { STYLES, STYLE_ELEMENT_ID } from './styles.ts'
-import type { ClientContext, LocalizedSlotProps } from './types.ts'
+import { CONFIG_DEFAULTS } from '../shared/config.ts'
+import type { ClientContext, LocalizedSlotProps, RuntimeConfig } from './types.ts'
 
 /** 客户端插件名。 */
 export const name = 'prompt-optimizer'
@@ -46,6 +47,28 @@ function installStyles(): () => void {
   return () => style.remove()
 }
 
+/** 读取宿主设置页里的配置快照；不可用时回落默认值。 */
+function readRuntimeConfig(ctx: ClientContext): RuntimeConfig {
+  const fallback: RuntimeConfig = {
+    maxInputChars: CONFIG_DEFAULTS.maxInputChars,
+    defaultTemplateId: CONFIG_DEFAULTS.defaultTemplateId,
+    stream: CONFIG_DEFAULTS.stream,
+  }
+  try {
+    const handle = ctx.configForms?.get<Record<string, unknown>>('dsh-prompt-optimizer')
+    const value = handle?.getSnapshot().value
+    if (value === undefined) return fallback
+    return {
+      maxInputChars: typeof value.maxInputChars === 'number' ? value.maxInputChars : fallback.maxInputChars,
+      defaultTemplateId:
+        typeof value.defaultTemplateId === 'string' ? value.defaultTemplateId : fallback.defaultTemplateId,
+      stream: typeof value.stream === 'boolean' ? value.stream : fallback.stream,
+    }
+  } catch {
+    return fallback
+  }
+}
+
 /** 注册入口按钮与浮层探针。 */
 export function apply(ctx: ClientContext): void {
   ctx.effect(installStyles, 'prompt-optimizer: styles')
@@ -56,7 +79,9 @@ export function apply(ctx: ClientContext): void {
       ctx.slots.inject('conversation.input.left', () =>
         ctx.slots.register(
           { name: 'conversation.input.left', id: 'prompt-optimizer.entry', order: 10, locale: NS },
-          (props: LocalizedSlotProps) => <EntryButton {...props} t={translator(props.t)} />,
+          (props: LocalizedSlotProps) => (
+            <EntryButton {...props} t={translator(props.t)} config={() => readRuntimeConfig(ctx)} />
+          ),
         ),
       ),
     'prompt-optimizer: entry',
