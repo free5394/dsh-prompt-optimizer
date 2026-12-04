@@ -27,6 +27,7 @@ logs/
 .vite/
 .eslintcache
 .stylelintcache
+.dsh-mattskillsdeck-cache/
 
 # ===== 本地环境变量 =====
 .env
@@ -52,5 +53,3 @@ tmp/
 
 # ===== 勘察原始稿（结论已提炼进 docs/analysis/） =====
 .research/
-
-.dsh-mattskillsdeck-cache/
