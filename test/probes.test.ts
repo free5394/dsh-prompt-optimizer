@@ -6,13 +6,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import { CONFIG_DEFAULTS, CONFIG_KEYS } from '../src/shared/config.ts'
-import {
-  describeDraft,
-  draftsMatch,
-  probeResult,
-  PROBE_TITLES,
-  summarizeProbes,
-} from '../src/shared/probes.ts'
+import { draftsMatch, probeResult, PROBE_TITLES, summarizeProbes } from '../src/shared/probes.ts'
 
 describe('probeResult', () => {
   it('缺省标题取 PROBE_TITLES', () => {
@@ -50,14 +44,6 @@ describe('draftsMatch', () => {
 
   it('textarea 缺失时判为不一致', () => {
     assert.equal(draftsMatch({ draft: '', composerValue: null }), false)
-  })
-})
-
-describe('describeDraft', () => {
-  it('区分空草稿、纯空白与普通草稿', () => {
-    assert.equal(describeDraft(''), '空草稿')
-    assert.equal(describeDraft('  \n '), '4 字符（全为空白）')
-    assert.equal(describeDraft('a\nb'), '3 字符 / 2 行')
   })
 })
 

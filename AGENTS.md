@@ -1,3 +1,10 @@
+## Git 与分支纪律
+
+- `main` 受 ruleset `protect-main` 保护：禁止 force push、禁止删除、要求线性历史；普通快进推送仍允许。
+- 子代理与自动化产出的改动一律推到 `dsh-*` 或 `feat/*` 分支并开 PR，不直推 `main`；`main` 只由人类合并，且只允许 squash。
+- 合并后远端分支自动删除（`delete_branch_on_merge=true`）；本地残留用 `git branch -d`、`git worktree prune` 清理。
+- 发布标签 `v*` 受 ruleset `protect-release-tags` 保护：禁止移动、覆盖与删除。
+
 ## Agent skills
 
 ### Issue tracker

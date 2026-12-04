@@ -136,7 +136,6 @@ export function EntryButton({ useInput, inputActions, t, config }: LocalizedSlot
           onClose={() => setSnapshot(null)}
         />
       ) : null}
-      <span className="dsh-po-draft-source" data-dsh-po-draft-source={draft.length} hidden />
     </>
   )
 }

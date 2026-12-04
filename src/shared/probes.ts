@@ -34,7 +34,7 @@ export interface ProbeResult {
   readonly evidence: string
 }
 
-/** 中文标题表；客户端卡片与服务端日志共用。 */
+/** 服务端结果的中文标题与兼容回退；客户端卡片已改用 locale 键。 */
 export const PROBE_TITLES: Record<ProbeId, string> = {
   'webServer.register': 'webServer.register 路由注册',
   'connection.requestRejection': 'connection.requestRejection 鉴权',
@@ -46,7 +46,7 @@ export const PROBE_TITLES: Record<ProbeId, string> = {
   'slot.conversation.input.left': 'conversation.input.left 槽位',
   'slot.shell.overlay': 'shell.overlay 浮层槽位',
   'useInput.draft': 'useInput 草稿读取',
-  'useInput.draftRev': 'draftRev 单调递增',
+  'useInput.draftRev': 'draftRev 可读且为整数',
   'inputActions.setDraft': 'inputActions.setDraft 写回',
   'portal.card': '卡片 portal 到 document.body',
   'card.positioning': '卡片不遮挡输入区',
@@ -62,18 +62,6 @@ export const SERVER_PROBE_IDS = [
   'agentDefaultModel.currentSelection',
   'tools.register',
   'schemastery.Config',
-] as const satisfies readonly ProbeId[]
-
-/** 客户端探针编号。 */
-export const CLIENT_PROBE_IDS = [
-  'slot.conversation.input.left',
-  'slot.shell.overlay',
-  'useInput.draft',
-  'useInput.draftRev',
-  'inputActions.setDraft',
-  'portal.card',
-  'card.positioning',
-  'sse.stream',
 ] as const satisfies readonly ProbeId[]
 
 /** 构造一条探针记录；标题缺省取 {@link PROBE_TITLES}。 */
@@ -110,11 +98,4 @@ export function draftsMatch(input: {
   readonly composerValue: string | null
 }): boolean {
   return input.composerValue !== null && input.draft === input.composerValue
-}
-
-/** 草稿长度的可读描述，空草稿与纯空白分开表达。 */
-export function describeDraft(draft: string): string {
-  if (draft.length === 0) return '空草稿'
-  if (draft.trim().length === 0) return `${draft.length} 字符（全为空白）`
-  return `${draft.length} 字符 / ${draft.split('\n').length} 行`
 }

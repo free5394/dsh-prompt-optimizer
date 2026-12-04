@@ -64,8 +64,8 @@ export interface RouteDeps {
   config(): PromptOptimizerConfig
   llm(): LlmLike | undefined
   defaultModel(): AgentDefaultModelLike | undefined
-  /** 同源鉴权；返回 401/403 时直接结束响应。 */
-  reject(req: IncomingMessage): 401 | 403 | undefined
+  /** 同源鉴权；返回 401/403 时直接结束响应，503 表示鉴权能力不可用。 */
+  reject(req: IncomingMessage): 401 | 403 | 503 | undefined
 }
 
 /** SSE `keep-alive` 注释间隔。 */
@@ -90,6 +90,17 @@ function sendError(
 function rejectAuth(res: ServerResponse, rejection: 401 | 403): void {
   res.writeHead(rejection, { 'cache-control': 'no-store' })
   res.end()
+}
+
+/** 鉴权拒绝或鉴权能力缺失；返回 true 表示响应已结束。 */
+function rejectIfNeeded(res: ServerResponse, rejection: 401 | 403 | 503 | undefined): boolean {
+  if (rejection === undefined) return false
+  if (rejection === 503) {
+    sendError(res, 'E_INTERNAL', '鉴权能力不可用', 503)
+    return true
+  }
+  rejectAuth(res, rejection)
+  return true
 }
 
 /** 一条 SSE 帧。 */
@@ -128,11 +139,7 @@ function readBody(req: IncomingMessage): Promise<Buffer | undefined> {
 /** `GET /templates`：返回清单，不含正文。 */
 export function templatesHandler(deps: RouteDeps) {
   return (req: IncomingMessage, res: ServerResponse): void => {
-    const rejection = deps.reject(req)
-    if (rejection !== undefined) {
-      rejectAuth(res, rejection)
-      return
-    }
+    if (rejectIfNeeded(res, deps.reject(req))) return
     if (req.method !== 'GET') {
       sendError(res, 'E_BAD_REQUEST', '只接受 GET', 405, { allow: 'GET' })
       return
@@ -154,11 +161,7 @@ export function optimizeHandler(deps: RouteDeps) {
 
 /** 处理一次优化请求；异常一律收敛到 `E_INTERNAL`。 */
 async function handleOptimize(deps: RouteDeps, req: IncomingMessage, res: ServerResponse): Promise<void> {
-  const rejection = deps.reject(req)
-  if (rejection !== undefined) {
-    rejectAuth(res, rejection)
-    return
-  }
+  if (rejectIfNeeded(res, deps.reject(req))) return
   if (req.method !== 'POST') {
     sendError(res, 'E_BAD_REQUEST', '只接受 POST', 405, { allow: 'POST' })
     return
