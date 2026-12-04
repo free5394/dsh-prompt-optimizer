@@ -28,7 +28,12 @@ export interface HostContext {
   get?(serviceName: string): unknown
 }
 
-/** Cordis 函数插件名；profile 补丁里的 `name` 与包名一致。 */
+/**
+ * Cordis 函数插件名（插件树里的显示名）。
+ *
+ * 与包名 `dsh-prompt-optimizer` 不是同一个值：`cordis.patch.yml` 用包名加载
+ * 本插件，这里只标注插件自身。
+ */
 export const name = 'prompt-optimizer'
 
 /** 服务端需要的宿主服务；缺少时插件不加载，避免半可用状态。 */
@@ -84,23 +89,51 @@ function readService(ctx: HostContext, serviceName: string): unknown {
   return carrier.get?.(serviceName)
 }
 
-/** 同源鉴权；返回 401/403 时调用方直接结束响应。 */
-function rejectRequest(ctx: HostContext, req: IncomingMessage): 401 | 403 | undefined {
+/**
+ * 同源鉴权。
+ *
+ * 返回 401/403 表示宿主拒绝了这次请求；返回 503 表示鉴权能力本身不可用。
+ * 探针路由按「默认拒绝」处理：拿不到 `requestRejection` 时不能放行。
+ */
+function rejectRequest(ctx: HostContext, req: IncomingMessage): 401 | 403 | 503 | undefined {
   const connection = readService(ctx, 'connection') as
     | { requestRejection?: (request: IncomingMessage) => 401 | 403 | undefined }
     | undefined
-  return connection?.requestRejection?.(req)
+  const reject = connection?.requestRejection
+  if (typeof reject !== 'function') return 503
+  try {
+    return reject(req)
+  } catch {
+    return 503
+  }
 }
 
-/** 统一的 JSON 响应。 */
-function sendJson(res: ServerResponse, status: number, body: unknown): void {
+/** 统一的 JSON 响应；额外响应头用于 `allow` 等方法声明。 */
+function sendJson(
+  res: ServerResponse,
+  status: number,
+  body: unknown,
+  extraHeaders: Record<string, string | number> = {},
+): void {
   const payload = JSON.stringify(body)
   res.writeHead(status, {
+    ...extraHeaders,
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
     'content-length': Buffer.byteLength(payload),
   })
   res.end(payload)
+}
+
+/**
+ * 只读路由的方法校验：非 GET 直接 405。
+ *
+ * 返回 true 表示响应已结束，调用方应立即 return。
+ */
+function rejectMethod(req: IncomingMessage, res: ServerResponse): boolean {
+  if (req.method === 'GET') return false
+  sendJson(res, 405, { rejected: 405, reason: '探针路由只接受 GET' }, { allow: 'GET' })
+  return true
 }
 
 /**
@@ -132,7 +165,12 @@ function collectProbeInput(ctx: HostContext) {
 /** 探针路由处理器。 */
 function probeHandler(ctx: HostContext) {
   return (req: IncomingMessage, res: ServerResponse): void => {
+    if (rejectMethod(req, res)) return
     const rejection = rejectRequest(ctx, req)
+    if (rejection === 503) {
+      sendJson(res, 503, { rejected: 503, reason: 'connection.requestRejection 不可用', probes: [] })
+      return
+    }
     if (rejection !== undefined) {
       sendJson(res, rejection, { rejected: rejection, probes: [] satisfies ProbeResult[] })
       return
@@ -145,7 +183,12 @@ function probeHandler(ctx: HostContext) {
 /** SSE 探针处理器：三帧、间隔 120ms，用于观察首帧到达时间。 */
 function streamHandler(ctx: HostContext) {
   return (req: IncomingMessage, res: ServerResponse): void => {
+    if (rejectMethod(req, res)) return
     const rejection = rejectRequest(ctx, req)
+    if (rejection === 503) {
+      sendJson(res, 503, { rejected: 503, reason: 'connection.requestRejection 不可用' })
+      return
+    }
     if (rejection !== undefined) {
       sendJson(res, rejection, { rejected: rejection })
       return
