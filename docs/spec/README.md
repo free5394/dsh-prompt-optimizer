@@ -22,7 +22,7 @@
 | `07-security-nfr.md` | 鉴权、限额、隐私、错误边界、许可隔离、性能、日志 | draft | B5 |
 | `08-acceptance.md` | 验收标准、测试用例、冒烟清单、需求可追溯矩阵 | draft | B6 |
 | `09-plan.md` | 里程碑、任务拆分、风险、编码启动条件 | draft | B6 |
-| `10-adr.md` | 架构决策记录 | draft（ADR-001–008） | B6 |
+| `10-adr.md` | 架构决策记录 | draft（ADR-001–009） | B6 |
 | `11-open-questions.md` | 未定项与假设台账 | draft | B6 |
 
 ## 阅读顺序
