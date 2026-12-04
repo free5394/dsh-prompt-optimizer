@@ -69,6 +69,16 @@ export type VideoSubMode = "create";
 
 **关键观察**：每个能力都有「同步版 + Stream 版」两套 API（见 §5.1），产品实际全走 Stream 版；同步版主要为 MCP / 测试路径保留。`[推]`
 
+### 2.3 结果版本模型（UI 层，结构参考）
+
+`[码]` `packages/ui` 的 `PromptPanel.vue`（本次补充核对 UI 源码；精确行号未记录，见 §8）：
+
+- 面板状态用 `versions`（结果版本数组）+ `currentVersionId`（当前选中版本）保存同一轮的多版结果，而不是只留一份 `result` 文本。
+- 首次优化产生第一个版本；「继续优化」打开模态框，模态框内包含 iterate 模板选择与 `iterateInput`（本次修改要求）输入，确认后调用追加逻辑（`addIteration`），把新版本追加到 `versions` 并切换 `currentVersionId`。
+- 「重新优化」走 `createNewChain`，开一条新的结果链；界面没有「用同样参数把当前结果重跑一遍」的独立「重新生成」按钮。
+
+**对本插件的意义**：本插件的「优化组 / 组内版本链」与这套模型同构——「开始优化」对应新建链，「继续优化」对应 `addIteration`；区别是本插件只保留客户端内存、不持久化，且把「历史组」做成可折叠/可恢复的显式区域。该结构可借鉴，Vue 组件与状态管理代码不复制（ADR-004、ADR-008）。
+
 ---
 
 ## §3 架构、包职责与数据流
@@ -339,6 +349,7 @@ export interface OptimizationRequest {
 | 模型密钥是否加密存储 | wiki 明确无法断言 | 移植时假设明文，自行接宿主凭据 |
 | SQLite 存储的启用条件 | 只见测试脚本与 `test:storage`，未见 provider 实现目录 | 不影响移植判断 |
 | UI 层测试覆盖 | `packages/ui` 测试情况未取到 | 若要复用 UI 需另行评估 |
+| `PromptPanel.vue` 精确行号与完整 props | 本次只补充核对了 `versions` / `currentVersionId` / `addIteration` / `createNewChain` 的结构关系，未逐字记录整份组件 | 规格只借鉴版本模型，不复用组件代码；若后续需要逐行对照，再补取证 |
 | 逐字转录的个别汉字 | base64 经上下文转录再解码，`template/types.ts` 有 2–3 处汉字异体 | 类型形状、字段名、枚举值均正确；引用该文件正文时以语义为准 |
 | `helpers.toJson` 的具体实现 | 未见其源码 | 只知道它是「把变量序列化为 JSON 字段」的 helper；本插件按同语义自行实现 |
 
