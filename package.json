@@ -1,7 +1,7 @@
 {
   "name": "dsh-prompt-optimizer",
   "version": "0.1.0",
-  "packageManager": "pnpm@12.23.0",
+  "packageManager": "pnpm@12.26.0",
   "description": "DSH 提示词优化插件：从输入框草稿生成可替换的优化版本",
   "type": "module",
   "main": "./dist/index.js",
@@ -58,11 +58,11 @@
     "@types/node": "^24.0.0",
     "@types/react": "^18.3.0",
     "@types/react-dom": "^18.3.0",
-    "esbuild": "^0.25.0",
+    "esbuild": "^0.28.2",
     "oxlint": "^1.30.0",
     "playwright-core": "^1.65.2",
     "tsx": "^4.20.0",
-    "typescript": "^5.9.0"
+    "typescript": "^7.0.2"
   },
   "license": "MIT"
 }
