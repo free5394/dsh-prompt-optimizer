@@ -152,8 +152,8 @@ export interface DraftBaseline {
  * （`02-flows.md` §9 E-16）。
  */
 export function draftChanged(baseline: DraftBaseline, current: DraftBaseline): boolean {
-  const baselineText = normalizeDraft(baseline.text)
-  const currentText = normalizeDraft(current.text)
+  const baselineText = blankToEmpty(baseline.text)
+  const currentText = blankToEmpty(current.text)
   if (currentText.length === 0 && baselineText.length > 0) return true
 
   const baselineRev = typeof baseline.rev === 'number' ? baseline.rev : null
@@ -162,8 +162,13 @@ export function draftChanged(baseline: DraftBaseline, current: DraftBaseline): b
   return baselineText !== currentText
 }
 
-/** 空草稿归一化为空串；其余内容原样保留（不 trim，空白改动也算改动）。 */
-function normalizeDraft(text: string): string {
+/**
+ * 空草稿归一化为空串；其余内容原样保留（不 trim，空白改动也算改动）。
+ *
+ * 不复用 `text.ts` 的 `normalizeDraftText`：那个会把连续空行压平，用来比对渲染差异
+ * 是对的，用来判断「用户是否改过草稿」会把换行调整误判成没变。
+ */
+function blankToEmpty(text: string): string {
   const unified = text.replace(/\r\n/g, '\n')
   return unified.trim().length === 0 ? '' : unified
 }

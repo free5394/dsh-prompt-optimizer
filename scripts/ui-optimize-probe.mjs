@@ -8,6 +8,7 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
+import { normalizeDraftText } from '../src/shared/text.ts'
 import { launchBrowser, readTextTable, requireBaseUrl } from './browser.mjs'
 
 const baseUrl = requireBaseUrl()
@@ -30,21 +31,12 @@ const TEXT = readTextTable({
 await mkdir(outDir, { recursive: true })
 
 /**
- * 归一化空白后再比对。
- *
- * 两处平台差异与产品行为无关：剪贴板在 Windows 上回读为 `\r\n`；输入框
- * 是 Lexical 富文本，`innerText` 会给每个段落之间补空行（连续换行可能有
- * 三四个）。`collapseWhitespace` 把任意空白串压成单个空格，只用来回答
+ * 比对用的文本归一化统一走 `src/shared/text.ts` 的 `normalizeDraftText`：剪贴板在
+ * Windows 上回读为 `\r\n`，输入框是 Lexical 富文本、`innerText` 会给每个段落补空行
+ * （连续换行可能有三四个），这份口径与产品侧「草稿是否变化」的判定必须一致。
+ * `collapseWhitespace` 只服务本探针的一条断言：把任意空白压成单个空格，回答
  * 「写回去的是不是同一段文字」，不承担逐字节相等的断言。
  */
-function normalizeText(text) {
-  return text
-    .replaceAll('\r\n', '\n')
-    .replace(/[ \t]+\n/g, '\n')
-    .replace(/\n{2,}/g, '\n')
-    .trim()
-}
-
 function collapseWhitespace(text) {
   return text.replace(/\s+/g, ' ').trim()
 }
@@ -183,7 +175,7 @@ try {
     }
   })
   evidence.clipboardMatchesResult =
-    normalizeText(evidence.clipboard) === normalizeText(evidence.doneText)
+    normalizeDraftText(evidence.clipboard) === normalizeDraftText(evidence.doneText)
 
   // 替换：把当前选中版本整段写回输入框，卡片仍停在 DONE 并回显「已替换」。
   await page.getByRole('button', { name: TEXT.replace, exact: true }).click()
@@ -194,11 +186,11 @@ try {
   // 回而非截断」。
   evidence.composerAfterReplace = (await editor.innerText()).trim()
   evidence.composerMatchesResult =
-    normalizeText(evidence.composerAfterReplace) === normalizeText(evidence.doneText)
+    normalizeDraftText(evidence.composerAfterReplace) === normalizeDraftText(evidence.doneText)
   evidence.composerTextEqualsResult =
     collapseWhitespace(evidence.composerAfterReplace) === collapseWhitespace(evidence.doneText)
-  evidence.composerContainsResult = normalizeText(evidence.composerAfterReplace).includes(
-    normalizeText(evidence.doneText),
+  evidence.composerContainsResult = normalizeDraftText(evidence.composerAfterReplace).includes(
+    normalizeDraftText(evidence.doneText),
   )
   evidence.footerButtonsAfterReplace = await page
     .locator('.dsh-po-card__footer button')
