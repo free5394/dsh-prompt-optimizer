@@ -55,9 +55,9 @@
     "test": "node --import tsx --test test/*.test.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "format:md": "prettier --write \"*.md\" \"docs/**/*.md\" --ignore-path .prettierignore.md --prose-wrap preserve --embedded-language-formatting off",
-    "format:md:check": "prettier --check \"*.md\" \"docs/**/*.md\" --ignore-path .prettierignore.md --prose-wrap preserve --embedded-language-formatting off",
-    "verify": "pnpm run format:check && pnpm run lint && pnpm run typecheck && pnpm test && pnpm run build",
+    "format:md": "node scripts/format-md.mjs",
+    "format:md:check": "node scripts/format-md.mjs --check",
+    "verify": "pnpm run format:check && pnpm run format:md:check && pnpm run lint && pnpm run typecheck && pnpm test && pnpm run build",
     "probe:quality": "node scripts/quality-probe.mjs",
     "prepare": "husky",
     "prepack": "pnpm run build"
