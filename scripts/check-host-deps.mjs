@@ -50,7 +50,7 @@ const VALUE_IMPORT_PATTERNS = [
   /\bimport\s*\(\s*['"](@deepseek-ai\/[^'"]+)['"]\s*\)/g,
   /\brequire\s*\(\s*['"](@deepseek-ai\/[^'"]+)['"]\s*\)/g,
   /\bexport\s+(?!type\s)\{[^}]*\}\s*from\s*['"](@deepseek-ai\/[^'"]+)['"]/g,
-  /\bexport\s*\*\s*from\s*['"](@deepseek-ai\/[^'"]+)['"]/g,
+  /\bexport\s*\*\s*(?:as\s+[\w$]+\s+)?from\s*['"](@deepseek-ai\/[^'"]+)['"]/g,
 ]
 
 const TYPE_IMPORT_PATTERN =

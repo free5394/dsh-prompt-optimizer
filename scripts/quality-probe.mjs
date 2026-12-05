@@ -17,11 +17,11 @@
  * 造必失败的断言只能证明 `node --test` 自己会红）、以及 pre-commit「只改暂存文件」
  * 与 CI 命令序列——那两条要真跑 git 提交，属于集成行为，仍靠流程与 CI 现场保证。
  *
- * 第 9–12 项验的是 `scripts/check-host-deps.mjs` 本身：造两份坏夹具证明它拦得住
+ * 第 9–14 项验的是 `scripts/check-host-deps.mjs` 本身：造坏夹具证明它拦得住、好夹具证明不误判
  * 两类历史 bug（漏 external、值导入标 optional），再用一份好夹具与真实仓库证明
  * 它不误判。
  *
- * 第 13–14 项验的是 `scripts/check-spec-paths.mjs`：造一份路径已漂移的规格证明它
+ * 第 15–16 项验的是 `scripts/check-spec-paths.mjs`：造一份路径已漂移的规格证明它
  * 拦得住，再用真实仓库证明现状是干净的。
  */
 
@@ -166,8 +166,8 @@ function main() {
   const realRun = run(bins.rulesGate, [])
   check('规则自检放行真实配置', realRun.status === 0, `exit=${realRun.status}`)
 
-  // 9–12. 宿主包一致性：同一类 bug 踩过两次（optional peer、漏 external），各造一次
-  const hostDepsFixture = (name, { peerOptional = false, externals = true } = {}) => {
+  // 9–14. 宿主包一致性：optional peer、漏 external、值再导出、仅类型再导出，各造一次
+  const hostDepsFixture = (name, { peerOptional = false, externals = true, entry } = {}) => {
     const dir = join(workDir, name)
     mkdirSync(join(dir, 'src'), { recursive: true })
     mkdirSync(join(dir, 'scripts'), { recursive: true })
@@ -190,7 +190,8 @@ function main() {
     )
     writeFileSync(
       join(dir, 'src', 'entry.ts'),
-      "import { defineTool } from '@deepseek-ai/dsh-tools'\nexport const tool = defineTool\n",
+      entry ??
+        "import { defineTool } from '@deepseek-ai/dsh-tools'\nexport const tool = defineTool\n",
       'utf8',
     )
     return dir
@@ -219,7 +220,30 @@ function main() {
   const hostDepsReal = run(bins.hostDepsGate, [])
   check('宿主包一致性放行真实仓库', hostDepsReal.status === 0, `exit=${hostDepsReal.status}`)
 
-  // 13–14. 规格路径漂移：规格点名的源码路径必须真实存在
+  // 13–14. 再导出也算值依赖：漏 external 时值再导出被拦，`export type … from` 放行
+  const reexport = hostDepsFixture('host-deps-reexport', {
+    externals: false,
+    entry: "export { defineTool } from '@deepseek-ai/dsh-tools'\n",
+  })
+  const reexportRun = run(bins.hostDepsGate, ['--root', reexport])
+  check(
+    '宿主包一致性拦下「值再导出漏进 SERVER_EXTERNALS」',
+    reexportRun.status !== 0 && /SERVER_EXTERNALS/.test(reexportRun.output),
+    `exit=${reexportRun.status}`,
+  )
+
+  const reexportType = hostDepsFixture('host-deps-reexport-type', {
+    externals: false,
+    entry: "export type { ToolDefinition } from '@deepseek-ai/dsh-tools'\n",
+  })
+  const reexportTypeRun = run(bins.hostDepsGate, ['--root', reexportType])
+  check(
+    '宿主包一致性放行「仅类型再导出」',
+    reexportTypeRun.status === 0,
+    `exit=${reexportTypeRun.status}`,
+  )
+
+  // 15–16. 规格路径漂移：规格点名的源码路径必须真实存在
   const specPathsFixture = (name, { broken }) => {
     const dir = join(workDir, name)
     mkdirSync(join(dir, 'src'), { recursive: true })
