@@ -50,7 +50,7 @@
   "state.running": "仍在生成…",
   "state.runningGroup": "优化组 {n} 生成中…",
   "state.waiting": "等待模型响应…",
-  "state.stillGenerating": "仍在生成…",
+  "state.stillGenerating": "仍在生成，请稍候…",
   "state.countdown": "即将开始优化…",
   "state.stopping": "停止中…",
   "state.done": "已完成",
