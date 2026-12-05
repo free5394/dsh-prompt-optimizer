@@ -76,7 +76,10 @@ export interface ConfigFormSnapshot<T> {
 export interface ConfigFormHandle<T> {
   getSnapshot(): ConfigFormSnapshot<T>
   subscribe(listener: () => void): () => void
-  mutate(ops: readonly { op: 'set' | 'unset'; path: readonly string[]; value?: unknown }[], expectedRevision?: number): Promise<boolean>
+  mutate(
+    ops: readonly { op: 'set' | 'unset'; path: readonly string[]; value?: unknown }[],
+    expectedRevision?: number,
+  ): Promise<boolean>
 }
 
 /** 客户端 Cordis 上下文的最小面。 */

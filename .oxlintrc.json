@@ -1,7 +1,9 @@
 {
   // oxlint 支持 JSONC（allowComments），这里保留设置理由。
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react"],
+  // typescript 插件必须显式列出：不列出时 ban-ts-comment 虽然在 --rules 里可见，
+  // 但不会触发（实测 // @ts-ignore 无任何输出），等于一条空规则。
+  "plugins": ["react", "typescript"],
   "env": {
     "browser": true,
     "node": true,
@@ -18,6 +20,11 @@
     "react/refs": "off",
     // 同属 Compiler 规则：Tooltip 需要在 layout effect 里测量后 setState，
     // 探针卡在挂载时同步启动一次异步探测，也属于必要的外部同步。
-    "react/set-state-in-effect": "off"
+    "react/set-state-in-effect": "off",
+    // 风格类硬判据：四者都在当前仓库 0 违规，加进来是为了拦住新增代码。
+    "eqeqeq": "error",
+    "no-var": "error",
+    "prefer-const": "error",
+    "ban-ts-comment": "error"
   }
 }

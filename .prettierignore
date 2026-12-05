@@ -1,0 +1,19 @@
+# 构建产物与依赖
+dist/
+coverage/
+node_modules/
+
+# 由 pnpm 管理
+pnpm-lock.yaml
+
+# 并行工作区与本地临时目录：扫描面会成倍放大
+.agents/
+.scratch/
+.tmp/
+
+# husky 运行时目录（自动生成）
+.husky/_
+
+# Markdown 不进机器格式化（规格 D7）
+*.md
+docs/

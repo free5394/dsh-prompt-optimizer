@@ -35,7 +35,10 @@ describe('summarizeProbes', () => {
 
 describe('draftsMatch', () => {
   it('逐字符一致才为真', () => {
-    assert.equal(draftsMatch({ draft: '第一行\n第二行\n', composerValue: '第一行\n第二行\n' }), true)
+    assert.equal(
+      draftsMatch({ draft: '第一行\n第二行\n', composerValue: '第一行\n第二行\n' }),
+      true,
+    )
   })
 
   it('末尾换行不同即不一致', () => {

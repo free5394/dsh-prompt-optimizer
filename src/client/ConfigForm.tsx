@@ -167,7 +167,10 @@ export function ConfigForm({ form, t }: ConfigFormProps) {
         scheduleNoticeClear()
         return
       }
-      const normalized = { ...(snapshot.value as PromptOptimizerConfig), ...value } as PromptOptimizerConfig
+      const normalized = {
+        ...(snapshot.value as PromptOptimizerConfig),
+        ...value,
+      } as PromptOptimizerConfig
       submitted.current = undefined
       synced.current = normalized
       setDraft(draftFromConfig(normalized))
@@ -185,7 +188,9 @@ export function ConfigForm({ form, t }: ConfigFormProps) {
     <section className="dsh-po-config" aria-label={translate('config.title')}>
       <h3 className="dsh-po-config__title">{translate('config.title')}</h3>
       <p className="dsh-po-config__intro">{translate('config.intro')}</p>
-      {!snapshot.writable && <p className="dsh-po-config__status">{translate('config.readonly')}</p>}
+      {!snapshot.writable && (
+        <p className="dsh-po-config__status">{translate('config.readonly')}</p>
+      )}
       {conflict && (
         <p className="dsh-po-config__status" role="status">
           {translate('config.conflict')}
@@ -236,7 +241,12 @@ export function ConfigForm({ form, t }: ConfigFormProps) {
         })}
       </div>
       <div className="dsh-po-config__actions">
-        <button className="dsh-po-config__save" type="button" disabled={disabled} onClick={() => void save()}>
+        <button
+          className="dsh-po-config__save"
+          type="button"
+          disabled={disabled}
+          onClick={() => void save()}
+        >
           {translate(status === 'saving' ? 'config.saving' : 'config.save')}
         </button>
         {status === 'saved' && <span role="status">{translate('config.saved')}</span>}

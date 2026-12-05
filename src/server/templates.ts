@@ -162,12 +162,17 @@ export function resolveTemplate(
   }
   const template = BUILTIN_TEMPLATES.find((item) => item.id === templateId)
   if (template === undefined) return { ok: false, reason: `模板 ${templateId} 不存在` }
-  if (template.mode !== mode) return { ok: false, reason: `模板 ${templateId} 的 mode 不是 ${mode}` }
+  if (template.mode !== mode)
+    return { ok: false, reason: `模板 ${templateId} 的 mode 不是 ${mode}` }
   return { ok: true, template }
 }
 
 /** 变量取值：`user` 模式的 prompt 映射到 `originalPrompt`。 */
-export function templateValues(mode: OptimizeMode, prompt: string, direction: string): Record<string, string> {
+export function templateValues(
+  mode: OptimizeMode,
+  prompt: string,
+  direction: string,
+): Record<string, string> {
   return mode === 'iterate'
     ? { lastOptimizedPrompt: prompt, iterateInput: direction, direction }
     : { originalPrompt: prompt, direction }
@@ -189,7 +194,15 @@ export function renderPrompt(
     .join('\n\n')
   const messages: LlmMessage[] = rendered
     .filter((message) => message.role === 'user')
-    .map((message) => ({ role: 'user' as const, content: [{ type: 'text' as const, text: message.text }] }))
-  const bytes = Buffer.byteLength(system, 'utf8') + messages.reduce((total, message) => total + Buffer.byteLength(message.content[0]?.text ?? '', 'utf8'), 0)
+    .map((message) => ({
+      role: 'user' as const,
+      content: [{ type: 'text' as const, text: message.text }],
+    }))
+  const bytes =
+    Buffer.byteLength(system, 'utf8') +
+    messages.reduce(
+      (total, message) => total + Buffer.byteLength(message.content[0]?.text ?? '', 'utf8'),
+      0,
+    )
   return { system, messages, bytes }
 }

@@ -6,7 +6,13 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import { extractVariables, renderText } from '../src/shared/render.ts'
-import { BUILTIN_TEMPLATES, listTemplates, renderPrompt, resolveTemplate, templateValues } from '../src/server/templates.ts'
+import {
+  BUILTIN_TEMPLATES,
+  listTemplates,
+  renderPrompt,
+  resolveTemplate,
+  templateValues,
+} from '../src/server/templates.ts'
 
 describe('renderText', () => {
   it('替换变量且不做二次展开', () => {
@@ -24,7 +30,9 @@ describe('renderText', () => {
   it('evidence 块内的值按 JSON 字符串转义', () => {
     const text = renderText('<evidence>{"v": "{{value}}"}</evidence>', { value: 'a"b\nc' })
     assert.equal(text, '<evidence>{"v": "a\\"b\\nc"}</evidence>')
-    const parsed = JSON.parse(text.slice('<evidence>'.length, -'</evidence>'.length)) as { v: string }
+    const parsed = JSON.parse(text.slice('<evidence>'.length, -'</evidence>'.length)) as {
+      v: string
+    }
     assert.equal(parsed.v, 'a"b\nc')
   })
 

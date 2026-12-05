@@ -5,7 +5,13 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { canStart, createCardState, reduceCard, selectedVersion, type CardState } from '../src/shared/card.ts'
+import {
+  canStart,
+  createCardState,
+  reduceCard,
+  selectedVersion,
+  type CardState,
+} from '../src/shared/card.ts'
 
 const SNAPSHOT = { text: '帮我写一封邮件', rev: 3 }
 const CONFIG = { templateId: 'user-basic', mode: 'user' as const }
@@ -14,12 +20,24 @@ function ready(): CardState {
   return reduceCard(createCardState(SNAPSHOT, CONFIG), {
     type: 'templates',
     templates: [
-      { id: 'user-basic', name: { zh: '基础', en: 'Basic' }, description: { zh: '', en: '' }, mode: 'user', builtin: true, variables: [] },
+      {
+        id: 'user-basic',
+        name: { zh: '基础', en: 'Basic' },
+        description: { zh: '', en: '' },
+        mode: 'user',
+        builtin: true,
+        variables: [],
+      },
     ],
   })
 }
 
-const REQUEST = { prompt: SNAPSHOT.text, mode: 'user' as const, templateId: 'user-basic', stream: true }
+const REQUEST = {
+  prompt: SNAPSHOT.text,
+  mode: 'user' as const,
+  templateId: 'user-basic',
+  stream: true,
+}
 
 describe('createCardState', () => {
   it('空草稿进入 empty，非空进入 ready', () => {
@@ -83,7 +101,11 @@ describe('reduceCard', () => {
   })
 
   it('stop 无历史回 ready，有历史回 done', () => {
-    assert.equal(reduceCard(reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 }), { type: 'stop' }).phase, 'ready')
+    assert.equal(
+      reduceCard(reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 }), { type: 'stop' })
+        .phase,
+      'ready',
+    )
     let done = reduceCard(reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 }), {
       type: 'done',
       text: '结果',
@@ -94,7 +116,9 @@ describe('reduceCard', () => {
   })
 
   it('close 清空在途请求', () => {
-    const state = reduceCard(reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 }), { type: 'close' })
+    const state = reduceCard(reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 }), {
+      type: 'close',
+    })
     assert.equal(state.phase, 'closed')
     assert.equal(state.pendingRun, undefined)
   })

@@ -80,17 +80,33 @@ function templateName(template: TemplateSummary, language: 'zh' | 'en'): string 
 
 /** 当前界面语言；宿主切换语言时重新挂载卡片即可刷新。 */
 function uiLanguage(): 'zh' | 'en' {
-  const lang = typeof document === 'undefined' ? 'zh' : (document.documentElement.lang || navigator.language || 'zh')
+  const lang =
+    typeof document === 'undefined'
+      ? 'zh'
+      : document.documentElement.lang || navigator.language || 'zh'
   return /^zh/i.test(lang) ? 'zh' : 'en'
 }
 
 /** 优化卡片。 */
 export function Card(props: CardProps) {
-  const { anchor, inputActions, t, initialDraft, initialRev, initialTemplateId, maxInputChars, streaming, onClose } = props
+  const {
+    anchor,
+    inputActions,
+    t,
+    initialDraft,
+    initialRev,
+    initialTemplateId,
+    maxInputChars,
+    streaming,
+    onClose,
+  } = props
   const draft = props.useInput((state) => state.draft)
   const draftRev = props.useInput((state) => state.draftRev)
   const [state, setState] = useState<CardState>(() =>
-    createCardState({ text: initialDraft, rev: initialRev }, { templateId: initialTemplateId, mode: 'user' }),
+    createCardState(
+      { text: initialDraft, rev: initialRev },
+      { templateId: initialTemplateId, mode: 'user' },
+    ),
   )
   const [layout, setLayout] = useState<CardLayout>(() => computeLayout(anchor))
   const [templatesError, setTemplatesError] = useState(false)
@@ -255,7 +271,15 @@ export function Card(props: CardProps) {
     } finally {
       if (abortRef.current === controller) abortRef.current = null
     }
-  }, [dispatch, maxInputChars, state.direction, state.mode, state.snapshot.text, state.templateId, streaming])
+  }, [
+    dispatch,
+    maxInputChars,
+    state.direction,
+    state.mode,
+    state.snapshot.text,
+    state.templateId,
+    streaming,
+  ])
 
   /** 中止当前请求。 */
   const stop = useCallback(() => {
@@ -281,7 +305,11 @@ export function Card(props: CardProps) {
   const replace = useCallback(() => {
     const version = selectedVersion(state)
     if (version === undefined) return
-    if (latest.current.draftRev !== state.snapshot.rev && !window.confirm(t('confirm.draftChanged'))) return
+    if (
+      latest.current.draftRev !== state.snapshot.rev &&
+      !window.confirm(t('confirm.draftChanged'))
+    )
+      return
     inputActions.setDraft(version.text)
     dispatch({ type: 'replaced', at: Date.now() })
   }, [dispatch, inputActions, state, t])
@@ -327,7 +355,12 @@ export function Card(props: CardProps) {
       >
         <div className="dsh-po-card__header">
           <span className="dsh-po-card__title">{t('card.title')}</span>
-          <button type="button" className="dsh-po-card__close" aria-label={t('card.close')} onClick={close}>
+          <button
+            type="button"
+            className="dsh-po-card__close"
+            aria-label={t('card.close')}
+            onClick={close}
+          >
             ×
           </button>
         </div>
@@ -360,7 +393,9 @@ export function Card(props: CardProps) {
               ))}
             </select>
             {currentTemplate !== undefined ? (
-              <p className="dsh-po-card__hint">{currentTemplate.description[language] ?? currentTemplate.description.zh}</p>
+              <p className="dsh-po-card__hint">
+                {currentTemplate.description[language] ?? currentTemplate.description.zh}
+              </p>
             ) : null}
             {templatesError ? <p className="dsh-po-error-text">{t('error.templates')}</p> : null}
           </div>
@@ -381,7 +416,10 @@ export function Card(props: CardProps) {
             />
             {charCount(state.direction) > DIRECTION_COUNTER_VISIBLE_AT ? (
               <span className="dsh-po-counter">
-                {t('direction.counter', { count: charCount(state.direction), max: MAX_DIRECTION_CHARS })}
+                {t('direction.counter', {
+                  count: charCount(state.direction),
+                  max: MAX_DIRECTION_CHARS,
+                })}
               </span>
             ) : null}
           </div>
@@ -410,7 +448,9 @@ export function Card(props: CardProps) {
             <div className="dsh-po-card__section">
               <div className="dsh-po-group-title">
                 <span>{t('state.runningGroup')}</span>
-                <span className="dsh-po-status">{stillGenerating ? t('state.stillGenerating') : t('state.running')}</span>
+                <span className="dsh-po-status">
+                  {stillGenerating ? t('state.stillGenerating') : t('state.running')}
+                </span>
               </div>
               <pre className="dsh-po-preview dsh-po-preview--result" aria-live="polite">
                 {preview.length > 0 ? preview : t('state.waiting')}
@@ -445,13 +485,17 @@ export function Card(props: CardProps) {
           {state.phase === 'error' ? (
             <div className="dsh-po-empty" role="alert">
               <p className="dsh-po-empty__title">{t('state.error')}</p>
-              <p className="dsh-po-error-text">{t(ERROR_I18N_KEY[state.errorCode ?? 'E_INTERNAL'], { max: maxInputChars })}</p>
+              <p className="dsh-po-error-text">
+                {t(ERROR_I18N_KEY[state.errorCode ?? 'E_INTERNAL'], { max: maxInputChars })}
+              </p>
               {state.errorCode === 'E_NO_MODEL' ? (
                 <a className="dsh-po-link" href="/settings" target="_blank" rel="noreferrer">
                   {t('action.openSettings')}
                 </a>
               ) : null}
-              {state.errorCode !== undefined ? <p className="dsh-po-card__hint">{t('error.code', { code: state.errorCode })}</p> : null}
+              {state.errorCode !== undefined ? (
+                <p className="dsh-po-card__hint">{t('error.code', { code: state.errorCode })}</p>
+              ) : null}
             </div>
           ) : null}
         </div>
@@ -479,4 +523,3 @@ export function Card(props: CardProps) {
     document.body,
   )
 }
-

@@ -21,7 +21,13 @@ import { MAX_BODY_BYTES } from '../shared/api.ts'
 import type { PromptOptimizerConfig } from '../shared/config.ts'
 import { ERROR_RETRYABLE, ERROR_STATUS } from '../shared/errors.ts'
 import { sendJson } from './http.ts'
-import { buildPrompt, checkOptimizeBody, createRequestId, resolveModelRoute, templateIdFor } from './optimize.ts'
+import {
+  buildPrompt,
+  checkOptimizeBody,
+  createRequestId,
+  resolveModelRoute,
+  templateIdFor,
+} from './optimize.ts'
 import { listTemplates, pickLanguage } from './templates.ts'
 
 /** 宿主 `llm.stream` 的最小形状。 */
@@ -144,7 +150,11 @@ export function templatesHandler(deps: RouteDeps) {
       sendError(res, 'E_BAD_REQUEST', '只接受 GET', 405, { allow: 'GET' })
       return
     }
-    const body: TemplatesResponse = { version: deps.version, templates: listTemplates(), errors: [] }
+    const body: TemplatesResponse = {
+      version: deps.version,
+      templates: listTemplates(),
+      errors: [],
+    }
     sendJson(res, 200, body)
   }
 }
@@ -160,7 +170,11 @@ export function optimizeHandler(deps: RouteDeps) {
 }
 
 /** 处理一次优化请求；异常一律收敛到 `E_INTERNAL`。 */
-async function handleOptimize(deps: RouteDeps, req: IncomingMessage, res: ServerResponse): Promise<void> {
+async function handleOptimize(
+  deps: RouteDeps,
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
   if (rejectIfNeeded(res, deps.reject(req))) return
   if (req.method !== 'POST') {
     sendError(res, 'E_BAD_REQUEST', '只接受 POST', 405, { allow: 'POST' })
@@ -330,7 +344,11 @@ function streamResponse(input: {
     try {
       for await (const chunk of chunks) {
         if (controller.signal.aborted) break
-        if (chunk.type === 'text-delta' && typeof chunk.text === 'string' && chunk.text.length > 0) {
+        if (
+          chunk.type === 'text-delta' &&
+          typeof chunk.text === 'string' &&
+          chunk.text.length > 0
+        ) {
           text += chunk.text
           res.write(frame('delta', { requestId, text: chunk.text }))
         } else if (chunk.type === 'usage' && chunk.usage !== undefined) usage = chunk.usage
@@ -345,7 +363,12 @@ function streamResponse(input: {
     }
     if (failure !== undefined) {
       const code: ErrorCode = failure.code === 'E_ABORTED' ? 'E_ABORTED' : 'E_MODEL_FAILED'
-      const error: SseError = { requestId, code, message: failure.message, retryable: ERROR_RETRYABLE[code] }
+      const error: SseError = {
+        requestId,
+        code,
+        message: failure.message,
+        retryable: ERROR_RETRYABLE[code],
+      }
       res.write(frame('error', error))
       cleanup()
       return

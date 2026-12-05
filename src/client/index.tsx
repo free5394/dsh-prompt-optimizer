@@ -59,9 +59,12 @@ function readRuntimeConfig(ctx: ClientContext): RuntimeConfig {
     const value = handle?.getSnapshot().value
     if (value === undefined) return fallback
     return {
-      maxInputChars: typeof value.maxInputChars === 'number' ? value.maxInputChars : fallback.maxInputChars,
+      maxInputChars:
+        typeof value.maxInputChars === 'number' ? value.maxInputChars : fallback.maxInputChars,
       defaultTemplateId:
-        typeof value.defaultTemplateId === 'string' ? value.defaultTemplateId : fallback.defaultTemplateId,
+        typeof value.defaultTemplateId === 'string'
+          ? value.defaultTemplateId
+          : fallback.defaultTemplateId,
       stream: typeof value.stream === 'boolean' ? value.stream : fallback.stream,
     }
   } catch {

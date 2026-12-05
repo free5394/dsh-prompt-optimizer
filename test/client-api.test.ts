@@ -41,7 +41,12 @@ describe('runOptimize', () => {
     await assert.rejects(
       runOptimize(
         { prompt: '原始提示词', mode: 'user', stream: true },
-        { onStart: (frame) => started.push(frame), onDelta: () => {}, onDone: () => {}, onError: () => {} },
+        {
+          onStart: (frame) => started.push(frame),
+          onDelta: () => {},
+          onDone: () => {},
+          onError: () => {},
+        },
       ),
       (error: unknown) => {
         assert.ok(error instanceof ApiFailure)

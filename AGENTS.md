@@ -5,6 +5,12 @@
 - 合并后远端分支自动删除（`delete_branch_on_merge=true`）；本地残留用 `git branch -d`、`git worktree prune` 清理。
 - 发布标签 `v*` 受 ruleset `protect-release-tags` 保护：禁止移动、覆盖与删除。
 
+## 质量门
+
+- 一次跑全：`pnpm run verify`（format:check → lint → typecheck → test → build）。
+- `pre-commit` 只处理暂存文件（`oxlint --fix` + `prettier --write`）；`pre-push` 跑 `verify`；CI 的 `quality` job 与 `verify` 同一条命令。
+- 机器裁决代码与配置的风格；Markdown 与 `docs/` 不进 Prettier。细节见 `CONTRIBUTING.md`。
+
 ## Agent skills
 
 ### Issue tracker

@@ -36,7 +36,9 @@ describe('draftFromConfig', () => {
 
 describe('parseDraft', () => {
   it('接受合法草稿并转成宿主值', () => {
-    const result = parseDraft(draftFromConfig(config({ modelOverride: 'deepseek-official/deepseek-chat' })))
+    const result = parseDraft(
+      draftFromConfig(config({ modelOverride: 'deepseek-official/deepseek-chat' })),
+    )
     assert.equal(result.ok, true)
     if (!result.ok) return
     assert.equal(result.value.modelOverride, 'deepseek-official/deepseek-chat')
@@ -45,7 +47,9 @@ describe('parseDraft', () => {
   })
 
   it('接受模型段内含斜杠的 provider/model', () => {
-    const result = parseDraft(draftFromConfig(config({ modelOverride: 'magpie/auto/deepseek-v4.1-flash' })))
+    const result = parseDraft(
+      draftFromConfig(config({ modelOverride: 'magpie/auto/deepseek-v4.1-flash' })),
+    )
     assert.equal(result.ok, true)
     if (!result.ok) return
     assert.equal(result.value.modelOverride, 'magpie/auto/deepseek-v4.1-flash')
@@ -56,7 +60,10 @@ describe('parseDraft', () => {
     assert.equal(result.ok, true)
     if (!result.ok) return
     assert.equal(result.value.modelOverride, 'a/b')
-    const cleared = parseDraft({ ...draftFromConfig(config({ modelOverride: 'a/b' })), modelOverride: '' })
+    const cleared = parseDraft({
+      ...draftFromConfig(config({ modelOverride: 'a/b' })),
+      modelOverride: '',
+    })
     assert.equal(cleared.ok, true)
     if (!cleared.ok) return
     assert.equal(cleared.value.modelOverride, null)
@@ -99,7 +106,10 @@ describe('parseDraft', () => {
       if (result.ok) continue
       assert.deepEqual(result.issue, { key: 'config.required', field })
     }
-    const cleared = parseDraft({ ...draftFromConfig(config({ modelOverride: 'a/b' })), modelOverride: '  ' })
+    const cleared = parseDraft({
+      ...draftFromConfig(config({ modelOverride: 'a/b' })),
+      modelOverride: '  ',
+    })
     assert.equal(cleared.ok, true)
     if (!cleared.ok) return
     assert.equal(cleared.value.modelOverride, null)
@@ -189,7 +199,10 @@ describe('planConfigSave', () => {
   })
 
   it('非法模型同样不提交', () => {
-    const plan = planConfigSave({ ...draftFromConfig(config()), modelOverride: 'deepseek-chat' }, config())
+    const plan = planConfigSave(
+      { ...draftFromConfig(config()), modelOverride: 'deepseek-chat' },
+      config(),
+    )
     assert.equal(plan.ok, false)
     if (plan.ok) return
     assert.equal(plan.issue.key, 'config.invalidModel')
@@ -206,7 +219,10 @@ describe('planConfigSave', () => {
 
 describe('decideSync', () => {
   it('没有草稿时同步', () => {
-    assert.deepEqual(decideSync(undefined, undefined, config()), { action: 'sync', reason: 'no-draft' })
+    assert.deepEqual(decideSync(undefined, undefined, config()), {
+      action: 'sync',
+      reason: 'no-draft',
+    })
   })
 
   it('本地无改动时同步到宿主值', () => {

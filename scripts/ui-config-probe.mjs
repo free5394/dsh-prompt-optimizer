@@ -26,7 +26,10 @@ try {
   await page.waitForTimeout(2600)
   for (let attempt = 0; attempt < 6; attempt += 1) {
     const hasDialog = await page.evaluate(() => document.querySelector('[role="dialog"]') !== null)
-    if (!hasDialog) { await page.waitForTimeout(500); continue }
+    if (!hasDialog) {
+      await page.waitForTimeout(500)
+      continue
+    }
     await page.evaluate(() => {
       const dialog = document.querySelector('[role="dialog"]')
       const buttons = dialog === null ? [] : [...dialog.querySelectorAll('button')]
@@ -49,12 +52,21 @@ try {
   evidence.configSection = await config.count()
   if (evidence.configSection > 0) {
     const section = config.first()
-    evidence.sectionText = await section.innerText().catch((error) => `innerText failed: ${error.message}`)
+    evidence.sectionText = await section
+      .innerText()
+      .catch((error) => `innerText failed: ${error.message}`)
     evidence.sectionHtml = (await section.innerHTML().catch(() => '')).slice(0, 1500)
     evidence.fieldCount = await section.locator('input').count()
     evidence.labels = await section.locator('label').allInnerTexts()
-    evidence.values = await section.locator('input').evaluateAll((nodes) => nodes.map((node) => node.type === 'checkbox' ? String(node.checked) : node.value))
-    evidence.title = await section.locator('.dsh-po-config__title').innerText().catch(() => null)
+    evidence.values = await section
+      .locator('input')
+      .evaluateAll((nodes) =>
+        nodes.map((node) => (node.type === 'checkbox' ? String(node.checked) : node.value)),
+      )
+    evidence.title = await section
+      .locator('.dsh-po-config__title')
+      .innerText()
+      .catch(() => null)
     await page.screenshot({ path: resolve(outDir, 'plugin-config.png'), fullPage: true })
 
     const model = section.locator('#dsh-po-config-modelOverride')
@@ -69,7 +81,7 @@ try {
     await page.waitForTimeout(300)
 
     const countdown = section.locator('#dsh-po-config-countdownSeconds')
-    if (await countdown.count() === 0) {
+    if ((await countdown.count()) === 0) {
       evidence.logs = logs.slice(-20)
     } else {
       await countdown.fill('61')
@@ -93,7 +105,11 @@ try {
   }
   evidence.logs = logs.slice(-20)
 } finally {
-  await writeFile(resolve(outDir, 'config-evidence.json'), JSON.stringify(evidence, null, 2), 'utf8')
+  await writeFile(
+    resolve(outDir, 'config-evidence.json'),
+    JSON.stringify(evidence, null, 2),
+    'utf8',
+  )
   await browser.close()
 }
 console.log(JSON.stringify(evidence, null, 2))

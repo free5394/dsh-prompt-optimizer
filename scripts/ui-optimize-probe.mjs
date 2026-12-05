@@ -85,8 +85,12 @@ try {
   await page.waitForSelector('[data-dsh-po-card]', { timeout: 15_000 })
   await page.waitForTimeout(1200)
   evidence.readyText = await page.locator('[data-dsh-po-card]').innerText()
-  evidence.templateOptions = await page.locator('[data-dsh-po-card] select option').allTextContents()
-  evidence.cardParent = await page.locator('[data-dsh-po-card]').evaluate((el) => el.parentElement?.tagName ?? null)
+  evidence.templateOptions = await page
+    .locator('[data-dsh-po-card] select option')
+    .allTextContents()
+  evidence.cardParent = await page
+    .locator('[data-dsh-po-card]')
+    .evaluate((el) => el.parentElement?.tagName ?? null)
   await page.screenshot({ path: resolve(outDir, 'card-ready.png'), fullPage: true })
 
   const start = page.getByRole('button', { name: '开始优化', exact: true })
@@ -104,7 +108,8 @@ try {
   evidence.doneText = await page.locator('.dsh-po-preview--result').innerText()
   evidence.doneStatus = await page.locator('.dsh-po-status').last().innerText()
   evidence.actions = await page.locator('.dsh-po-actions button').allTextContents()
-  evidence.optimizeResponse = responses.filter((item) => item.url.includes('/optimize')).at(-1) ?? null
+  evidence.optimizeResponse =
+    responses.filter((item) => item.url.includes('/optimize')).at(-1) ?? null
   await page.screenshot({ path: resolve(outDir, 'card-done.png'), fullPage: true })
 
   // 关闭即中止：重新打开并开始，随即关闭，确认卡片消失且无错误弹层。
@@ -129,7 +134,8 @@ try {
   await page.waitForTimeout(600)
   evidence.emptyText = await page.locator('[data-dsh-po-card]').innerText()
   const emptyStart = page.getByRole('button', { name: '开始优化', exact: true })
-  evidence.emptyStartDisabled = (await emptyStart.count()) === 0 ? true : await emptyStart.isDisabled()
+  evidence.emptyStartDisabled =
+    (await emptyStart.count()) === 0 ? true : await emptyStart.isDisabled()
   await page.screenshot({ path: resolve(outDir, 'card-empty.png'), fullPage: true })
   await page.keyboard.press('Escape')
   await page.waitForTimeout(200)

@@ -44,8 +44,14 @@ describe('checkOptimizeBody', () => {
   })
 
   it('iterate 模式 direction 必填且不超过 500 字符', () => {
-    assert.equal(checkOptimizeBody({ prompt: 'a', mode: 'iterate', direction: '  ' }, 20000).ok, false)
-    assert.equal(checkOptimizeBody({ prompt: 'a', mode: 'iterate', direction: 'x'.repeat(501) }, 20000).ok, false)
+    assert.equal(
+      checkOptimizeBody({ prompt: 'a', mode: 'iterate', direction: '  ' }, 20000).ok,
+      false,
+    )
+    assert.equal(
+      checkOptimizeBody({ prompt: 'a', mode: 'iterate', direction: 'x'.repeat(501) }, 20000).ok,
+      false,
+    )
   })
 
   it('保留 prompt 首尾空白，仅用 trim 判断空值', () => {
@@ -73,14 +79,23 @@ describe('模型解析', () => {
   })
 
   it('配置覆盖优先于会话默认', () => {
-    const override = resolveModelRoute({ ...CONFIG, modelOverride: 'a/b' }, { provider: 'c', model: 'd' })
+    const override = resolveModelRoute(
+      { ...CONFIG, modelOverride: 'a/b' },
+      { provider: 'c', model: 'd' },
+    )
     assert.deepEqual(override, { provider: 'a', model: 'b' })
-    assert.deepEqual(resolveModelRoute(CONFIG, { provider: 'c', model: 'd' }), { provider: 'c', model: 'd' })
+    assert.deepEqual(resolveModelRoute(CONFIG, { provider: 'c', model: 'd' }), {
+      provider: 'c',
+      model: 'd',
+    })
     assert.equal(resolveModelRoute(CONFIG, undefined), undefined)
   })
 
   it('非法配置覆盖不回退到默认模型', () => {
-    assert.equal(resolveModelRoute({ ...CONFIG, modelOverride: 'bad' }, { provider: 'c', model: 'd' }), undefined)
+    assert.equal(
+      resolveModelRoute({ ...CONFIG, modelOverride: 'bad' }, { provider: 'c', model: 'd' }),
+      undefined,
+    )
   })
 })
 
@@ -119,7 +134,11 @@ describe('buildPrompt', () => {
   })
 
   it('Accept-Language 选英文模板正文', () => {
-    const outcome = buildPrompt({ prompt: 'x', mode: 'user', direction: '', stream: true }, CONFIG, 'en')
+    const outcome = buildPrompt(
+      { prompt: 'x', mode: 'user', direction: '', stream: true },
+      CONFIG,
+      'en',
+    )
     assert.equal(outcome.ok, true)
     if (outcome.ok) assert.match(outcome.system, /prompt rewriting assistant/i)
   })
