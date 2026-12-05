@@ -13,6 +13,7 @@
 - **给议题写评论**：`gh issue comment <number> --body "..."`
 - **加标签 / 去标签**：`gh issue edit <number> --add-label "..."` / `--remove-label "..."`
 - **关闭**：先用 `gh issue comment <number> --body "..."` 把说明发出去，再执行 `gh issue close <number>`。对已经关闭的议题，`gh issue close --comment` 会把那条评论丢掉，但退出码仍然是 0。
+- **关票前勾选判据**：把正文里的验收判据逐条改成 `- [x] 判据原文`——做过的才勾，没做到的保持未勾并在评论里写明缺什么。`gh` 用 `gh issue edit <n> --body-file <文件>` 重写正文；`deck_issue_patch` 要带旧 `bodyDigest`。只写评论不动正文，界面上看不出哪几条已经过了。
 
 从 `git remote -v` 推断仓库；在克隆目录里运行时，`gh` 会自动完成这件事。
 
