@@ -110,29 +110,43 @@ export interface CollectedText {
 }
 
 /**
+ * 流式累积状态：把分块一块一块喂进来的可变容器。
+ *
+ * `collectCompletion` 与 `routes.ts` 的 `streamResponse` 共用 `applyChunk`，
+ * 两处不再各写一份 `text-delta` / `usage` / `finish` 的判定。
+ */
+export interface CompletionState {
+  text: string
+  usage?: CollectedText['usage']
+  failure?: OptimizeError
+}
+
+/** 把单个分块并入累积状态；未知类型忽略。 */
+export function applyChunk(state: CompletionState, chunk: LlmStreamChunk): CompletionState {
+  if (chunk.type === 'text-delta' && typeof chunk.text === 'string') state.text += chunk.text
+  else if (chunk.type === 'usage' && chunk.usage !== undefined) state.usage = chunk.usage
+  else if (chunk.type === 'finish') state.failure = failureOf(chunk)
+  return state
+}
+
+/**
  * 把宿主流聚合成一次完整结果：文本、用量、失败。
  *
- * 一次性 HTTP 响应与工具调用共用；流式响应自己逐帧转发，不走这里。
+ * 一次性 HTTP 响应与工具调用共用；流式响应自己逐帧转发，但累积同样走 `applyChunk`。
  */
 export async function collectCompletion(
   chunks: AsyncIterable<LlmStreamChunk>,
 ): Promise<CollectedText> {
-  let text = ''
-  let usage: CollectedText['usage']
-  let failure: CollectedText['failure']
+  const state: CompletionState = { text: '' }
   try {
-    for await (const chunk of chunks) {
-      if (chunk.type === 'text-delta' && typeof chunk.text === 'string') text += chunk.text
-      else if (chunk.type === 'usage' && chunk.usage !== undefined) usage = chunk.usage
-      else if (chunk.type === 'finish') failure = failureOf(chunk)
-    }
+    for await (const chunk of chunks) applyChunk(state, chunk)
   } catch (error) {
-    failure = { code: 'E_MODEL_FAILED', message: messageOf(error) }
+    state.failure = { code: 'E_MODEL_FAILED', message: messageOf(error) }
   }
   return {
-    text,
-    ...(usage === undefined ? {} : { usage }),
-    ...(failure === undefined ? {} : { failure }),
+    text: state.text,
+    ...(state.usage === undefined ? {} : { usage: state.usage }),
+    ...(state.failure === undefined ? {} : { failure: state.failure }),
   }
 }
 

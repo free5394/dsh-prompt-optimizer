@@ -24,7 +24,7 @@ import { ERROR_RETRYABLE, ERROR_STATUS, messageOf } from '../shared/errors.ts'
 import type { AgentDefaultModelLike, LlmLike, LlmStreamChunk } from './host.ts'
 import { canRespond, sendJson } from './http.ts'
 import { checkOptimizeBody } from './optimize.ts'
-import { collectCompletion, failureOf, prepareOptimize, type OptimizeError } from './pipeline.ts'
+import { applyChunk, collectCompletion, prepareOptimize, type CompletionState } from './pipeline.ts'
 import type { TemplateLibrary } from './template-library.ts'
 import { pickLanguage } from './templates.ts'
 
@@ -334,9 +334,8 @@ function streamResponse(input: {
   }
 
   void (async () => {
-    let text = ''
-    let usage: SseDone['usage']
-    let failure: OptimizeError | undefined
+    // 累积走共用的 applyChunk；这里只额外负责「text-delta 写帧」。
+    const state: CompletionState = { text: '' }
     await writeFrame(res, frame('start', start))
     try {
       for await (const chunk of chunks) {
@@ -346,24 +345,23 @@ function streamResponse(input: {
           typeof chunk.text === 'string' &&
           chunk.text.length > 0
         ) {
-          text += chunk.text
           await writeFrame(res, frame('delta', { requestId, text: chunk.text }))
-        } else if (chunk.type === 'usage' && chunk.usage !== undefined) usage = chunk.usage
-        else if (chunk.type === 'finish') failure = failureOf(chunk)
+        }
+        applyChunk(state, chunk)
       }
     } catch (error) {
-      failure = { code: 'E_MODEL_FAILED', message: messageOf(error) }
+      state.failure = { code: 'E_MODEL_FAILED', message: messageOf(error) }
     }
     if (controller.signal.aborted) {
       cleanup()
       return
     }
-    if (failure !== undefined) {
-      const code: ErrorCode = failure.code === 'E_ABORTED' ? 'E_ABORTED' : 'E_MODEL_FAILED'
+    if (state.failure !== undefined) {
+      const code: ErrorCode = state.failure.code === 'E_ABORTED' ? 'E_ABORTED' : 'E_MODEL_FAILED'
       const error: SseError = {
         requestId,
         code,
-        message: failure.message,
+        message: state.failure.message,
         retryable: ERROR_RETRYABLE[code],
       }
       await writeFrame(res, frame('error', error))
@@ -372,9 +370,9 @@ function streamResponse(input: {
     }
     const done: SseDone = {
       requestId,
-      text,
+      text: state.text,
       durationMs: Date.now() - startedAt,
-      ...(usage === undefined ? {} : { usage }),
+      ...(state.usage === undefined ? {} : { usage: state.usage }),
     }
     await writeFrame(res, frame('done', done))
     cleanup()

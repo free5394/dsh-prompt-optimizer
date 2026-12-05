@@ -49,6 +49,13 @@ const PACKAGE_VERSION = ((): string => {
 export interface HostContext {
   effect(callback: () => (() => void) | void, label?: string): () => void
   get?(serviceName: string): unknown
+  /**
+   * Cordis 的惰性依赖：服务就绪后执行回调，服务变化时卸载并重跑。
+   *
+   * 用于不能放进 `export const inject` 的依赖——放进 `inject` 会让整个插件在
+   * 服务缺失时不加载，而工具只应「等到服务出现再注册」，不该拖住 HTTP 路由。
+   */
+  inject(deps: readonly string[], callback: (scope: HostContext) => void): unknown
   /** Cordis 日志器；宿主未提供时静默跳过。 */
   readonly logger?: { readonly warn?: (message: string) => void }
 }
@@ -323,17 +330,18 @@ export function apply(ctx: HostContext, config?: unknown): void {
 /**
  * 注册模型工具 `optimize_prompt`。
  *
- * `tools` 走 `readService` 而不是加进 `inject`：宿主缺这个服务时整插件仍应
- * 加载（HTTP 路由还能用），只在日志里说明工具没注册。
+ * `tools` 用惰性 `inject` 等待，而不是在 `apply` 时读一次：宿主 `tools` 服务
+ * 可能晚于本插件就绪，读一次会让工具静默丢失。`inject` 在服务就绪后执行回调，
+ * 服务变化时卸载并重跑，注销由 `scope.effect` 接管；服务始终缺失时回调不执行，
+ * 但 HTTP 路由照常可用。
  */
 function registerTool(ctx: HostContext, deps: RouteDeps): void {
-  const tools = readService(ctx, 'tools') as ToolsLike | undefined
-  if (tools === undefined) {
-    ctx.logger?.warn?.(`dsh-prompt-optimizer: 宿主没有 tools 服务，${OPTIMIZE_TOOL_NAME} 未注册`)
-    return
-  }
-  ctx.effect(
-    () => tools.register(createOptimizeTool(deps)),
-    `prompt-optimizer: ${OPTIMIZE_TOOL_NAME}`,
-  )
+  ctx.inject(['tools'], (scope) => {
+    const tools = scope.get?.('tools') as ToolsLike | undefined
+    if (tools === undefined) return
+    scope.effect(
+      () => tools.register(createOptimizeTool(deps)),
+      `prompt-optimizer: ${OPTIMIZE_TOOL_NAME}`,
+    )
+  })
 }
