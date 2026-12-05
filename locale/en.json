@@ -9,7 +9,7 @@
   "card.title": "Optimize prompt",
   "card.close": "Close",
   "config.title": "Configuration",
-  "config.intro": "The seven settings are persisted by the host settings service and apply on the next request or the next card opening.",
+  "config.intro": "These settings are persisted by the host settings service and apply on the next request or the next card opening.",
   "config.loading": "Reading configuration…",
   "config.unavailable": "This host does not expose the plugin's configuration namespace.",
   "config.readonly": "Configuration is read-only.",

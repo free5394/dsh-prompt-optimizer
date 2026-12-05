@@ -9,7 +9,7 @@
   "card.title": "优化提示词",
   "card.close": "关闭",
   "config.title": "配置",
-  "config.intro": "七项配置由宿主设置服务持久化，修改后在下一次请求或下一次打开卡片时生效。",
+  "config.intro": "配置项由宿主设置服务持久化，修改后在下一次请求或下一次打开卡片时生效。",
   "config.loading": "正在读取配置…",
   "config.unavailable": "当前宿主没有暴露这个插件的配置命名空间。",
   "config.readonly": "配置当前为只读。",

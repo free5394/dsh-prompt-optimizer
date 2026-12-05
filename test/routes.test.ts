@@ -257,6 +257,80 @@ describe('POST /optimize', () => {
     assert.match(body.message, /256 KiB/)
     assert.equal(req.destroyed, true)
   })
+
+  it('非法 JSON 返回 400', async () => {
+    const req = new FakeRequest('{')
+    const res = new FakeResponse()
+    optimizeHandler(deps())(req as unknown as IncomingMessage, res as unknown as ServerResponse)
+    req.start()
+    await res.finished
+
+    assert.equal(res.statusCode, 400)
+    assert.equal((JSON.parse(res.body()) as { code: string }).code, 'E_BAD_REQUEST')
+  })
+
+  it('非 POST 方法返回 405 并带 allow 头', async () => {
+    const req = new FakeRequest()
+    req.method = 'GET'
+    const res = new FakeResponse()
+    optimizeHandler(deps())(req as unknown as IncomingMessage, res as unknown as ServerResponse)
+
+    assert.equal(res.statusCode, 405)
+    assert.equal(res.headers.allow, 'POST')
+  })
+
+  it('鉴权拒绝的状态码原样透传', async () => {
+    const res = await post(optimizeHandler(deps({ reject: () => 401 })), {
+      prompt: '你好',
+      mode: 'user',
+    })
+    assert.equal(res.statusCode, 401)
+    assert.equal(res.body(), '')
+  })
+
+  it('stream=false 时把 usage 透传到响应体', async () => {
+    const llm = {
+      stream: () =>
+        streamOf([
+          { type: 'text-delta', text: '结果' },
+          { type: 'usage', usage: { inputTokens: 7, outputTokens: 3 } },
+          { type: 'finish', reason: { kind: 'stop' } },
+        ]),
+    }
+    const res = await post(optimizeHandler(deps({ llm: () => llm })), {
+      prompt: '你好',
+      mode: 'user',
+      stream: false,
+    })
+    assert.equal(res.statusCode, 200)
+    const body = JSON.parse(res.body()) as { usage?: { inputTokens?: number } }
+    assert.equal(body.usage?.inputTokens, 7)
+  })
+
+  it('客户端断开后中止上游请求', async () => {
+    let signal: AbortSignal | undefined
+    const llm = {
+      stream: (options: { signal: AbortSignal }) => {
+        signal = options.signal
+        return (async function* () {
+          yield { type: 'text-delta' as const, text: '半' }
+          await new Promise(() => undefined)
+        })()
+      },
+    }
+    const req = new FakeRequest(JSON.stringify({ prompt: '你好', mode: 'user' }))
+    const res = new FakeResponse()
+    optimizeHandler(deps({ llm: () => llm }))(
+      req as unknown as IncomingMessage,
+      res as unknown as ServerResponse,
+    )
+    req.start()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    res.emit('close')
+    await new Promise((resolve) => setTimeout(resolve, 20))
+
+    assert.equal(signal?.aborted, true)
+  })
 })
 
 describe('响应守卫', () => {
