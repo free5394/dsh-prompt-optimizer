@@ -51,7 +51,7 @@
     "build": "pnpm run build:types && node scripts/build.mjs",
     "build:types": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
-    "lint": "node scripts/check-lint-rules.mjs && node scripts/check-host-deps.mjs && oxlint src test scripts",
+    "lint": "node scripts/check-lint-rules.mjs && node scripts/check-host-deps.mjs && node scripts/check-spec-paths.mjs && oxlint src test scripts",
     "test": "node --import tsx --test test/*.test.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

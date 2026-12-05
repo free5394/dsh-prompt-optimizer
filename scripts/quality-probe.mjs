@@ -20,6 +20,9 @@
  * 第 8–11 项验的是 `scripts/check-host-deps.mjs` 本身：造两份坏夹具证明它拦得住
  * 两类历史 bug（漏 external、值导入标 optional），再用一份好夹具与真实仓库证明
  * 它不误判。
+ *
+ * 第 12–13 项验的是 `scripts/check-spec-paths.mjs`：造一份路径已漂移的规格证明它
+ * 拦得住，再用真实仓库证明现状是干净的。
  */
 
 import { spawnSync } from 'node:child_process'
@@ -48,6 +51,7 @@ const bins = {
   tsc: resolveBin('typescript', 'bin/tsc'),
   rulesGate: join(repoRoot, 'scripts', 'check-lint-rules.mjs'),
   hostDepsGate: join(repoRoot, 'scripts', 'check-host-deps.mjs'),
+  specPathsGate: join(repoRoot, 'scripts', 'check-spec-paths.mjs'),
 }
 
 function run(bin, args) {
@@ -214,6 +218,30 @@ function main() {
 
   const hostDepsReal = run(bins.hostDepsGate, [])
   check('宿主包一致性放行真实仓库', hostDepsReal.status === 0, `exit=${hostDepsReal.status}`)
+
+  // 12–13. 规格路径漂移：规格点名的源码路径必须真实存在
+  const specPathsFixture = (name, { broken }) => {
+    const dir = join(workDir, name)
+    mkdirSync(join(dir, 'src'), { recursive: true })
+    mkdirSync(join(dir, 'docs', 'spec'), { recursive: true })
+    writeFileSync(join(dir, 'src', 'real.ts'), 'export const real = 1\n', 'utf8')
+    const table = broken
+      ? '| T-01 | 任务 | — | `src/ghost.ts` | 1 |\n'
+      : '| T-01 | 任务 | — | `src/real.ts` | 1 |\n'
+    writeFileSync(join(dir, 'docs', 'spec', '09-plan.md'), `# 计划\n\n${table}`, 'utf8')
+    return dir
+  }
+
+  const drifted = specPathsFixture('spec-paths-drifted', { broken: true })
+  const driftRun = run(bins.specPathsGate, ['--root', drifted])
+  check(
+    '规格路径检查拦下「点名的文件不存在」',
+    driftRun.status !== 0 && /src\/ghost\.ts/.test(driftRun.output),
+    `exit=${driftRun.status}`,
+  )
+
+  const specPathsReal = run(bins.specPathsGate, [])
+  check('规格路径检查放行真实仓库', specPathsReal.status === 0, `exit=${specPathsReal.status}`)
 }
 
 let crashed = null

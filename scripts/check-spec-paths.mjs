@@ -1,0 +1,100 @@
+#!/usr/bin/env node
+/**
+ * 校验编号规格里点名的仓库路径真实存在。
+ *
+ * 起因：`docs/spec/09-plan.md` 的「产出」列写的是设计阶段的设想路径
+ * （`src/templates/loader.ts`、`src/server/model.ts`、`test/server.test.ts` …），
+ * 实现时按实际分层落在了别处（`src/server/template-library.ts`、
+ * `src/server/pipeline.ts`、`test/routes.test.ts` …），但计划表一直没人回写。
+ * 结果是照着规格找文件找不到，只能靠记忆或全文搜索。这类漂移没有任何门禁能发现。
+ *
+ * 检查面：`docs/spec/*.md` 里反引号包住的 `src/`、`test/`、`scripts/` 路径。
+ * 含通配符（`*`）的条目跳过——它们描述的是集合，不是某个文件。
+ *
+ * 两条免检通道，都要求写在同一条行内：
+ * - 行内含 `（未创建）` 或 `（计划）`：该行是尚未落地的计划，跳过；
+ * - 路径带行号后缀（`src/index.ts:42`）：剥掉后缀再判。
+ *
+ * 只看 `docs/spec/`：那是随代码一起演进的活规格。`docs/plans/`、`docs/reviews/`
+ * 是某一次工作的记录，其中的路径反映当时状态，不该被后来者改写。
+ */
+
+import { readFileSync, readdirSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const scriptDir = dirname(fileURLToPath(import.meta.url))
+const rootArgIndex = process.argv.indexOf('--root')
+const repoRoot =
+  rootArgIndex > -1 && process.argv[rootArgIndex + 1]
+    ? resolve(process.cwd(), process.argv[rootArgIndex + 1])
+    : resolve(scriptDir, '..')
+
+/** 只有这三棵树在检查范围内：`docs/` 里的自引用会互相递归，`locale/`、`icon/` 由构建校验。 */
+const CHECKED_PREFIXES = ['src/', 'test/', 'scripts/']
+
+/** 免检标记：出现在同一行即跳过该行的所有路径。 */
+const PLANNED_MARKERS = ['（未创建）', '（计划）']
+
+const CODE_SPAN = /`([^`\n]+)`/g
+
+/** 行号后缀（`:42`、`:42-58`）不属于文件名。 */
+const LINE_SUFFIX = /:\d+(?:-\d+)?$/
+
+function candidatePaths(line) {
+  const found = []
+  CODE_SPAN.lastIndex = 0
+  let match
+  while ((match = CODE_SPAN.exec(line)) !== null) {
+    const raw = match[1].trim()
+    if (!CHECKED_PREFIXES.some((prefix) => raw.startsWith(prefix))) continue
+    if (raw.includes('*')) continue
+    found.push(raw.replace(LINE_SUFFIX, ''))
+  }
+  return found
+}
+
+function main() {
+  const specDir = join(repoRoot, 'docs', 'spec')
+  const files = readdirSync(specDir).filter((name) => name.endsWith('.md'))
+
+  const problems = []
+  let checked = 0
+
+  for (const name of files.sort()) {
+    const lines = readFileSync(join(specDir, name), 'utf8').split('\n')
+    for (let index = 0; index < lines.length; index += 1) {
+      const line = lines[index]
+      if (PLANNED_MARKERS.some((marker) => line.includes(marker))) continue
+
+      for (const path of candidatePaths(line)) {
+        checked += 1
+        try {
+          readFileSync(join(repoRoot, path))
+        } catch {
+          problems.push(`docs/spec/${name}:${index + 1} 指向 ${path}，但该文件不存在`)
+        }
+      }
+    }
+  }
+
+  if (problems.length > 0) {
+    for (const problem of problems) console.error(`[check-spec-paths] ${problem}`)
+    console.error(
+      '[check-spec-paths] 规格与代码布局漂移了：把路径改成实际位置，' +
+        '或给尚未创建的计划路径加「（未创建）」标记。',
+    )
+    process.exit(1)
+  }
+
+  console.log(
+    `[check-spec-paths] docs/spec 下 ${files.length} 篇规格里的 ${checked} 处源码路径全部存在`,
+  )
+}
+
+try {
+  main()
+} catch (error) {
+  console.error(`[check-spec-paths] 未预期的失败：${error.stack ?? error.message}`)
+  process.exit(1)
+}
