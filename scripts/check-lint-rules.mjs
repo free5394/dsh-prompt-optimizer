@@ -1,73 +1,37 @@
-// 校验 .oxlintrc.json 里每条生效规则所依赖的插件都已启用。
-//
-// 为什么需要：oxlint 的规则按插件门控。规则写进配置、插件没列进 plugins 时，
-// 规则在 `oxlint --rules` 里仍然可见，但一条都不会触发——配置看着全绿，实际是空规则。
-// 这类失效没有任何输出，只有机器能兜住。
+#!/usr/bin/env node
+/**
+ * 校验 .oxlintrc.json 里显式配置的规则是否真的生效。
+ *
+ * oxlint 的规则按插件门控：规则写进配置、对应插件没加载时，规则既不报错也不生效。
+ * 判定不靠猜「哪些插件默认开启」，而是读 `oxlint --rules` 的表格——它的「启用」列
+ * 反映真实状态（插件未加载时该列为空，实测 typescript 插件即如此）。
+ *
+ * 覆盖范围：rules 与 overrides[].rules 里显式配置的规则。
+ * 不覆盖：categories 展开出来的规则——数量与来源由 oxlint 内建决定，没法从配置侧
+ * 反推「应该有哪些插件」，因此这里不假装能校验它。
+ */
 
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const CONFIG_PATH = '.oxlintrc.json'
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const configPath = join(repoRoot, '.oxlintrc.json')
 
-// oxlint 的内建插件不需要列进 `plugins`，列了反而会报未知插件。
-const IMPLICIT_PLUGINS = new Set(['eslint'])
-
-/** 定位 oxlint 可执行入口，不依赖 PATH（直接 `node scripts/…` 跑时 PATH 里没有它）。 */
-function resolveOxlintBin() {
-  const require = createRequire(import.meta.url)
-  try {
-    return join(dirname(require.resolve('oxlint/package.json')), 'bin', 'oxlint')
-  } catch {
-    // pnpm 的 node_modules 布局下走相对路径兜底
-    const local = join(
-      dirname(fileURLToPath(import.meta.url)),
-      '..',
-      'node_modules',
-      'oxlint',
-      'bin',
-      'oxlint',
-    )
-    if (existsSync(local)) return local
-    throw new Error('[check-lint-rules] 找不到 oxlint，请先 pnpm install')
-  }
-}
-
-/** 去掉 JSONC 的注释与尾逗号，字符串内的 // 与 /* 不受影响。 */
-function parseJsonc(text) {
+/** 去掉 JSONC 的注释，字符串里的 // 不动。 */
+function stripComments(text) {
   let out = ''
   let inString = false
-  let inLineComment = false
-  let inBlockComment = false
-
+  let escaped = false
   for (let i = 0; i < text.length; i += 1) {
     const char = text[i]
-    const next = text[i + 1]
-
-    if (inLineComment) {
-      if (char === '\n') {
-        inLineComment = false
-        out += char
-      }
-      continue
-    }
-    if (inBlockComment) {
-      if (char === '*' && next === '/') {
-        inBlockComment = false
-        i += 1
-      }
-      continue
-    }
     if (inString) {
       out += char
-      if (char === '\\') {
-        out += next
-        i += 1
-      } else if (char === '"') {
-        inString = false
-      }
+      if (escaped) escaped = false
+      else if (char === '\\') escaped = true
+      else if (char === '"') inString = false
       continue
     }
     if (char === '"') {
@@ -75,98 +39,166 @@ function parseJsonc(text) {
       out += char
       continue
     }
-    if (char === '/' && next === '/') {
-      inLineComment = true
-      i += 1
+    if (char === '/' && text[i + 1] === '/') {
+      while (i < text.length && text[i] !== '\n') i += 1
+      out += '\n'
       continue
     }
-    if (char === '/' && next === '*') {
-      inBlockComment = true
+    if (char === '/' && text[i + 1] === '*') {
+      i += 2
+      while (i < text.length && !(text[i] === '*' && text[i + 1] === '/')) i += 1
       i += 1
       continue
     }
     out += char
   }
-
-  return JSON.parse(out.replace(/,(\s*[}\]])/g, '$1'))
+  return out
 }
 
-/** 从 `oxlint --rules` 的表格里解析「规则名 → 所属插件」。 */
-function readRuleSources() {
-  let table
-  try {
-    table = execFileSync(process.execPath, [resolveOxlintBin(), '--rules'], { encoding: 'utf8' })
-  } catch (error) {
-    // oxlint 自己会拒绝解析含未知规则的配置，这里把原始输出交出来，不吞错误。
-    const detail = String(error.stdout ?? error.message).trim()
-    throw new Error(`[check-lint-rules] oxlint 无法解析 ${CONFIG_PATH}：\n${detail}`)
+/** 去掉尾逗号，字符串里的 `,}` 不动。 */
+function stripTrailingCommas(text) {
+  let out = ''
+  let inString = false
+  let escaped = false
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i]
+    if (inString) {
+      out += char
+      if (escaped) escaped = false
+      else if (char === '\\') escaped = true
+      else if (char === '"') inString = false
+      continue
+    }
+    if (char === '"') {
+      inString = true
+      out += char
+      continue
+    }
+    if (char === ',') {
+      let j = i + 1
+      while (j < text.length && /\s/.test(text[j])) j += 1
+      if (text[j] === '}' || text[j] === ']') continue
+    }
+    out += char
   }
-  const sources = new Map()
+  return out
+}
 
-  for (const line of table.split('\n')) {
+/** oxlint 的 bin：`node scripts/...` 直跑时 PATH 里没有 oxlint，按包内路径找。 */
+function resolveOxlintBin() {
+  const require = createRequire(import.meta.url)
+  const pkgPath = require.resolve('oxlint/package.json')
+  return join(dirname(pkgPath), 'bin', 'oxlint')
+}
+
+/** 读 `oxlint --rules` 的表格。表里规则用不带前缀的裸名，同名可能分属多个插件。 */
+function readRuleTable() {
+  const stdout = execFileSync(process.execPath, [resolveOxlintBin(), '--rules'], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    maxBuffer: 32 * 1024 * 1024,
+  })
+  const rows = []
+  for (const line of stdout.split(/\r?\n/)) {
+    if (!line.startsWith('|')) continue
     const cells = line.split('|').map((cell) => cell.trim())
-    // 表格行形如 `| 规则名 | 插件 | 默认 | 启用 | 可修 |`
-    if (cells.length < 4 || cells[0] !== '') continue
-    const rule = cells[1]
-    const source = cells[2]
-    if (!rule || !source || rule === 'Rule name' || rule.startsWith('-')) continue
-    sources.set(rule, source)
+    const name = cells[1]
+    if (!name || name.startsWith('-') || name === 'Rule' || name === '规则') continue
+    rows.push({ name, plugin: cells[2] ?? '', enabled: (cells[4] ?? '') !== '' })
   }
+  return rows
+}
 
-  return sources
+/** 按配置里的写法定位规则：`plugin/rule` 精确匹配，裸名匹配任一启用的同名规则。 */
+function findRule(rows, configuredName) {
+  const slash = configuredName.indexOf('/')
+  if (slash > 0) {
+    const plugin = configuredName.slice(0, slash)
+    const name = configuredName.slice(slash + 1)
+    const hit = rows.find((row) => row.plugin === plugin && row.name === name)
+    return hit ? { found: true, enabled: hit.enabled, plugin } : { found: false }
+  }
+  const sameName = rows.filter((row) => row.name === configuredName)
+  if (sameName.length === 0) return { found: false }
+  const enabled = sameName.some((row) => row.enabled)
+  return { found: true, enabled, plugin: sameName.map((row) => row.plugin).join(' / ') }
+}
+
+function severityOf(value) {
+  if (Array.isArray(value)) return severityOf(value[0])
+  if (value === 0 || value === 'off') return 'off'
+  if (value === 1 || value === 'warn') return 'warn'
+  if (value === 2 || value === 'error') return 'error'
+  return String(value)
+}
+
+function collectConfigured(config) {
+  const list = []
+  for (const [name, value] of Object.entries(config.rules ?? {})) {
+    list.push({ name, severity: severityOf(value), where: 'rules' })
+  }
+  const overrides = config.overrides ?? []
+  overrides.forEach((override, index) => {
+    for (const [name, value] of Object.entries(override.rules ?? {})) {
+      list.push({ name, severity: severityOf(value), where: `overrides[${index}].rules` })
+    }
+  })
+  return list
 }
 
 function main() {
-  const config = parseJsonc(readFileSync(CONFIG_PATH, 'utf8'))
-  const enabledPlugins = new Set(config.plugins ?? [])
-  const ruleSettings = config.rules ?? {}
-  const sources = readRuleSources()
+  let config
+  try {
+    const raw = readFileSync(configPath, 'utf8')
+    config = JSON.parse(stripTrailingCommas(stripComments(raw)))
+  } catch (error) {
+    console.error(`[check-lint-rules] 读不出 ${configPath}：${error.message}`)
+    process.exit(1)
+  }
 
-  const inert = []
-  const unknown = []
+  let table
+  try {
+    table = readRuleTable()
+  } catch (error) {
+    console.error(`[check-lint-rules] 跑不了 oxlint --rules：${error.message}`)
+    process.exit(1)
+  }
 
-  for (const [rule, setting] of Object.entries(ruleSettings)) {
-    if (setting === 'off' || (Array.isArray(setting) && setting[0] === 'off')) continue
+  const configured = collectConfigured(config)
+  const active = configured.filter((rule) => rule.severity !== 'off')
+  const off = configured.filter((rule) => rule.severity === 'off')
 
-    const [prefix, bare] = rule.includes('/') ? rule.split('/') : [undefined, rule]
-    const plugin = prefix ?? sources.get(bare)
-
-    if (!plugin) {
-      unknown.push(rule)
+  const problems = []
+  for (const rule of active) {
+    const hit = findRule(table, rule.name)
+    if (!hit.found) {
+      problems.push(
+        `${rule.name}（${rule.where}）：oxlint 的规则表里没有这条，名字可能拼错、被移除，或写成了别名`,
+      )
       continue
     }
-    if (IMPLICIT_PLUGINS.has(plugin)) continue
-    if (!enabledPlugins.has(plugin)) {
-      inert.push({ rule, plugin })
+    if (!hit.enabled) {
+      problems.push(
+        `${rule.name}（${rule.where}）：配置为 ${rule.severity}，但 oxlint 没启用它——插件 "${hit.plugin}" 没加载`,
+      )
     }
   }
 
-  if (unknown.length > 0) {
-    console.error(`[check-lint-rules] 配置里出现 oxlint 不认识的规则：${unknown.join(', ')}`)
+  if (problems.length > 0) {
+    for (const problem of problems) console.error(`[check-lint-rules] ${problem}`)
+    console.error('[check-lint-rules] 这些规则写在配置里但不会触发，先修配置或 plugins 再提交。')
+    process.exit(1)
   }
 
-  if (inert.length > 0) {
-    console.error('[check-lint-rules] 以下规则的插件未启用，写在配置里也不会触发：')
-    for (const { rule, plugin } of inert) {
-      console.error(`  - ${rule}（需要 plugins 含 "${plugin}"）`)
-    }
-    console.error(`[check-lint-rules] 当前 plugins：${[...enabledPlugins].join(', ') || '（空）'}`)
-  }
-
-  if (unknown.length > 0 || inert.length > 0) {
-    process.exitCode = 1
-    return
-  }
-
-  const checked = Object.keys(ruleSettings).length
   console.log(
-    `[check-lint-rules] ${checked} 条规则全部可触发（plugins：${[...enabledPlugins].join(', ')}）`,
+    `[check-lint-rules] 显式配置 ${configured.length} 条：${active.length} 条已生效，` +
+      `${off.length} 条 off 跳过（categories 展开的规则不在本检查范围）`,
   )
 }
 
 try {
   main()
 } catch (error) {
-  console.error(error instanceof Error ? error.message : String(error))
-  process.exitCode = 1
+  console.error(`[check-lint-rules] 未预期的失败：${error.stack ?? error.message}`)
+  process.exit(1)
 }

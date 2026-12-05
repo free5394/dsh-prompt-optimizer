@@ -10,12 +10,12 @@
 
 - 一次跑全：`pnpm run verify`；五步内容与顺序以 `package.json` 的 `verify` 为准。
 - `pre-commit` 只处理暂存文件（`oxlint --fix` + `prettier --write`）；`pre-push` 跑 `verify`；CI 的 `quality` job 与 `verify` 同一条命令。
-- `lint` 先跑 `scripts/check-lint-rules.mjs`：配置里每条规则的插件没启用就报错——oxlint 的规则按插件门控，漏列插件时规则可见但不触发。
+- `lint` 先跑 `scripts/check-lint-rules.mjs`：它读 `oxlint --rules` 的实际启用状态，配置里写了却不生效的规则（插件没加载）直接失败。oxlint 的规则按插件门控，漏列插件时规则可见但不触发；`categories` 展开的规则不在自检范围。
 - 机器裁决代码与配置的风格；Markdown 与 `docs/` 不进 Prettier。细节见 `CONTRIBUTING.md`。
 
 ## 文档落位
 
-- 任务规格 `docs/specs/`、执行计划 `docs/plans/`、评审记录 `docs/reviews/`；文件名 `[yyyyMMdd-HHmmss-SSS]-{spec|plan|review}-<中文短名>.md`。
+- 任务规格 `docs/specs/`、执行计划 `docs/plans/`、评审与勘察记录 `docs/reviews/`、`docs/analysis/`、`docs/spikes/`；文件名 `[yyyyMMdd-HHmmss-SSS]-{spec|plan|review}-<中文短名>.md`。
 - 产品规格与架构决定走编号体系 `docs/spec/`（`00`–`11`，ADR 在 `10-adr.md`）；两者互相指向，不复制正文。
 - 领域词汇用根目录 `GLOSSARY.md`；命名议题、提案、测试时用那里定义的词。
 

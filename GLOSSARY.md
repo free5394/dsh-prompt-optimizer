@@ -62,13 +62,13 @@ _Avoid_: 组装、拼接、模板填充。
 
 ## 探针（ProbeResult / ProbeStatus）
 
-对宿主契约的一次可判定检查，四态：`pass` / `fail` / `unknown` / `skipped`（`src/shared/probes.ts:9`）。`unknown` 表示句柄存在但未验证行为，不等于通过。
+对宿主契约的一次可判定检查，四态：`pass` / `fail` / `unknown` / `skipped`（状态 `src/shared/probes.ts:9`，结果结构 `:30`）。`unknown` 表示句柄存在但未验证行为，不等于通过。
 
 _Avoid_: 测试、自检、健康检查（那指整体状态）。
 
 ## 错误码（ErrorCode）
 
-六类可枚举的失败原因（`src/shared/api.ts:29`），映射到 HTTP 状态、i18n 文案与是否可重试三张表（`src/shared/errors.ts`）。
+七类可枚举的失败原因（`src/shared/api.ts:29`），映射到 HTTP 状态、i18n 文案与是否可重试三张表（`src/shared/errors.ts`）。
 
 _Avoid_: 异常、报错信息（那是指文案）。
 
