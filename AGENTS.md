@@ -1,3 +1,5 @@
+# AGENTS.md
+
 ## Git 与分支纪律
 
 - `main` 受 ruleset `protect-main` 保护：禁止 force push、禁止删除、要求线性历史；普通快进推送仍允许。
