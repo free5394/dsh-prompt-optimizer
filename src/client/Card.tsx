@@ -13,9 +13,11 @@ import { createPortal } from 'react-dom'
 import type { OptimizeRequestBody, TemplateLoadError, TemplateSummary } from '../shared/api.ts'
 import { DIRECTION_COUNTER_VISIBLE_AT, MAX_DIRECTION_CHARS } from '../shared/api.ts'
 import {
+  activeGroup,
   canStart,
   countdownRemainingSeconds,
   createCardState,
+  groupOrdinal,
   pickDefaultTemplate,
   reduceCard,
   selectedVersion,
@@ -62,6 +64,19 @@ function uiLanguage(): 'zh' | 'en' {
   return /^zh/i.test(lang) ? 'zh' : 'en'
 }
 
+/** 迭代模板回退链：指定 id → iterate-general → 第一个 iterate 模板。 */
+function resolveIterateTemplate(
+  templates: readonly TemplateSummary[],
+  preferredId: string,
+): TemplateSummary | undefined {
+  const candidates = templates.filter((item) => item.mode === 'iterate')
+  return (
+    candidates.find((item) => item.id === preferredId) ??
+    candidates.find((item) => item.id === 'iterate-general') ??
+    candidates[0]
+  )
+}
+
 /** 优化卡片。 */
 export function Card(props: CardProps) {
   const {
@@ -92,10 +107,18 @@ export function Card(props: CardProps) {
   const [templateDirMissing, setTemplateDirMissing] = useState(false)
   const [copied, setCopied] = useState(false)
   const [stillGenerating, setStillGenerating] = useState(false)
+  // 继续优化模态框：只存在于组件本地状态，确认时才生成 PendingRun（规格 03 §2）。
+  const [iterateOpen, setIterateOpen] = useState(false)
+  const [iterateDirection, setIterateDirection] = useState('')
+  const [iterateTemplateId, setIterateTemplateId] = useState('iterate-general')
   const [clock, setClock] = useState(() => Date.now())
   const [language] = useState<'zh' | 'en'>(uiLanguage)
   const cardRef = useRef<HTMLDivElement>(null)
   const detailsRef = useRef<HTMLDetailsElement>(null)
+  const iteratePanelRef = useRef<HTMLDivElement>(null)
+  const iterateDirectionRef = useRef<HTMLTextAreaElement>(null)
+  const iterateOpenRef = useRef(false)
+  iterateOpenRef.current = iterateOpen
   const copyTimerRef = useRef<number | undefined>(undefined)
   const abortRef = useRef<AbortController | null>(null)
   const latest = useRef({ draft, draftRev })
@@ -180,6 +203,11 @@ export function Card(props: CardProps) {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.stopPropagation()
+        // 模态框打开时先关模态框，不关闭卡片、不丢弃优化组（规格 06 §14）。
+        if (iterateOpenRef.current) {
+          setIterateOpen(false)
+          return
+        }
         closeRef.current()
         return
       }
@@ -218,6 +246,11 @@ export function Card(props: CardProps) {
     if (detailsRef.current !== null) detailsRef.current.open = !generating
   }, [state.phase])
 
+  /** 打开继续优化模态框时把焦点放到方向输入（规格 06 §14）。 */
+  useEffect(() => {
+    if (iterateOpen) iterateDirectionRef.current?.focus()
+  }, [iterateOpen])
+
   /** RUNNING 超过 8 秒提示「仍在生成…」。 */
   useEffect(() => {
     if (state.phase !== 'running') {
@@ -235,7 +268,39 @@ export function Card(props: CardProps) {
     return () => window.clearTimeout(timer)
   }, [state.replacedAt])
 
-  /** 发起一次优化。 */
+  /** 发送一次请求并把流式回包翻译成 reducer 事件；abort 走 STOPPING → stopped。 */
+  const runRequest = useCallback(
+    async (request: OptimizeRequestBody, runEvent: Parameters<typeof reduceCard>[1]) => {
+      const controller = new AbortController()
+      abortRef.current = controller
+      dispatch(runEvent)
+      try {
+        await runOptimize(
+          request,
+          {
+            onStart: (frame) => dispatch({ type: 'accepted', requestId: frame.requestId }),
+            onDelta: (delta) => dispatch({ type: 'delta', text: delta }),
+            onDone: (frame) => dispatch({ type: 'done', text: frame.text, at: Date.now() }),
+            onError: (frame) => dispatch({ type: 'fail', code: frame.code }),
+          },
+          controller.signal,
+        )
+      } catch (error) {
+        if (controller.signal.aborted) {
+          // 用户停止触发的 abort：交由 STOPPING → stopped 落定，不当作失败。
+          dispatch({ type: 'stopped' })
+          return
+        }
+        const code = error instanceof ApiFailure ? error.code : 'E_INTERNAL'
+        dispatch({ type: 'fail', code })
+      } finally {
+        if (abortRef.current === controller) abortRef.current = null
+      }
+    },
+    [dispatch],
+  )
+
+  /** 新建优化组发起一次优化（READY / ERROR / DONE 均可）。 */
   const start = useCallback(async () => {
     // 单请求互斥：已在运行/停止过渡或在途请求时忽略重复触发。
     if (phaseRef.current === 'running' || phaseRef.current === 'stopping') return
@@ -256,40 +321,38 @@ export function Card(props: CardProps) {
       stream: streaming,
       ...(state.direction.trim().length > 0 ? { direction: state.direction.trim() } : {}),
     }
-    const controller = new AbortController()
-    abortRef.current = controller
-    dispatch({ type: 'start', request, at: Date.now() })
-    try {
-      await runOptimize(
-        request,
-        {
-          onStart: (frame) => dispatch({ type: 'accepted', requestId: frame.requestId }),
-          onDelta: (delta) => dispatch({ type: 'delta', text: delta }),
-          onDone: (frame) => dispatch({ type: 'done', text: frame.text, at: Date.now() }),
-          onError: (frame) => dispatch({ type: 'fail', code: frame.code }),
-        },
-        controller.signal,
-      )
-    } catch (error) {
-      if (controller.signal.aborted) {
-        // 用户停止触发的 abort：交由 STOPPING → stopped 落定，不当作失败。
-        dispatch({ type: 'stopped' })
-        return
-      }
-      const code = error instanceof ApiFailure ? error.code : 'E_INTERNAL'
-      dispatch({ type: 'fail', code })
-    } finally {
-      if (abortRef.current === controller) abortRef.current = null
-    }
+    await runRequest(request, { type: 'start', request, at: Date.now() })
   }, [
     dispatch,
     maxInputChars,
+    runRequest,
     state.direction,
     state.mode,
     state.snapshot.text,
     state.templateId,
     streaming,
   ])
+
+  /** 继续优化：在模态框确认后，以选中版本为基准向当前组追加版本。 */
+  const continueOptimize = useCallback(async () => {
+    if (phaseRef.current !== 'done') return
+    if (abortRef.current !== null) return
+    const base = selectedVersion(state)
+    if (base === undefined) return
+    const direction = iterateDirection.trim()
+    if (direction.length === 0 || charCount(direction) > MAX_DIRECTION_CHARS) return
+    const resolvedTemplate = resolveIterateTemplate(state.templates, iterateTemplateId)
+    if (resolvedTemplate === undefined) return
+    const request: OptimizeRequestBody = {
+      prompt: base.text,
+      mode: 'iterate',
+      templateId: resolvedTemplate.id,
+      direction,
+      stream: streaming,
+    }
+    setIterateOpen(false)
+    await runRequest(request, { type: 'iterate', request, at: Date.now() })
+  }, [iterateDirection, iterateTemplateId, runRequest, state, streaming])
 
   /** 中止当前请求或取消倒计时。 */
   const stop = useCallback(() => {
@@ -407,6 +470,28 @@ export function Card(props: CardProps) {
     ].filter((group) => group.items.length > 0)
   }, [state.templates, t, language])
   const version = selectedVersion(state)
+  const currentGroup = activeGroup(state)
+  const currentGroupOrdinal = groupOrdinal(state, state.activeGroupId)
+  const iterateTemplates = useMemo(
+    () => state.templates.filter((item) => item.mode === 'iterate'),
+    [state.templates],
+  )
+  const resolvedIterateTemplate = resolveIterateTemplate(state.templates, iterateTemplateId)
+  const iterateDirectionTrimmed = iterateDirection.trim()
+  const canConfirmIterate =
+    iterateDirectionTrimmed.length > 0 &&
+    charCount(iterateDirectionTrimmed) <= MAX_DIRECTION_CHARS &&
+    resolvedIterateTemplate !== undefined
+  const currentGroupTemplate =
+    currentGroup === undefined
+      ? undefined
+      : state.templates.find((item) => item.id === currentGroup.request.templateId)
+  const currentGroupTemplateLabel =
+    currentGroupTemplate !== undefined
+      ? templateName(currentGroupTemplate, language)
+      : (currentGroup?.request.templateId ?? '')
+  const versionBaseNumber = (baseVersionId: string | null): number | undefined =>
+    currentGroup?.versions.find((item) => item.id === baseVersionId)?.version
   const running = state.phase === 'running'
   // 生成中（含 STOPPING 过渡）：沿用同一结果视图，避免停止瞬间内容闪空。
   const generating = state.phase === 'running' || state.phase === 'stopping'
@@ -584,9 +669,45 @@ export function Card(props: CardProps) {
                 </div>
               ) : null}
               <div className="dsh-po-group-title">
-                <span>{t('result.groupLabel', { mode: state.mode })}</span>
+                <span>
+                  {`${t('result.group')} · ${t('result.groupLabel', { n: currentGroupOrdinal ?? 1 })}`}
+                </span>
                 <span className="dsh-po-status">{t('state.done')}</span>
               </div>
+              <p className="dsh-po-card__hint">
+                {t('result.params', {
+                  template: currentGroupTemplateLabel,
+                  direction: currentGroup?.request.direction ?? t('result.noDirection'),
+                })}
+              </p>
+              {currentGroup !== undefined && currentGroup.versions.length > 1 ? (
+                <div className="dsh-po-versions" role="group">
+                  {currentGroup.versions.map((item) => {
+                    const base = versionBaseNumber(item.baseVersionId)
+                    const tooltip =
+                      item.kind === 'initial' || base === undefined
+                        ? t('version.tooltip.initial')
+                        : t('version.tooltip.iterate', { n: base })
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className={
+                          item.id === currentGroup.selectedVersionId
+                            ? 'dsh-po-version dsh-po-version--active'
+                            : 'dsh-po-version'
+                        }
+                        aria-pressed={item.id === currentGroup.selectedVersionId}
+                        aria-label={tooltip}
+                        title={tooltip}
+                        onClick={() => dispatch({ type: 'version', versionId: item.id })}
+                      >
+                        {t('version.label', { n: item.version })}
+                      </button>
+                    )
+                  })}
+                </div>
+              ) : null}
               <div className="dsh-po-card__label">{t('result.current')}</div>
               <pre className="dsh-po-preview dsh-po-preview--result">{version?.text ?? ''}</pre>
               <div className="dsh-po-actions">
@@ -595,6 +716,16 @@ export function Card(props: CardProps) {
                 </button>
                 <button type="button" className="dsh-po-btn dsh-po-btn--primary" onClick={replace}>
                   {replaced ? t('action.replaced') : t('action.replace')}
+                </button>
+                <button
+                  type="button"
+                  className="dsh-po-btn"
+                  onClick={() => {
+                    setIterateDirection('')
+                    setIterateOpen(true)
+                  }}
+                >
+                  {t('action.continueOptimize')}
                 </button>
               </div>
             </div>
@@ -614,6 +745,131 @@ export function Card(props: CardProps) {
               {state.errorCode !== undefined ? (
                 <p className="dsh-po-card__hint">{t('error.code', { code: state.errorCode })}</p>
               ) : null}
+            </div>
+          ) : null}
+
+          {iterateOpen && state.phase === 'done' ? (
+            <div
+              className="dsh-po-modal"
+              role="presentation"
+              onClick={(event) => {
+                // 点遮罩只关闭模态框，停留 DONE（规格 06 §14）。
+                if (event.target === event.currentTarget) setIterateOpen(false)
+              }}
+            >
+              <div
+                className="dsh-po-modal__panel"
+                ref={iteratePanelRef}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="dsh-po-iterate-title"
+                onClick={(event) => event.stopPropagation()}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Tab') return
+                  const list = Array.from(
+                    iteratePanelRef.current?.querySelectorAll<HTMLElement>(
+                      'button:not([disabled]), textarea:not([disabled]), select:not([disabled]), [href], [tabindex]:not([tabindex="-1"])',
+                    ) ?? [],
+                  )
+                  const first = list[0]
+                  const last = list[list.length - 1]
+                  if (first === undefined || last === undefined) return
+                  if (event.shiftKey && document.activeElement === first) {
+                    event.preventDefault()
+                    last.focus()
+                  } else if (!event.shiftKey && document.activeElement === last) {
+                    event.preventDefault()
+                    first.focus()
+                  }
+                }}
+              >
+                <div className="dsh-po-modal__title" id="dsh-po-iterate-title">
+                  {t('iterate.title')}
+                </div>
+                <p className="dsh-po-card__hint">
+                  {t('iterate.base', { n: version?.version ?? 0 })}
+                </p>
+                <details className="dsh-po-iterate-preview" open>
+                  <summary className="dsh-po-card__label">{t('iterate.preview')}</summary>
+                  <pre className="dsh-po-preview dsh-po-preview--original">
+                    {version?.text ?? ''}
+                  </pre>
+                </details>
+                {iterateTemplates.length > 1 ? (
+                  <div className="dsh-po-card__section">
+                    <label className="dsh-po-card__label" htmlFor="dsh-po-iterate-template">
+                      {t('iterate.template')}
+                    </label>
+                    <select
+                      id="dsh-po-iterate-template"
+                      className="dsh-po-select"
+                      value={resolvedIterateTemplate?.id ?? ''}
+                      onChange={(event) => setIterateTemplateId(event.target.value)}
+                    >
+                      {iterateTemplates.map((template) => (
+                        <option key={template.id} value={template.id}>
+                          {templateName(template, language)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <p className="dsh-po-card__hint">
+                    {t('iterate.templateValue', {
+                      name:
+                        resolvedIterateTemplate !== undefined
+                          ? templateName(resolvedIterateTemplate, language)
+                          : 'iterate-general',
+                    })}
+                  </p>
+                )}
+                <div className="dsh-po-card__section">
+                  <label className="dsh-po-card__label" htmlFor="dsh-po-iterate-direction">
+                    {t('iterate.direction')}
+                  </label>
+                  <textarea
+                    id="dsh-po-iterate-direction"
+                    ref={iterateDirectionRef}
+                    className="dsh-po-input"
+                    rows={3}
+                    maxLength={MAX_DIRECTION_CHARS}
+                    value={iterateDirection}
+                    placeholder={t('iterate.placeholder')}
+                    onChange={(event) => setIterateDirection(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (
+                        event.key === 'Enter' &&
+                        (event.metaKey || event.ctrlKey) &&
+                        canConfirmIterate
+                      ) {
+                        event.preventDefault()
+                        void continueOptimize()
+                      }
+                    }}
+                  />
+                  <p className="dsh-po-card__hint">{t('iterate.help')}</p>
+                  {iterateDirectionTrimmed.length === 0 ? (
+                    <p className="dsh-po-error-text">{t('iterate.required')}</p>
+                  ) : null}
+                </div>
+                <div className="dsh-po-modal__actions">
+                  <button
+                    type="button"
+                    className="dsh-po-btn"
+                    onClick={() => setIterateOpen(false)}
+                  >
+                    {t('iterate.cancel')}
+                  </button>
+                  <button
+                    type="button"
+                    className="dsh-po-btn dsh-po-btn--primary"
+                    disabled={!canConfirmIterate}
+                    onClick={() => void continueOptimize()}
+                  >
+                    {t('iterate.confirm')}
+                  </button>
+                </div>
+              </div>
             </div>
           ) : null}
         </div>
