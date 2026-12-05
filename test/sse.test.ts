@@ -18,15 +18,35 @@ describe('SseParser', () => {
   })
 
   it('支持 CRLF 与注释行', () => {
-    const frames = parseSse(': keep-alive\r\n\r\nevent: start\r\ndata: {"requestId":"r"}\r\n\r\n')
+    const frames = parseSse(
+      ': keep-alive\r\n\r\nevent: start\r\ndata: {"requestId":"r","templateId":"user-basic","mode":"user","model":{"provider":"p","model":"m"}}\r\n\r\n',
+    )
     assert.equal(frames.length, 1)
     assert.equal(frames[0]?.event, 'start')
   })
 
   it('支持多行 data', () => {
-    const frames = parseSse('event: delta\ndata: {"text":"a"}\ndata: \n\n')
+    const frames = parseSse('event: delta\ndata: {"requestId":"r",\ndata: "text":"a"}\n\n')
     assert.equal(frames.length, 1)
-    assert.deepEqual(frames[0]?.data, { text: 'a' })
+    assert.deepEqual(frames[0]?.data, { requestId: 'r', text: 'a' })
+  })
+
+  it('delta 缺少 text 时抛 SseParseError', () => {
+    assert.throws(() => parseSse('event: delta\ndata: {"requestId":"r"}\n\n'), SseParseError)
+  })
+
+  it('done 的 durationMs 非数字时抛 SseParseError', () => {
+    assert.throws(
+      () => parseSse('event: done\ndata: {"requestId":"r","text":"t","durationMs":"1"}\n\n'),
+      SseParseError,
+    )
+  })
+
+  it('start 缺少 model 时抛 SseParseError', () => {
+    assert.throws(
+      () => parseSse('event: start\ndata: {"requestId":"r","templateId":"t","mode":"user"}\n\n'),
+      SseParseError,
+    )
   })
 
   it('识别 error 帧', () => {
