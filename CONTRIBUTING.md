@@ -14,10 +14,11 @@
 
 | 命令 | 作用 | 量级 |
 | --- | --- | --- |
-| `pnpm run verify` | 一次跑完全部门禁：format:check → lint → typecheck → test → build | 约 5 s |
+| `pnpm run verify` | 一次跑完全部门禁（五步，定义见 `package.json`） | 约 5 s |
 | `pnpm run format` | 全量格式化（按 `.prettierignore` 限定范围） | 约 1 s |
 | `pnpm run format:check` | 只检查不修改，CI 与 `verify` 用的就是它 | 约 1.5 s |
-| `pnpm run lint` | oxlint（`src`、`test`、`scripts`） | 约 0.1 s |
+| `pnpm run lint` | 规则自检 + oxlint（`src`、`test`、`scripts`） | 约 0.8 s |
+| `pnpm run probe:quality` | 门禁自检：造违规夹具逐层验证「拦得住」 | 约 3 s |
 | `pnpm run typecheck` | `tsc --noEmit` | 约 1 s |
 | `pnpm test` | `node --test` 跑 `test/*.test.ts` | 约 0.8 s |
 | `pnpm run build` | `dist/index.js` 与 `dist/client.js` | 约 1.9 s |
@@ -50,6 +51,14 @@
 git config blame.ignoreRevsFile .git-blame-ignore-revs
 ```
 
+## 门禁自检
+
+`pnpm run probe:quality` 在 `.scratch/quality-probe/<pid>/` 里造夹具，逐层确认门禁真的拦得住，八项里任何一项不合预期就退出码 1：已格式化文件放行、未格式化文件被拦、`a == b` 被 `eqeqeq` 拦、`let` 被自动改成 `const`、正确类型被放行、类型错误被项目 `tsconfig` 拦、插件没加载的规则被自检拦、真实配置不被误判。夹具跑的是仓库自己的 `.prettierrc.json`、`.oxlintrc.json` 和继承根 `tsconfig.json` 的临时配置——验的是「配置能不能拦住问题」，不是工具自身的正确性。
+
+三项仍无自动证据：`test` 与 `build`（输入是本仓库的测试与源码，造必失败的断言只能证明 `node --test` 自己会红）、`pre-commit` 只改暂存文件、CI 命令序列——后两条要真跑 git 提交，属集成行为，靠流程与 CI 现场保证。夹具全在 `.scratch/` 下（不入库；`.prettierignore` 忽略该目录，脚本用空的 `--ignore-path` 绕开），跑完自删。
+
+CI 在 `verify` 之后单独跑这一步，所以「门禁在 CI 上也能咬住」有证据，而不是只在本地口头确认。
+
 ## 格式边界
 
 - 机器裁决代码与配置的风格：`.prettierrc.json`（无分号、单引号、行宽 100、多行结构补尾逗号）、`.prettierignore` 定义扫描面。
@@ -60,8 +69,9 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 
 ## CI 与合入
 
-- `.github/workflows/quality.yml` 在 push 到 `main` 与**指向 `main` 的** PR 上跑 `pnpm install --frozen-lockfile` 加 `pnpm run verify`（`HUSKY=0`，跳过钩子安装）。指向其它基线的 PR 不触发。
+- `.github/workflows/quality.yml` 在 push 到 `main` 与**指向 `main` 的** PR 上跑 `pnpm install --frozen-lockfile`、`pnpm run verify`、`pnpm run probe:quality`（`HUSKY=0`，跳过钩子安装）。指向其它基线的 PR 不触发。
 - PR 合入前以 `quality` 通过为准；`main` 由人合并、只允许 squash。子代理与自动化的产出走 `dsh-*` / `feat/*` 分支 + PR，不直推 `main`（ruleset 仍允许普通快进推送，但不要这样做）。
+- 检出不用 `actions/checkout`：本仓库是 SHA-256 对象格式，它先 `git init`（sha1）再 fetch，直接失败。工作流改用 `git clone --depth=1 --branch`，原因写在 `.github/workflows/quality.yml` 的注释里。
 
 ## 加依赖
 
@@ -77,7 +87,7 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 | `src/client` | 浏览器端：卡片、配置表单、API 封装 |
 | `src/shared` | 两端共享：事件、渲染、配置、错误 |
 | `test` | `node:test` 测试，`*.test.ts` |
-| `scripts` | 构建脚本与手动探针 |
+| `scripts` | 构建脚本、门禁自检（`check-lint-rules.mjs`、`quality-probe.mjs`）、宿主探针 |
 | `docs/specs`、`docs/plans` | 为什么、怎么改 |
 | `docs/spec` | 编号体系的产品规格归档 |
 | `docs/reviews`、`docs/analysis` | 审核记录与勘察结论 |
