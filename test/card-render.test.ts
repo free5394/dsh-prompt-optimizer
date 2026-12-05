@@ -4,6 +4,7 @@
  */
 
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { after, afterEach, beforeEach, test } from 'node:test'
 
 import { JSDOM } from 'jsdom'
@@ -32,6 +33,18 @@ Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true)
 
 /** 原样返回键名，断言只看结构与 data 属性，不看文案。 */
 const t: Translate = (key) => key
+
+/** 真实中文文案，用来校验带参数文案的插值（如 `state.runningGroup` 的 `{n}`）。 */
+const zhMessages = JSON.parse(
+  readFileSync(new URL('../locale/zh.json', import.meta.url), 'utf8'),
+) as Record<string, string>
+const tZh: Translate = (key, params) => {
+  const template = zhMessages[key] ?? key
+  if (params === undefined) return template
+  return template.replace(/\{(\w+)\}/g, (match, name: string) =>
+    name in params ? String(params[name]) : match,
+  )
+}
 
 const templatesBody = {
   version: '0.1.0',
@@ -126,6 +139,8 @@ interface MountOptions {
   readonly setDraft?: (text: string) => void
   /** 让 stub 像真实宿主一样：写回后同步草稿文本并递增版本号。 */
   readonly syncDraft?: boolean
+  /** 覆盖翻译函数；默认用键名，传 tZh 可校验真实文案与插值。 */
+  readonly t?: Translate
 }
 
 async function mount(draft: string, extra: MountOptions = {}) {
@@ -157,7 +172,7 @@ async function mount(draft: string, extra: MountOptions = {}) {
         anchor,
         useInput,
         inputActions: inputActions as unknown as CardProps['inputActions'],
-        t,
+        t: extra.t ?? t,
         initialDraft: draft,
         initialRev: 1,
         initialTemplateId: 'user-basic',
@@ -195,6 +210,23 @@ test('空草稿渲染空态且不出开始按钮', async () => {
   assert.ok(document.querySelector('[data-dsh-po-card]') !== null, '应渲染卡片')
   assert.ok(document.querySelector('.dsh-po-empty') !== null, '应渲染空态')
   assert.equal(findButton('action.start'), undefined)
+})
+
+test('生成中标题带组号，来自真实中文文案', async () => {
+  // 请求永不完成，卡片停在 RUNNING，用来校验 runningGroup 的 {n} 是否真的插值。
+  stubFetch(() => new Promise<Response>(() => undefined))
+  await mount('把这句话改得更礼貌', { t: tZh })
+  const start = findButton(tZh('action.start'))
+  if (start === undefined) throw new Error('缺少开始按钮')
+  await act(async () => {
+    start.click()
+  })
+  const title = document.querySelector('.dsh-po-group-title')
+  assert.ok(title !== null, '生成中应渲染组标题')
+  assert.ok(
+    title?.textContent?.includes('优化组 1 生成中…') === true,
+    `实际标题：${title?.textContent ?? ''}`,
+  )
 })
 
 test('就绪渲染原文预览并启用开始按钮', async () => {
