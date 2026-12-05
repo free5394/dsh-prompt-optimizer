@@ -86,7 +86,11 @@ export const Config = z.object({
     .default(CONFIG_DEFAULTS.maxInputChars)
     .description('单次优化的草稿长度上限（字符）')
     .volatile(),
-  stream: z.boolean().default(CONFIG_DEFAULTS.stream).description('是否默认使用 SSE 流式返回').volatile(),
+  stream: z
+    .boolean()
+    .default(CONFIG_DEFAULTS.stream)
+    .description('是否默认使用 SSE 流式返回')
+    .volatile(),
   modelOverride: z
     .union([z.string(), z.const(null)])
     .default(CONFIG_DEFAULTS.modelOverride)
@@ -99,7 +103,11 @@ export const Config = z.object({
     .default(CONFIG_DEFAULTS.countdownSeconds)
     .description('「开始优化」的默认倒计时秒数')
     .volatile(),
-  autoStart: z.boolean().default(CONFIG_DEFAULTS.autoStart).description('打开卡片后是否自动开始倒计时').volatile(),
+  autoStart: z
+    .boolean()
+    .default(CONFIG_DEFAULTS.autoStart)
+    .description('打开卡片后是否自动开始倒计时')
+    .volatile(),
 })
 
 /** 从 Context 读取服务；服务未加载时返回 undefined。 */
@@ -116,8 +124,7 @@ function readService(ctx: HostContext, serviceName: string): unknown {
  */
 function rejectRequest(ctx: HostContext, req: IncomingMessage): 401 | 403 | 503 | undefined {
   const connection = readService(ctx, 'connection') as
-    | { requestRejection?: (request: IncomingMessage) => 401 | 403 | undefined }
-    | undefined
+    { requestRejection?: (request: IncomingMessage) => 401 | 403 | undefined } | undefined
   const reject = connection?.requestRejection
   if (typeof reject !== 'function') return 503
   try {
@@ -208,7 +215,11 @@ function probeHandler(ctx: HostContext) {
     if (rejectMethod(req, res)) return
     const rejection = rejectRequest(ctx, req)
     if (rejection === 503) {
-      sendJson(res, 503, { rejected: 503, reason: 'connection.requestRejection 不可用', probes: [] })
+      sendJson(res, 503, {
+        rejected: 503,
+        reason: 'connection.requestRejection 不可用',
+        probes: [],
+      })
       return
     }
     if (rejection !== undefined) {

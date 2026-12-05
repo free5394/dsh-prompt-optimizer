@@ -56,7 +56,12 @@ class FakeResponse {
   }
 
   snapshot(): CapturedResponse {
-    return { status: this.status, headers: this.headers, body: this.chunks.join(''), ended: this.ended }
+    return {
+      status: this.status,
+      headers: this.headers,
+      body: this.chunks.join(''),
+      ended: this.ended,
+    }
   }
 }
 

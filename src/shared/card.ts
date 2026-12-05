@@ -80,10 +80,13 @@ export type CardEvent =
   | { readonly type: 'close' }
 
 /** 打开卡片时的初态；空草稿直接进 EMPTY。 */
-export function createCardState(snapshot: DraftSnapshot, config: {
-  readonly templateId: string
-  readonly mode: OptimizeMode
-}): CardState {
+export function createCardState(
+  snapshot: DraftSnapshot,
+  config: {
+    readonly templateId: string
+    readonly mode: OptimizeMode
+  },
+): CardState {
   return {
     phase: snapshot.text.trim().length === 0 ? 'empty' : 'ready',
     snapshot,
@@ -138,7 +141,9 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
     case 'accepted':
       return state.pendingRun === undefined ? state : { ...state, requestId: event.requestId }
     case 'delta':
-      return state.phase === 'running' ? { ...state, streamBuffer: state.streamBuffer + event.text } : state
+      return state.phase === 'running'
+        ? { ...state, streamBuffer: state.streamBuffer + event.text }
+        : state
     case 'done': {
       const pending = state.pendingRun
       if (state.phase !== 'running' || pending === undefined) return state
@@ -146,13 +151,23 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
     }
     case 'fail': {
       if (state.phase !== 'running') return state
-      const clear = { streamBuffer: '', pendingRun: undefined, requestId: undefined, errorCode: event.code }
+      const clear = {
+        streamBuffer: '',
+        pendingRun: undefined,
+        requestId: undefined,
+        errorCode: event.code,
+      }
       return state.groups.length > 0
         ? { ...state, ...clear, phase: 'done' }
         : { ...state, ...clear, phase: 'error' }
     }
     case 'reject': {
-      const clear = { streamBuffer: '', pendingRun: undefined, requestId: undefined, errorCode: event.code }
+      const clear = {
+        streamBuffer: '',
+        pendingRun: undefined,
+        requestId: undefined,
+        errorCode: event.code,
+      }
       return state.groups.length > 0
         ? { ...state, ...clear, phase: 'done' }
         : { ...state, ...clear, phase: 'error' }
@@ -164,7 +179,13 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
     case 'replaced':
       return { ...state, replacedAt: event.at }
     case 'close':
-      return { ...state, phase: 'closed', streamBuffer: '', pendingRun: undefined, requestId: undefined }
+      return {
+        ...state,
+        phase: 'closed',
+        streamBuffer: '',
+        pendingRun: undefined,
+        requestId: undefined,
+      }
     default:
       return state
   }
@@ -172,7 +193,12 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
 
 /** 收到 `done`：建组或追加版本。 */
 function finishRun(state: CardState, pending: PendingRun, text: string, at: number): CardState {
-  const clear = { streamBuffer: '', pendingRun: undefined, requestId: undefined, errorCode: undefined }
+  const clear = {
+    streamBuffer: '',
+    pendingRun: undefined,
+    requestId: undefined,
+    errorCode: undefined,
+  }
   const groupId = `grp_${state.groups.length + 1}_${at.toString(32)}`
   const version: ResultVersion = {
     id: `${groupId}_v1`,

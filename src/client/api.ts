@@ -158,5 +158,3 @@ function statusToCode(status: number): ErrorCode {
   if (status >= 500) return 'E_INTERNAL'
   return 'E_BAD_REQUEST'
 }
-
-

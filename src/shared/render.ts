@@ -45,7 +45,11 @@ function escapeJsonInner(value: string): string {
 }
 
 /** 渲染单个片段；变量名不合法时按字面量原样保留。 */
-function renderSegment(text: string, inEvidence: boolean, variables: Record<string, string>): string {
+function renderSegment(
+  text: string,
+  inEvidence: boolean,
+  variables: Record<string, string>,
+): string {
   let out = ''
   let i = 0
   while (i < text.length) {

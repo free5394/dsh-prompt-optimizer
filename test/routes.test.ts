@@ -9,7 +9,12 @@ import { describe, it } from 'node:test'
 
 import { parseSse } from '../src/shared/sse.ts'
 import { CONFIG_DEFAULTS, type PromptOptimizerConfig } from '../src/shared/config.ts'
-import { optimizeHandler, templatesHandler, type LlmStreamChunk, type RouteDeps } from '../src/server/routes.ts'
+import {
+  optimizeHandler,
+  templatesHandler,
+  type LlmStreamChunk,
+  type RouteDeps,
+} from '../src/server/routes.ts'
 
 const CONFIG: PromptOptimizerConfig = { ...CONFIG_DEFAULTS }
 
@@ -68,7 +73,9 @@ function deps(overrides: Partial<RouteDeps> = {}): RouteDeps {
   return {
     config: () => CONFIG,
     llm: () => undefined,
-    defaultModel: () => ({ currentSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-flash' }) }),
+    defaultModel: () => ({
+      currentSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-flash' }),
+    }),
     reject: () => undefined,
     version: '0.1.0',
     ...overrides,
@@ -81,7 +88,10 @@ function streamOf(chunks: LlmStreamChunk[]): AsyncIterable<LlmStreamChunk> {
   })()
 }
 
-async function post(handler: (req: IncomingMessage, res: ServerResponse) => void, body: unknown): Promise<FakeResponse> {
+async function post(
+  handler: (req: IncomingMessage, res: ServerResponse) => void,
+  body: unknown,
+): Promise<FakeResponse> {
   const req = new FakeRequest(JSON.stringify(body))
   const res = new FakeResponse()
   handler(req as unknown as IncomingMessage, res as unknown as ServerResponse)
@@ -107,7 +117,10 @@ describe('GET /templates', () => {
     const req = new FakeRequest()
     req.method = 'GET'
     const res = new FakeResponse()
-    templatesHandler(deps({ reject: () => 403 }))(req as unknown as IncomingMessage, res as unknown as ServerResponse)
+    templatesHandler(deps({ reject: () => 403 }))(
+      req as unknown as IncomingMessage,
+      res as unknown as ServerResponse,
+    )
     assert.equal(res.statusCode, 403)
     assert.equal(res.body(), '')
   })
@@ -136,7 +149,9 @@ describe('POST /optimize', () => {
       },
     }
     const res = await post(
-      optimizeHandler(deps({ llm: () => llm, config: () => ({ ...CONFIG, modelOverride: 'foo/bar' }) })),
+      optimizeHandler(
+        deps({ llm: () => llm, config: () => ({ ...CONFIG, modelOverride: 'foo/bar' }) }),
+      ),
       { prompt: '你好', mode: 'user' },
     )
     assert.equal(res.statusCode, 409)
@@ -153,7 +168,10 @@ describe('POST /optimize', () => {
           { type: 'finish', reason: { kind: 'stop' } },
         ]),
     }
-    const res = await post(optimizeHandler(deps({ llm: () => llm })), { prompt: '你好', mode: 'user' })
+    const res = await post(optimizeHandler(deps({ llm: () => llm })), {
+      prompt: '你好',
+      mode: 'user',
+    })
     assert.equal(res.statusCode, 200)
     const frames = parseSse(res.body())
     assert.deepEqual(
@@ -173,7 +191,10 @@ describe('POST /optimize', () => {
           { type: 'finish', reason: { kind: 'error', failure: { message: '上游失败' } } },
         ]),
     }
-    const res = await post(optimizeHandler(deps({ llm: () => llm })), { prompt: '你好', mode: 'user' })
+    const res = await post(optimizeHandler(deps({ llm: () => llm })), {
+      prompt: '你好',
+      mode: 'user',
+    })
     const frames = parseSse(res.body())
     assert.equal(frames.at(-1)?.event, 'error')
     const error = frames.at(-1)?.data as { code: string; retryable: boolean }
@@ -183,9 +204,17 @@ describe('POST /optimize', () => {
 
   it('stream=false 时返回 JSON 结果', async () => {
     const llm = {
-      stream: () => streamOf([{ type: 'text-delta', text: '完整结果' }, { type: 'finish', reason: { kind: 'stop' } }]),
+      stream: () =>
+        streamOf([
+          { type: 'text-delta', text: '完整结果' },
+          { type: 'finish', reason: { kind: 'stop' } },
+        ]),
     }
-    const res = await post(optimizeHandler(deps({ llm: () => llm })), { prompt: '你好', mode: 'user', stream: false })
+    const res = await post(optimizeHandler(deps({ llm: () => llm })), {
+      prompt: '你好',
+      mode: 'user',
+      stream: false,
+    })
     assert.equal(res.statusCode, 200)
     const body = JSON.parse(res.body()) as { text: string; requestId: string; templateId: string }
     assert.equal(body.text, '完整结果')

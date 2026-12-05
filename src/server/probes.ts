@@ -51,7 +51,11 @@ export function runServerProbes(input: ServerProbeInput): ProbeResult[] {
   results.push(
     methodOf(input.connection, 'requestRejection')
       ? probeResult('connection.requestRejection', 'pass', 'ctx.connection.requestRejection 为函数')
-      : probeResult('connection.requestRejection', 'fail', 'ctx.connection 或 requestRejection 不存在'),
+      : probeResult(
+          'connection.requestRejection',
+          'fail',
+          'ctx.connection 或 requestRejection 不存在',
+        ),
   )
 
   const stream = methodOf(input.llm, 'stream')
@@ -79,7 +83,9 @@ export function runServerProbes(input: ServerProbeInput): ProbeResult[] {
   } else {
     try {
       // 必须通过属性调用：`currentSelection` 依赖 `this`，解构后调用会丢上下文。
-      const selection = (input.agentDefaultModel as { currentSelection: () => unknown }).currentSelection()
+      const selection = (
+        input.agentDefaultModel as { currentSelection: () => unknown }
+      ).currentSelection()
       results.push(
         probeResult(
           'agentDefaultModel.currentSelection',

@@ -39,7 +39,12 @@ export interface ConfigOp {
 /** 校验失败的描述；文案键与参数由调用方翻译，纯逻辑不碰 locale。 */
 export type ValidationIssue =
   | { readonly key: 'config.required'; readonly field: keyof PromptOptimizerConfig }
-  | { readonly key: 'config.invalidNumber'; readonly field: keyof PromptOptimizerConfig; readonly min: number; readonly max: number }
+  | {
+      readonly key: 'config.invalidNumber'
+      readonly field: keyof PromptOptimizerConfig
+      readonly min: number
+      readonly max: number
+    }
   | { readonly key: 'config.invalidModel' }
 
 /** 草稿校验结果。 */
@@ -49,7 +54,10 @@ export type ParseResult =
 
 /** 宿主值到草稿的同步决策。 */
 export type SyncDecision =
-  | { readonly action: 'sync'; readonly reason: 'no-draft' | 'draft-untouched' | 'own-write' | 'host-equals-draft' }
+  | {
+      readonly action: 'sync'
+      readonly reason: 'no-draft' | 'draft-untouched' | 'own-write' | 'host-equals-draft'
+    }
   | { readonly action: 'keep'; readonly reason: 'local-edits' }
 
 const MODEL_PATTERN = /^[^\s/]+\/\S+$/
@@ -85,13 +93,22 @@ export function parseDraft(draft: Draft): ParseResult {
       const min = field.min ?? Number.MIN_SAFE_INTEGER
       const max = field.max ?? Number.MAX_SAFE_INTEGER
       if (!Number.isInteger(parsed) || parsed < min || parsed > max) {
-        return { ok: false, issue: { key: 'config.invalidNumber', field: field.key, min: field.min ?? 0, max: field.max ?? 0 } }
+        return {
+          ok: false,
+          issue: {
+            key: 'config.invalidNumber',
+            field: field.key,
+            min: field.min ?? 0,
+            max: field.max ?? 0,
+          },
+        }
       }
       value[field.key] = parsed
       continue
     }
     if (field.key === 'modelOverride') {
-      if (text !== '' && !MODEL_PATTERN.test(text)) return { ok: false, issue: { key: 'config.invalidModel' } }
+      if (text !== '' && !MODEL_PATTERN.test(text))
+        return { ok: false, issue: { key: 'config.invalidModel' } }
       value[field.key] = text === '' ? null : text
       continue
     }
@@ -126,7 +143,11 @@ export function buildConfigOps(current: unknown, next: Record<string, unknown>):
 
 /** 一次保存的完整计划：要么校验失败、没有任何写操作，要么带着待提交的 ops。 */
 export type SavePlan =
-  | { readonly ok: true; readonly value: Record<string, unknown>; readonly ops: readonly ConfigOp[] }
+  | {
+      readonly ok: true
+      readonly value: Record<string, unknown>
+      readonly ops: readonly ConfigOp[]
+    }
   | { readonly ok: false; readonly issue: ValidationIssue }
 
 /**
@@ -148,7 +169,10 @@ export function draftsEqual(left: Draft | undefined, right: Draft | undefined): 
 }
 
 /** 草稿相对宿主值是否有未保存修改；无法比较时按「无修改」处理。 */
-export function isDraftDirty(draft: Draft | undefined, value: PromptOptimizerConfig | undefined): boolean {
+export function isDraftDirty(
+  draft: Draft | undefined,
+  value: PromptOptimizerConfig | undefined,
+): boolean {
   if (draft === undefined || value === undefined) return false
   return !draftsEqual(draft, draftFromConfig(value))
 }

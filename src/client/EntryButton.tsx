@@ -10,7 +10,12 @@ import { useEffect, useRef, useState } from 'react'
 import { CONFIG_DEFAULTS } from '../shared/config.ts'
 import { Card } from './Card.tsx'
 import { Tooltip } from './Tooltip.tsx'
-import type { InputState, LocalizedSlotProps, RuntimeConfig, SnapshotSelectorHook } from './types.ts'
+import type {
+  InputState,
+  LocalizedSlotProps,
+  RuntimeConfig,
+  SnapshotSelectorHook,
+} from './types.ts'
 
 const EMPTY_INPUT: InputState = { draft: '', draftRev: 0, phase: 'plain' }
 
@@ -63,10 +68,12 @@ export function EntryButton({ useInput, inputActions, t, config }: LocalizedSlot
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [tooltipVisible])
 
-  const label = disabled ? t?.('entry.disabled') ?? '输入框正在发送，暂不可用' : t?.('entry.ariaLabel') ?? '优化提示词'
+  const label = disabled
+    ? (t?.('entry.disabled') ?? '输入框正在发送，暂不可用')
+    : (t?.('entry.ariaLabel') ?? '优化提示词')
   const tooltip = disabled
-    ? t?.('entry.disabled') ?? '输入框正在发送，暂不可用'
-    : t?.('entry.tooltip') ?? '优化提示词'
+    ? (t?.('entry.disabled') ?? '输入框正在发送，暂不可用')
+    : (t?.('entry.tooltip') ?? '优化提示词')
 
   const toggle = () => {
     if (disabled) return
