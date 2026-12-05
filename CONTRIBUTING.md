@@ -22,10 +22,13 @@
 | `pnpm run lint`            | 规则自检 + oxlint（`src`、`test`、`scripts`）   | 约 0.8 s |
 | `pnpm run probe:quality`   | 门禁自检：造违规夹具逐层验证「拦得住」          | 约 3 s   |
 | `pnpm run typecheck`       | `tsc --noEmit`                                  | 约 1 s   |
-| `pnpm test`                | `node --test` 跑 `test/*.test.ts`               | 约 0.8 s |
+| `pnpm test`                | `node --test` 跑 `test/*.test.ts`，逐条列用例    | 约 0.8 s |
+| `pnpm run test:dot`        | 同上，只打进度点；失败仍打印完整断言与位置      | 约 0.8 s |
 | `pnpm run build`           | `dist/index.js` 与 `dist/client.js`             | 约 1.9 s |
 
 `pnpm run verify` 是唯一需要记住的命令：本地钩子、CI 与人工验收跑的都是它。五步的顺序以 `package.json` 里 `verify` 的定义为准（本文与 `AGENTS.md` 只做摘要，改顺序请只改 `package.json`，避免多处漂移）。
+
+`verify` 里的测试用 `test:dot`：通过时只输出进度点，失败时仍打印完整断言与位置。想看每条用例名就单独跑 `pnpm test`。
 
 ## 提交时会发生什么
 
