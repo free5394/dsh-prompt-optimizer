@@ -11,8 +11,10 @@
 - 一次跑全：`pnpm run verify`；五步内容与顺序以 `package.json` 的 `verify` 为准。
 - `pre-commit` 只处理暂存文件（`oxlint --fix` + `prettier --write`）；`pre-push` 跑 `verify`；CI 的 `quality` job 先跑 `verify`（同一条命令、同一顺序），再跑一步门禁自检。
 - `lint` 先跑 `scripts/check-lint-rules.mjs`：配置里每条规则都要写插件前缀（`eslint/eqeqeq`、`typescript/ban-ts-comment`），且插件在 `plugins` 里（`eslint` 除外）——oxlint 漏列插件时规则可见但不触发，裸规则名直接报错。`categories` 展开的规则不在自检范围。
+- `lint` 另有两条配置自检：`check-styles-indent.mjs`（`src/client/styles.ts` 的 `STYLES` 模板字符串只允许 0/2 空格缩进——Prettier 与 `.editorconfig` 都不进模板字符串）、`check-locale-keys.mjs`（`locale/zh.json` 的每个键都要登记进 `docs/spec/06-ui.md`，且中英成对）。三条都靠 `pnpm run probe:quality` 的夹具证明拦得住。
 - 机器裁决代码与配置的风格；Markdown 用 `pnpm run format:md` 显式排版（`proseWrap: preserve`），不并入 `verify`。细节见 `CONTRIBUTING.md`。
 - 门禁自检：`pnpm run probe:quality` 造违规夹具逐层验证「拦得住」，CI 在 `verify` 之后跑它。
+- 真实宿主验证见 `docs/spikes/host-contract-probes.md`：profile 启动命令、`?token=` URL 形态、改代码后先 `pnpm run build` 再重启宿主。`scripts/ui-*-probe.mjs` 是验证前端行为的唯一入口，单测与 JSDOM 不覆盖宿主集成。
 
 ## 文档落位
 

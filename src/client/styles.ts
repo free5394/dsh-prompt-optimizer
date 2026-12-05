@@ -140,6 +140,7 @@ export const STYLES = `
 }
 .dsh-po-card__footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-start;
   gap: 8px;
@@ -339,10 +340,32 @@ export const STYLES = `
   line-height: 18px;
   color: var(--dsw-alias-label-error);
 }
+.dsh-po-btn--text {
+  border-color: transparent;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+}
+.dsh-po-compare {
+  display: flex;
+  flex-direction: column;
+}
+.dsh-po-compare__divider {
+  height: 1px;
+  margin: 10px 0;
+  background: var(--dsw-alias-border-l1);
+}
+.dsh-po-compare__result {
+  display: flex;
+  flex-direction: column;
+}
 .dsh-po-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 8px;
+}
+.dsh-po-actions--footer {
+  margin-top: 0;
 }
 .dsh-po-link {
   display: inline-block;

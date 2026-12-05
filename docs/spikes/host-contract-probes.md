@@ -101,3 +101,5 @@ dsh --profile po-web --port 3099 --no-open
 node scripts/ui-probe.mjs "http://127.0.0.1:3099/?token=<TOKEN>" .scratch/ui-probe
 node scripts/ui-config-probe.mjs "http://127.0.0.1:3099/?token=<TOKEN>" .scratch/ui-probe
 ```
+
+改完插件代码必须重来一遍：`pnpm run build` → 结束旧实例 → 重新 `dsh --profile po-web --port 3099 --no-open`。宿主加载的是 profile 里 link 指向的 `dist/`，不重建就还是旧产物；端口被旧进程占着时新实例会直接退出，表现为页面还是老样子。

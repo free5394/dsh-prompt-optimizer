@@ -49,7 +49,7 @@
     "build": "pnpm run build:types && node scripts/build.mjs",
     "build:types": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
-    "lint": "node scripts/check-lint-rules.mjs && oxlint src test scripts",
+    "lint": "node scripts/check-lint-rules.mjs && node scripts/check-styles-indent.mjs && node scripts/check-locale-keys.mjs && oxlint src test scripts",
     "test": "node --import tsx --test test/*.test.ts",
     "test:dot": "node --import tsx --test --test-reporter=dot test/*.test.ts",
     "format": "prettier --write .",
