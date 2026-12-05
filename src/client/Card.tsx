@@ -7,7 +7,7 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { CSSProperties } from 'react'
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 
 import type { OptimizeRequestBody, TemplateLoadError, TemplateSummary } from '../shared/api.ts'
@@ -23,6 +23,7 @@ import {
   reduceCard,
   selectedVersion,
   type CardState,
+  type DraftBaseline,
 } from '../shared/card.ts'
 import { ERROR_I18N_KEY } from '../shared/errors.ts'
 import { charCount } from '../shared/text.ts'
@@ -31,6 +32,12 @@ import type { InputActions, InputState, SnapshotSelectorHook, Translate } from '
 
 /** 宿主设置页路径；缺少模型时从错误卡片跳转到这里。 */
 const SETTINGS_PATH = '/settings'
+
+/** 替换未写回时的提示文案键。 */
+const REPLACE_NOTICE_KEY = {
+  changed: 'replace.notWritten',
+  failed: 'replace.failed',
+} as const
 
 /** 卡片属性。 */
 export interface CardProps {
@@ -138,6 +145,9 @@ export function Card(props: CardProps) {
   const abortRef = useRef<AbortController | null>(null)
   const latest = useRef({ draft, draftRev })
   latest.current = { draft, draftRev }
+  // 替换的比对基准。初始是打开卡片时的快照；替换成功后改写成结果文本，避免
+  // 写回自身引起的 draftRev 递增被当成「用户改过草稿」再弹一次确认。
+  const baselineRef = useRef<DraftBaseline>({ text: initialDraft, rev: initialRev })
   // start / 相位 / 布防的 ref 副本：供 effect、计时器与事件回调读取最新值。
   const startRef = useRef<() => void>(() => {})
   const phaseRef = useRef<CardState['phase']>(state.phase)
@@ -410,6 +420,21 @@ export function Card(props: CardProps) {
     )
   }, [state])
 
+  /**
+   * 结果区键盘：焦点在结果区且没有选中文本时，Ctrl/Cmd+C 复制当前选中版本
+   * （06 §6）。有选区时不拦截，让浏览器复制用户实际选中的片段。
+   */
+  const onResultKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLPreElement>) => {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'c') return
+      const selection = window.getSelection()
+      if (selection !== null && selection.toString().length > 0) return
+      event.preventDefault()
+      copy()
+    },
+    [copy],
+  )
+
   /** 宿主是否提供写回能力；缺失时只保留复制与手动粘贴提示（FR-38 降级路径）。 */
   const canSetDraft = typeof inputActions.setDraft === 'function'
 
@@ -424,7 +449,7 @@ export function Card(props: CardProps) {
     const version = selectedVersion(state)
     if (version === undefined || !canSetDraft) return
     setReplaceNotice(null)
-    const changed = draftChanged(state.snapshot, {
+    const changed = draftChanged(baselineRef.current, {
       text: latest.current.draft,
       rev: latest.current.draftRev,
     })
@@ -438,6 +463,8 @@ export function Card(props: CardProps) {
       setReplaceNotice('failed')
       return
     }
+    // 写回后草稿就是这版结果；基准改成文本比对，重复点击不会误判为「用户改过」。
+    baselineRef.current = { text: version.text, rev: null }
     dispatch({ type: 'replaced', at: Date.now() })
   }, [canSetDraft, dispatch, inputActions, state, t])
 
@@ -484,6 +511,16 @@ export function Card(props: CardProps) {
       : 0
   const preview = generating ? state.streamBuffer : (version?.text ?? '')
   const replaced = state.replacedAt !== undefined && clock - state.replacedAt < 2000
+  /**
+   * 原始文本块。未完成态是独立一节，DONE 态在对照区顶部复用同一份结构；
+   * 两处互斥渲染，共用同一个 details ref。
+   */
+  const originalBlock = (
+    <details ref={detailsRef} className="dsh-po-details">
+      <summary className="dsh-po-card__label">{t('result.original')}</summary>
+      <pre className="dsh-po-preview dsh-po-preview--original">{state.snapshot.text}</pre>
+    </details>
+  )
   const cardStyle: CSSProperties = {
     left: layout.left,
     width: layout.width,
@@ -586,12 +623,7 @@ export function Card(props: CardProps) {
           </div>
 
           {state.phase === 'done' ? null : (
-            <div className="dsh-po-card__section">
-              <details ref={detailsRef} className="dsh-po-details">
-                <summary className="dsh-po-card__label">{t('result.original')}</summary>
-                <pre className="dsh-po-preview dsh-po-preview--original">{state.snapshot.text}</pre>
-              </details>
-            </div>
+            <div className="dsh-po-card__section">{originalBlock}</div>
           )}
 
           {state.phase === 'empty' ? (
@@ -651,10 +683,7 @@ export function Card(props: CardProps) {
                 </div>
               ) : null}
               {/* 06 §4：永远上下两块，原始在上（可折叠），当前选中版本在下。 */}
-              <details ref={detailsRef} className="dsh-po-details">
-                <summary className="dsh-po-card__label">{t('result.original')}</summary>
-                <pre className="dsh-po-preview dsh-po-preview--original">{state.snapshot.text}</pre>
-              </details>
+              {originalBlock}
               <div className="dsh-po-compare__divider" />
               <div className="dsh-po-compare__result">
                 <div className="dsh-po-group-title">
@@ -671,19 +700,19 @@ export function Card(props: CardProps) {
                   })}
                 </p>
                 <div className="dsh-po-card__label">{t('result.current')}</div>
-                <pre className="dsh-po-preview dsh-po-preview--result" tabIndex={0}>
+                {/* 06 §6：焦点在结果区时 Ctrl/Cmd+C 复制当前选中版本。 */}
+                <pre
+                  className="dsh-po-preview dsh-po-preview--result"
+                  tabIndex={0}
+                  onKeyDown={onResultKeyDown}
+                >
                   {version?.text ?? ''}
                 </pre>
-                {replaceNotice === 'changed' ? (
+                {replaceNotice === null ? null : (
                   <p className="dsh-po-card__hint" role="status">
-                    {t('replace.notWritten')}
+                    {t(REPLACE_NOTICE_KEY[replaceNotice])}
                   </p>
-                ) : null}
-                {replaceNotice === 'failed' ? (
-                  <p className="dsh-po-card__hint" role="status">
-                    {t('replace.failed')}
-                  </p>
-                ) : null}
+                )}
                 {canSetDraft ? null : (
                   <p className="dsh-po-card__hint">{t('replace.manualPaste')}</p>
                 )}
@@ -732,9 +761,14 @@ export function Card(props: CardProps) {
             </button>
           ) : state.phase === 'done' ? (
             <>
-              {/* 06 §3：DONE 时替换为主按钮、复制为次、开始优化降为文本按钮。 */}
+              {/* 06 §3：DONE 时替换为主按钮、复制为次、开始优化降为文本按钮。
+                  宿主没有写回能力时替换缺席，复制接任唯一主按钮。 */}
               <div className="dsh-po-actions dsh-po-actions--footer">
-                <button type="button" className="dsh-po-btn" onClick={copy}>
+                <button
+                  type="button"
+                  className={canSetDraft ? 'dsh-po-btn' : 'dsh-po-btn dsh-po-btn--primary'}
+                  onClick={copy}
+                >
                   {copied ? t('action.copied') : t('action.copy')}
                 </button>
                 {canSetDraft ? (

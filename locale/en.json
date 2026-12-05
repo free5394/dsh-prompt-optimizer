@@ -74,7 +74,7 @@
   "replace.manualPaste": "This host cannot write back to the composer. Press Ctrl+V to paste it in.",
   "replace.notWritten": "The composer has changed, so nothing was written back. Copy it and paste manually.",
   "replace.failed": "Replace did not apply; the composer is unchanged.",
-  "confirm.draftChanged": "The composer content has changed. Replace it anyway?",
+  "confirm.draftChanged": "The input has changed. Replace anyway?",
   "error.badRequest": "The request is invalid; check the input and retry",
   "error.auth": "The same-origin check failed; refresh the page and retry",
   "error.noModel": "No model is available; choose one in the host settings first",

@@ -240,4 +240,15 @@ describe('draftChanged', () => {
     assert.equal(draftChanged(snapshot, { text: '\n', rev: null }), false)
     assert.equal(draftChanged({ text: '\n', rev: null }, { text: '', rev: null }), false)
   })
+
+  it('快照非空而草稿被清空时算已变化（E-16）', () => {
+    assert.equal(draftChanged({ text: '原文', rev: 3 }, { text: '\n', rev: 3 }), true)
+    assert.equal(draftChanged({ text: '原文', rev: 3 }, { text: '', rev: 3 }), true)
+  })
+
+  it('draftRev 缺失（undefined）时退化为文本比对', () => {
+    const missing = undefined as unknown as number
+    assert.equal(draftChanged({ text: '原文', rev: missing }, { text: '原文', rev: 9 }), false)
+    assert.equal(draftChanged({ text: '原文', rev: missing }, { text: '原文 ', rev: 9 }), true)
+  })
 })

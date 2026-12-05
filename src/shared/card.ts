@@ -112,16 +112,16 @@ export function createCardState(
   }
 }
 
-/** 当前组的当前版本。 */
-export function selectedVersion(state: CardState): ResultVersion | undefined {
-  const group = state.groups.find((item) => item.id === state.activeGroupId)
-  if (group === undefined) return undefined
-  return group.versions.find((item) => item.id === group.selectedVersionId)
-}
-
-/** 当前组。 */
+/** 当前组；没有当前组时为 undefined。 */
 export function activeGroup(state: CardState): OptimizationGroup | undefined {
   return state.groups.find((item) => item.id === state.activeGroupId)
+}
+
+/** 当前组的当前版本。 */
+export function selectedVersion(state: CardState): ResultVersion | undefined {
+  const group = activeGroup(state)
+  if (group === undefined) return undefined
+  return group.versions.find((item) => item.id === group.selectedVersionId)
 }
 
 /** 当前组序号（1 起）；没有当前组时为 0。 */
@@ -131,18 +131,35 @@ export function activeGroupNumber(state: CardState): number {
 }
 
 /**
- * 草稿相对快照是否已变化。
+ * 草稿比较基准。
  *
- * 两侧都有 `draftRev` 时按版本号比对——宿主每次写入草稿都会递增，能覆盖「改了
- * 又改回原文」这类文本相同但确实动过的情况。任一侧缺失时退化为文本比对，并把
- * 空草稿归一化：Lexical 序列化空文档得到的是 `"\n"` 而不是 `""`。
+ * `rev` 可以为 `null`：替换成功后基准变成「草稿应等于这版结果文本」，此时没有
+ * 可比对的版本号，只能按文本比对。宿主本身总是给得出整数 `draftRev`。
  */
-export function draftChanged(
-  snapshot: { readonly text: string; readonly rev: number | null },
-  current: { readonly text: string; readonly rev: number | null },
-): boolean {
-  if (snapshot.rev !== null && current.rev !== null) return snapshot.rev !== current.rev
-  return normalizeDraft(snapshot.text) !== normalizeDraft(current.text)
+export interface DraftBaseline {
+  readonly text: string
+  readonly rev: number | null
+}
+
+/**
+ * 草稿相对基准是否已变化。
+ *
+ * 两侧都有可用的 `draftRev` 时按版本号比对——宿主每次写入草稿都会递增，能覆盖
+ * 「改了又改回原文」这类文本相同但确实动过的情况。任一侧缺失时退化为文本比对，
+ * 并把空草稿归一化：Lexical 序列化空文档得到的是 `"\n"` 而不是 `""`。
+ *
+ * 空草稿一律算已变化：DONE 时草稿被清空属于用户改动，替换前应当确认
+ * （`02-flows.md` §9 E-16）。
+ */
+export function draftChanged(baseline: DraftBaseline, current: DraftBaseline): boolean {
+  const baselineText = normalizeDraft(baseline.text)
+  const currentText = normalizeDraft(current.text)
+  if (currentText.length === 0 && baselineText.length > 0) return true
+
+  const baselineRev = typeof baseline.rev === 'number' ? baseline.rev : null
+  const currentRev = typeof current.rev === 'number' ? current.rev : null
+  if (baselineRev !== null && currentRev !== null) return baselineRev !== currentRev
+  return baselineText !== currentText
 }
 
 /** 空草稿归一化为空串；其余内容原样保留（不 trim，空白改动也算改动）。 */

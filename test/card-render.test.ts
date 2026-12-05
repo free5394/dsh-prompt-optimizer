@@ -95,24 +95,60 @@ function stubConfirm(answer: boolean): string[] {
   return calls
 }
 
+/** 覆盖 navigator.clipboard，返回写入记录与还原函数。 */
+function stubClipboard(): { readonly writes: string[]; readonly restore: () => void } {
+  const writes: string[] = []
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', {
+    value: {
+      clipboard: {
+        writeText: (text: string) => {
+          writes.push(text)
+          return Promise.resolve()
+        },
+      },
+    },
+    configurable: true,
+  })
+  return {
+    writes,
+    restore: () => {
+      if (descriptor === undefined) Reflect.deleteProperty(globalThis, 'navigator')
+      else Object.defineProperty(globalThis, 'navigator', descriptor)
+    },
+  }
+}
+
 interface MountOptions {
   /** 当前草稿版本号；与 initialRev 不同即代表打开后改动过。 */
   readonly draftRev?: number
   /** 留空表示宿主没有提供写回能力。 */
   readonly setDraft?: (text: string) => void
+  /** 让 stub 像真实宿主一样：写回后同步草稿文本并递增版本号。 */
+  readonly syncDraft?: boolean
 }
 
 async function mount(draft: string, extra: MountOptions = {}) {
   const anchor = document.querySelector<HTMLElement>('[data-composer-card]')
   if (anchor === null) throw new Error('缺少 data-composer-card 锚点')
-  const state: InputState = { draft, draftRev: extra.draftRev ?? 1, phase: 'plain' }
+  const live = { draft, draftRev: extra.draftRev ?? 1 }
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
   roots.push(root)
-  const useInput = <S>(selector: (value: InputState) => S): S => selector(state)
+  const useInput = <S>(selector: (value: InputState) => S): S =>
+    selector({ draft: live.draft, draftRev: live.draftRev, phase: 'plain' })
+  const writeDraft = (text: string) => {
+    extra.setDraft?.(text)
+    if (extra.syncDraft === true) {
+      live.draft = text
+      live.draftRev += 1
+    }
+  }
+  // 未传 setDraft 表示宿主有能力（测试里是 noop）；显式传 undefined 才是「无写回能力」。
+  const hasWriteback = !('setDraft' in extra) || typeof extra.setDraft === 'function'
   const inputActions = {
-    setDraft: 'setDraft' in extra ? extra.setDraft : () => undefined,
+    setDraft: hasWriteback ? writeDraft : undefined,
     submit: () => undefined,
   }
   await act(async () => {
@@ -192,7 +228,11 @@ test('DONE 上下对照：原始在上、结果在下、只读', async () => {
   const result = compare.querySelector('pre.dsh-po-preview--result')
   assert.equal(original?.textContent, '把这句话改得更礼貌')
   assert.equal(result?.textContent, '优化后的提示词')
-  assert.equal((original?.compareDocumentPosition(result) ?? 0) & 4, 4, '原始块应排在结果块之前')
+  assert.equal(
+    (original?.compareDocumentPosition(result) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING,
+    Node.DOCUMENT_POSITION_FOLLOWING,
+    '原始块应排在结果块之前',
+  )
   assert.ok(compare.querySelector('.dsh-po-compare__divider') !== null, '两块之间应有分隔线')
   assert.equal(result?.getAttribute('contenteditable'), null, '结果区只读')
   assert.ok(result?.textContent?.includes('result.current') === false, '结果区只放文本')
@@ -213,29 +253,33 @@ test('DONE 的复制与替换在底部按钮区，主按钮是替换', async () 
 })
 
 test('复制写入当前选中版本全文并回显已复制', async () => {
-  const writes: string[] = []
-  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  Object.defineProperty(globalThis, 'navigator', {
-    value: {
-      clipboard: {
-        writeText: (text: string) => {
-          writes.push(text)
-          return Promise.resolve()
-        },
-      },
-    },
-    configurable: true,
-  })
+  const clipboard = stubClipboard()
   try {
     await mountDone('把这句话改得更礼貌')
     await act(async () => {
       findButton('action.copy')?.click()
     })
-    assert.deepEqual(writes, ['优化后的提示词'], '复制内容应是当前选中版本全文')
+    assert.deepEqual(clipboard.writes, ['优化后的提示词'], '复制内容应是当前选中版本全文')
     assert.ok(findButton('action.copied') !== undefined, '应回显已复制')
   } finally {
-    if (descriptor === undefined) Reflect.deleteProperty(globalThis, 'navigator')
-    else Object.defineProperty(globalThis, 'navigator', descriptor)
+    clipboard.restore()
+  }
+})
+
+test('焦点在结果区时 Ctrl+C 复制当前选中版本', async () => {
+  const clipboard = stubClipboard()
+  try {
+    await mountDone('把这句话改得更礼貌')
+    const result = document.querySelector('pre.dsh-po-preview--result')
+    await act(async () => {
+      result?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, bubbles: true }),
+      )
+    })
+    assert.deepEqual(clipboard.writes, ['优化后的提示词'], '应复制当前选中版本全文')
+    assert.ok(findButton('action.copied') !== undefined, '应回显已复制')
+  } finally {
+    clipboard.restore()
   }
 })
 
@@ -294,6 +338,18 @@ test('写回抛错时提示失败，按钮仍是替换', async () => {
   assert.equal(calls, 1)
   assert.ok(document.body.textContent?.includes('replace.failed') === true, '应提示替换未生效')
   assert.ok(findButton('action.replace') !== undefined, '不应回显已替换')
+})
+
+test('写回后再次点替换不会把自身引起的变化当成用户改动', async () => {
+  const asked = stubConfirm(false)
+  await mountDone('把这句话改得更礼貌', { setDraft: () => undefined, syncDraft: true })
+  await act(async () => {
+    findButton('action.replace')?.click()
+  })
+  await act(async () => {
+    findButton('action.replaced')?.click()
+  })
+  assert.equal(asked.length, 0, '替换自身递增的 draftRev 不应触发确认')
 })
 
 test('宿主不支持写回时隐藏替换并提示手动粘贴', async () => {

@@ -188,6 +188,10 @@ try {
   // 替换：把当前选中版本整段写回输入框，卡片仍停在 DONE 并回显「已替换」。
   await page.getByRole('button', { name: TEXT.replace, exact: true }).click()
   await page.waitForTimeout(600)
+  // 三条断言强度不同，保留是为了区分失败原因：MatchesResult 按探针自身的换行
+  // 归一化算严格相等；TextEqualsResult 连行内空白一起压平，回答「内容是否一致
+  // 但排版不同」；ContainsResult 只要求写回文本包含结果全文，回答「是否整段写
+  // 回而非截断」。
   evidence.composerAfterReplace = (await editor.innerText()).trim()
   evidence.composerMatchesResult =
     normalizeText(evidence.composerAfterReplace) === normalizeText(evidence.doneText)
