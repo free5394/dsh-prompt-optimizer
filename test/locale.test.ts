@@ -1,19 +1,21 @@
 /**
  * 文案与配置字段的一致性护栏。
  *
- * 三处手工维护的表必须始终对齐：`locale/zh.json`、`locale/en.json` 与
- * `src/client/config-ops.ts` 的 `FIELDS`。缺键不会让任何测试失败——
+ * 五处手工维护的表必须始终对齐：`locale/zh.json`、`locale/en.json`、
+ * `src/client/config-ops.ts` 的 `FIELDS`、`src/shared/config.ts` 的 `CONFIG_KEYS`
+ * 与 `src/shared/errors.ts` 的 `ERROR_I18N_KEY`。缺键不会让任何其它测试失败——
  * `ConfigForm` 用 `` translate(`config.field.${key}`) `` 动态拼键，`fallbackTranslate`
  * 缺键时原样返回键名，界面直接显示 `config.field.autoStart`，而测试全绿。
  *
  * 这里把「缺键」变成构建期失败：词典键集对齐、字段表与配置键对齐、每个字段的
- * 标签与提示中英齐全、源码里出现的每个文案键都在词典里、词典里没有死键。
+ * 标签与提示中英齐全、错误码文案齐全、源码里出现的每个文案键都在词典里、
+ * 词典里没有死键、宿主清单消费的 `meta` 中英对齐。
  */
 
 import assert from 'node:assert/strict'
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { describe, it } from 'node:test'
+import { before, describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { FIELDS } from '../src/client/config-ops.ts'
@@ -21,35 +23,38 @@ import { EN, ZH } from '../src/client/locale.ts'
 import { CONFIG_KEYS } from '../src/shared/config.ts'
 import { ERROR_CODES, ERROR_I18N_KEY } from '../src/shared/errors.ts'
 
-/**
- * 文案键的命名空间前缀。
- *
- * 只扫这些前缀的字符串字面量，避免把槽位名（`shell.overlay`）、宿主 API 名
- * （`plugins.bundle.config`）这类同样含点的标识误判成文案键。
- */
-const NAMESPACES = [
-  'entry',
-  'card',
-  'config',
-  'template',
-  'direction',
-  'state',
-  'result',
-  'action',
-  'confirm',
-  'error',
-] as const
-
-/**
- * 直接按「引号包裹的文案键」匹配，而不是先配对引号再判断形状。
- *
- * 源码里有模板字符串（`` ` · ${t('template.custom')}` ``），按引号两两配对会被
- * 其中的空串 `''` 打乱，导致真实存在的键被判成死键。锚定键本身的形状就不会错位。
- */
-const KEY_LITERAL = new RegExp(`'((?:${NAMESPACES.join('|')})(?:\\.[A-Za-z0-9]+)+)'`, 'g')
-
 /** 客户端源码目录；静态文案只在这层被消费。 */
 const CLIENT_DIR = fileURLToPath(new URL('../src/client/', import.meta.url))
+
+/** 两份原始词典：`meta` 是对象，被运行时用的扁平字典过滤掉了，只能从这里查。 */
+const RAW_ZH = fileURLToPath(new URL('../locale/zh.json', import.meta.url))
+const RAW_EN = fileURLToPath(new URL('../locale/en.json', import.meta.url))
+
+/**
+ * 字段族的键前缀。`ConfigForm` 用它们拼键，源码里不会出现完整字面量。
+ */
+const FIELD_PREFIXES = ['config.field.', 'config.hint.'] as const
+
+/**
+ * 文案键的命名空间前缀，从词典首段自动推导。
+ *
+ * 不写死白名单：新增命名空间（如 `toast.`）后自动纳入，不会把真实引用的键误判成
+ * 死键，也不会漏扫。同样含点的标识（槽位名 `shell.overlay`、宿主 API 名
+ * `plugins.bundle.config`）首段不在词典里，自然被排除。
+ */
+const NAMESPACES = new Set(Object.keys(ZH).map((key) => key.split('.')[0] ?? key))
+
+/**
+ * 引号包裹的文案键，单引号、双引号、反引号都收。
+ *
+ * 直接按「引号 + 完整键 + 同一个引号」匹配，而不是先配对引号再判断形状：源码里有
+ * 模板字符串（`` ` · ${t('template.custom')}` ``），按引号两两配对会被其中的空串
+ * `''` 打乱，把真实存在的键判成死键。
+ *
+ * 键主体只允许字母数字与点，所以 `` `config.field.${key}` `` 这类插值拼键不会命中
+ * （`$` 不在字符集里，闭合引号对不上），不会被误报成不存在的键。
+ */
+const KEY_LITERAL = /(['"`])([a-z][A-Za-z0-9]*(?:\.[A-Za-z0-9]+)+)\1/g
 
 /** 收集 `src/client` 下所有 TS/TSX 文件里形如文案键的字符串字面量。 */
 async function collectSourceKeys(): Promise<Map<string, string[]>> {
@@ -57,12 +62,13 @@ async function collectSourceKeys(): Promise<Map<string, string[]>> {
   const found = new Map<string, string[]>()
   for (const entry of entries) {
     if (!entry.isFile() || !/\.tsx?$/.test(entry.name)) continue
-    const source = await readFile(join(entry.parentPath, entry.name), 'utf8')
+    const path = join(entry.parentPath, entry.name)
+    const source = await readFile(path, 'utf8')
     for (const match of source.matchAll(KEY_LITERAL)) {
-      const key = match[1]
-      if (key === undefined) continue
+      const key = match[2]
+      if (key === undefined || !NAMESPACES.has(key.split('.')[0] ?? key)) continue
       const owners = found.get(key) ?? []
-      owners.push(entry.name)
+      owners.push(path.slice(CLIENT_DIR.length).replaceAll('\\', '/'))
       found.set(key, owners)
     }
   }
@@ -75,10 +81,34 @@ async function collectSourceKeys(): Promise<Map<string, string[]>> {
  */
 function dynamicKeys(): Set<string> {
   return new Set([
-    ...FIELDS.flatMap((field) => [`config.field.${field.key}`, `config.hint.${field.key}`]),
+    ...FIELDS.flatMap((field) => FIELD_PREFIXES.map((prefix) => `${prefix}${field.key}`)),
     ...ERROR_CODES.map((code) => ERROR_I18N_KEY[code]),
   ])
 }
+
+/** 把词典摊平成「点分路径 → 值」，含 `meta` 这类对象。 */
+function flattenRaw(
+  value: unknown,
+  prefix = '',
+  out = new Map<string, string>(),
+): Map<string, string> {
+  if (typeof value === 'string') {
+    out.set(prefix, value)
+    return out
+  }
+  if (value === null || typeof value !== 'object') return out
+  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+    flattenRaw(child, prefix === '' ? key : `${prefix}.${key}`, out)
+  }
+  return out
+}
+
+/** 源码里出现的文案键，全文件只扫一次。 */
+let sourceKeys = new Map<string, string[]>()
+
+before(async () => {
+  sourceKeys = await collectSourceKeys()
+})
 
 describe('locale 词典', () => {
   it('中英键集完全相同', () => {
@@ -100,6 +130,24 @@ describe('locale 词典', () => {
       assert.deepEqual(blank, [], `${locale} 存在空文案`)
     }
   })
+
+  it('宿主清单消费的 meta 中英对齐', async () => {
+    const zh = flattenRaw(JSON.parse(await readFile(RAW_ZH, 'utf8')))
+    const en = flattenRaw(JSON.parse(await readFile(RAW_EN, 'utf8')))
+    const zhMeta = [...zh].filter(([key]) => key.startsWith('meta.'))
+    const enMeta = [...en].filter(([key]) => key.startsWith('meta.'))
+    assert.deepEqual(
+      zhMeta.map(([key]) => key),
+      enMeta.map(([key]) => key),
+      'meta 被宿主插件清单直接读取，中英必须同名',
+    )
+    for (const [key, value] of zhMeta) {
+      assert.ok(value.trim() !== '', `locale/zh.json 的 ${key} 为空`)
+    }
+    for (const [key, value] of enMeta) {
+      assert.ok(value.trim() !== '', `locale/en.json 的 ${key} 为空`)
+    }
+  })
 })
 
 describe('配置字段表', () => {
@@ -113,10 +161,10 @@ describe('配置字段表', () => {
 
   it('每个字段的标签与提示中英齐全', () => {
     for (const { key } of FIELDS) {
-      for (const prefix of ['config.field.', 'config.hint.']) {
+      for (const prefix of FIELD_PREFIXES) {
         const full = `${prefix}${key}`
-        assert.notEqual(ZH[full], undefined, `locale/zh.json 缺少 ${full}`)
-        assert.notEqual(EN[full], undefined, `locale/en.json 缺少 ${full}`)
+        assert.ok(full in ZH, `locale/zh.json 缺少 ${full}`)
+        assert.ok(full in EN, `locale/en.json 缺少 ${full}`)
       }
     }
   })
@@ -131,23 +179,21 @@ describe('错误码文案', () => {
     )
     for (const code of ERROR_CODES) {
       const key = ERROR_I18N_KEY[code]
-      assert.notEqual(ZH[key], undefined, `locale/zh.json 缺少 ${code} 的 ${key}`)
-      assert.notEqual(EN[key], undefined, `locale/en.json 缺少 ${code} 的 ${key}`)
+      assert.ok(key in ZH, `locale/zh.json 缺少 ${code} 的 ${key}`)
+      assert.ok(key in EN, `locale/en.json 缺少 ${code} 的 ${key}`)
     }
   })
 })
 
 describe('源码文案键', () => {
-  it('src/client 里出现的每个文案键都在两份词典里', async () => {
-    const sourceKeys = await collectSourceKeys()
+  it('src/client 里出现的每个文案键都在两份词典里', () => {
     const unknown = [...sourceKeys]
-      .filter(([key]) => ZH[key] === undefined || EN[key] === undefined)
+      .filter(([key]) => !(key in ZH) || !(key in EN))
       .map(([key, owners]) => `${key}（${[...new Set(owners)].join('、')}）`)
     assert.deepEqual(unknown, [], '以下文案键在 locale 里不存在，界面会直接显示键名')
   })
 
-  it('词典里没有无人引用的死键', async () => {
-    const sourceKeys = await collectSourceKeys()
+  it('词典里没有无人引用的死键', () => {
     const dynamic = dynamicKeys()
     const dead = Object.keys(ZH).filter((key) => !sourceKeys.has(key) && !dynamic.has(key))
     assert.deepEqual(dead, [], '以下文案键没有任何源码引用，属于死键')
