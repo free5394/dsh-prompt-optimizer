@@ -1,50 +1,64 @@
 /**
- * 真实宿主 UI 探针：用本机 Edge 打开测试 profile，操作入口按钮与浮层，
- * 记录 DOM 证据与截图。仅用于 issue #1 的宿主契约验证，不进入发布产物。
+ * 真实宿主 UI 探针：用本机 Edge 打开宿主页面，操作入口按钮与卡片，记录 DOM 证据。
+ * 只用于宿主契约验证与手工验收，不进入发布产物。
  *
- * 用法：node scripts/ui-probe.mjs <baseUrl> <outDir>
+ * 用法：node scripts/ui-probe.mjs <baseUrl> [outDir] [--text=继续] [--text=<键>=<值>]
+ * 环境：EDGE_PATH 覆盖浏览器路径。
  */
 
 import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { openPage } from './lib/browser.mjs'
 
-const baseUrl = process.argv[2]
+import { launchBrowser, readTextTable, requireBaseUrl } from './browser.mjs'
+
+const baseUrl = requireBaseUrl()
 const outDir = resolve(process.argv[3] ?? '.scratch/ui-probe')
-if (baseUrl === undefined) throw new Error('缺少 baseUrl')
+
+/** 宿主界面文案；宿主改文案时用 `--text=<键>=<值>` 覆盖。 */
+const TEXT = readTextTable({
+  continue: '继续',
+  workspace: '选择工作区',
+  pluginTitle: 'dsh-prompt-optimizer',
+  start: '开始优化',
+  close: '关闭',
+})
+
+const OPTIMIZE_PATH = '**/dsh-prompt-optimizer/optimize'
 
 await mkdir(outDir, { recursive: true })
 
-const { browser, page } = await openPage()
+const browser = await launchBrowser()
+const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
 const evidence = {}
 const logs = []
 page.on('console', (message) => logs.push(`${message.type()}: ${message.text()}`))
 page.on('pageerror', (error) => logs.push(`pageerror: ${error.message}`))
 
-try {
-  await page.goto(baseUrl, { waitUntil: 'networkidle' })
-  await page.waitForTimeout(800)
-  await page.waitForTimeout(2600)
+/** 关掉宿主的引导弹窗，最多尝试 6 次。 */
+async function dismissDialogs() {
   for (let attempt = 0; attempt < 6; attempt += 1) {
     const hasDialog = await page.evaluate(() => document.querySelector('[role="dialog"]') !== null)
-    if (!hasDialog) {
-      await page.waitForTimeout(600)
-      continue
-    }
-    await page.evaluate(() => {
+    if (!hasDialog) return
+    await page.evaluate((continueText) => {
       const dialog = document.querySelector('[role="dialog"]')
       if (dialog === null) return
       const buttons = [...dialog.querySelectorAll('button')]
-      const target = buttons.find((b) => b.textContent?.trim() === '继续') ?? buttons.at(-1)
+      const target = buttons.find((b) => b.textContent?.trim() === continueText) ?? buttons.at(-1)
       target?.click()
-    })
-    await page.waitForTimeout(800)
+    }, TEXT.continue)
+    await page.waitForTimeout(700)
   }
+}
 
-  const chooseWorkspace = page.getByRole('button', { name: '选择工作区', exact: true })
-  if (await chooseWorkspace.count()) {
-    await chooseWorkspace.first().click()
-    await page.getByRole('menuitem', { name: 'dsh-prompt-optimizer', exact: true }).click()
+try {
+  await page.goto(baseUrl, { waitUntil: 'networkidle' })
+  await dismissDialogs()
+
+  const workspace = page.getByRole('button', { name: TEXT.workspace, exact: true })
+  if (await workspace.count()) {
+    await workspace.first().click()
+    const item = page.getByRole('menuitem', { name: TEXT.pluginTitle, exact: true })
+    if (await item.count()) await item.first().click()
     await page.waitForTimeout(600)
   }
 
@@ -70,36 +84,28 @@ try {
 
   await entry.first().click()
   await page.waitForSelector('[data-dsh-po-card]', { timeout: 10_000 })
-  await page.waitForTimeout(1500)
+  await page.waitForTimeout(600)
 
-  evidence.cardParent = await page
-    .locator('[data-dsh-po-card]')
-    .evaluate((el) => el.parentElement?.tagName ?? null)
-  evidence.draftText = await page.locator('[data-dsh-po-draft]').innerText()
-  evidence.draftLength = await page.locator('[data-dsh-po-draft]').getAttribute('data-draft-length')
-  evidence.composerValue = await page.locator('[data-composer-input]').innerText()
-  evidence.emptyVisible = await page.locator('[data-dsh-po-empty]').count()
+  const card = page.locator('[data-dsh-po-card]')
+  evidence.cardParent = await card.evaluate((el) => el.parentElement?.tagName ?? null)
+  evidence.cardTitle = await page
+    .locator('.dsh-po-card__title')
+    .innerText()
+    .catch(() => null)
+  evidence.statusText = await page
+    .locator('.dsh-po-status')
+    .last()
+    .innerText()
+    .catch(() => null)
+  evidence.emptyVisible = await page.locator('[data-dsh-po-card] .dsh-po-empty').count()
+  evidence.detailsOpen = await page.locator('.dsh-po-details').evaluate((el) => el.open)
   evidence.overlayProbeCount = await page.locator('[data-dsh-po-overlay-probe]').count()
+  evidence.errorTextVisible = await page.locator('.dsh-po-error-text').count()
 
-  evidence.probes = await page.locator('.dsh-po-probe').evaluateAll((items) =>
-    items.map((item) => ({
-      status: item.getAttribute('data-status'),
-      title: item.querySelector('.dsh-po-probe__title')?.textContent ?? '',
-      evidence: item.querySelector('.dsh-po-probe__evidence')?.textContent ?? '',
-    })),
-  )
-
-  const cardBox = await page.locator('[data-dsh-po-card]').boundingBox()
+  const cardBox = await card.boundingBox()
   const composerBox = await page.locator('[data-composer-card]').evaluate((el) => {
     const rect = el.getBoundingClientRect()
-    return {
-      x: rect.x,
-      y: rect.y,
-      width: rect.width,
-      height: rect.height,
-      top: rect.top,
-      bottom: rect.bottom,
-    }
+    return { top: rect.top, bottom: rect.bottom, width: rect.width }
   })
   evidence.cardBox = cardBox
   evidence.composerBox = composerBox
@@ -116,57 +122,62 @@ try {
       document.activeElement?.textContent?.trim() ??
       '',
   )
-
   await page.screenshot({ path: resolve(outDir, 'card-open.png'), fullPage: true })
 
   await page.keyboard.press('Escape')
   await page.waitForTimeout(300)
-  evidence.cardAfterEscape = await page.locator('[data-dsh-po-card]').count()
+  evidence.cardAfterEscape = await card.count()
   evidence.focusAfterEscape = await page.evaluate(
-    () => document.activeElement?.getAttribute('data-dsh-po-entry') !== null,
+    () => document.activeElement?.hasAttribute('data-dsh-po-entry') === true,
   )
 
-  // 空草稿态：清空输入框后重新打开，确认空态文案与插图可见。
+  // 错误分支：拦下 optimize 请求返回 400，确认卡片显示错误文案而不是卡在生成中。
+  await page.route(OPTIMIZE_PATH, (route) =>
+    route.fulfill({
+      status: 400,
+      contentType: 'application/json',
+      body: JSON.stringify({ code: 'E_BAD_REQUEST', message: '界面探针注入的失败' }),
+    }),
+  )
+  await entry.first().click()
+  await page.waitForSelector('[data-dsh-po-card]', { timeout: 10_000 })
+  await page.getByRole('button', { name: TEXT.start, exact: true }).click()
+  await page.waitForSelector('.dsh-po-error-text', { timeout: 10_000 }).catch(() => undefined)
+  evidence.errorTextVisibleAfterStart = await page.locator('.dsh-po-error-text').count()
+  evidence.errorText = await page
+    .locator('.dsh-po-error-text')
+    .innerText()
+    .catch(() => null)
+  evidence.statusAfterError = await page
+    .locator('.dsh-po-status')
+    .last()
+    .innerText()
+    .catch(() => null)
+  await page.screenshot({ path: resolve(outDir, 'card-error.png'), fullPage: true })
+  await page.unroute(OPTIMIZE_PATH)
+  await page.getByRole('button', { name: TEXT.close, exact: true }).last().click()
+  await page.waitForTimeout(300)
+
+  // 空草稿态：清空输入框后重新打开，确认空态文案与禁用的开始按钮。
   await editor.click()
   await page.keyboard.press('Control+A')
   await page.keyboard.press('Backspace')
   await page.waitForTimeout(300)
   await entry.first().click()
   await page.waitForSelector('[data-dsh-po-card]', { timeout: 10_000 })
-  await page.waitForTimeout(800)
-  evidence.emptyStateVisible = await page.locator('[data-dsh-po-empty]').count()
-  evidence.emptyStateText =
-    evidence.emptyStateVisible > 0 ? await page.locator('[data-dsh-po-empty]').innerText() : null
+  await page.waitForTimeout(400)
+  evidence.emptyStateVisible = await page.locator('[data-dsh-po-card] .dsh-po-empty').count()
+  evidence.emptyStateText = await page
+    .locator('[data-dsh-po-card] .dsh-po-empty')
+    .innerText()
+    .catch(() => null)
+  evidence.emptyStartDisabled = await page
+    .getByRole('button', { name: TEXT.start, exact: true })
+    .isDisabled()
+    .catch(() => null)
   await page.screenshot({ path: resolve(outDir, 'card-empty.png'), fullPage: true })
-
-  // setDraft 行为：空草稿时写入两行探针文本，确认 composer 与 draftRev 同步变化。
-  await page.getByRole('button', { name: '写入探针草稿', exact: true }).click()
-  await page.waitForTimeout(500)
-  evidence.composerAfterSetDraft = await page.locator('[data-composer-input]').innerText()
-  evidence.setDraftProbe = await page.locator('.dsh-po-probe').evaluateAll((items) => {
-    const hit = items.find(
-      (item) =>
-        item.querySelector('.dsh-po-probe__title')?.textContent?.includes('setDraft') === true,
-    )
-    return hit === undefined
-      ? null
-      : {
-          status: hit.getAttribute('data-status'),
-          evidence: hit.querySelector('.dsh-po-probe__evidence')?.textContent ?? '',
-        }
-  })
-  evidence.clearProbeButton = await page
-    .getByRole('button', { name: '清除探针草稿', exact: true })
-    .count()
-  if (evidence.clearProbeButton > 0) {
-    await page.getByRole('button', { name: '清除探针草稿', exact: true }).click()
-    await page.waitForTimeout(400)
-    evidence.composerAfterClear = await page.locator('[data-composer-input]').innerText()
-  }
   await page.keyboard.press('Escape')
   await page.waitForTimeout(200)
-
-  await page.screenshot({ path: resolve(outDir, 'card-closed.png'), fullPage: true })
 } finally {
   evidence.logs = logs.slice(-20)
   await writeFile(resolve(outDir, 'evidence.json'), JSON.stringify(evidence, null, 2), 'utf8')

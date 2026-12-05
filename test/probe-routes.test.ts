@@ -183,6 +183,16 @@ describe('探针路由：鉴权正常时行为不变', () => {
     assert.equal(body.probes[0]?.id, 'webServer.register')
   })
 
+  it('未认证的 POST 返回 403 而不是 405', () => {
+    const { ctx, handlers } = fakeCtx({ connection: { requestRejection: () => 403 } })
+    apply(ctx)
+    const { res } = invoke(handlerFor(handlers, PROBE_PATH), 'POST')
+    const snapshot = res.snapshot()
+
+    assert.equal(snapshot.status, 403)
+    assert.equal(JSON.parse(snapshot.body).rejected, 403)
+  })
+
   it('GET stream 放行时返回 SSE 响应头', () => {
     const { ctx, handlers } = fakeCtx({ connection: { requestRejection: () => undefined } })
     apply(ctx)

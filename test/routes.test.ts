@@ -9,6 +9,8 @@ import { describe, it } from 'node:test'
 
 import { parseSse } from '../src/shared/sse.ts'
 import { CONFIG_DEFAULTS, type PromptOptimizerConfig } from '../src/shared/config.ts'
+import { MAX_BODY_BYTES } from '../src/shared/api.ts'
+import { sendJson } from '../src/server/http.ts'
 import {
   optimizeHandler,
   templatesHandler,
@@ -20,7 +22,11 @@ const CONFIG: PromptOptimizerConfig = { ...CONFIG_DEFAULTS }
 
 class FakeRequest extends EventEmitter {
   method = 'POST'
-  headers: Record<string, string> = { 'accept-language': 'zh-CN' }
+  headers: Record<string, string> = {
+    'accept-language': 'zh-CN',
+    'content-type': 'application/json',
+  }
+  destroyed = false
   private readonly payload: string | undefined
 
   constructor(payload?: string) {
@@ -32,6 +38,10 @@ class FakeRequest extends EventEmitter {
     if (this.payload !== undefined) this.emit('data', Buffer.from(this.payload, 'utf8'))
     this.emit('end')
   }
+
+  destroy(): void {
+    this.destroyed = true
+  }
 }
 
 class FakeResponse extends EventEmitter {
@@ -39,6 +49,7 @@ class FakeResponse extends EventEmitter {
   headers: Record<string, string> = {}
   chunks: string[] = []
   writableEnded = false
+  headersSent = false
   private resolveFinished: (() => void) | undefined
   readonly finished = new Promise<void>((resolve) => {
     this.resolveFinished = resolve
@@ -47,6 +58,7 @@ class FakeResponse extends EventEmitter {
   writeHead(status: number, headers: Record<string, string> = {}): this {
     this.statusCode = status
     this.headers = { ...headers }
+    this.headersSent = true
     return this
   }
 
@@ -60,6 +72,7 @@ class FakeResponse extends EventEmitter {
     if (!this.writableEnded) {
       this.writableEnded = true
       this.resolveFinished?.()
+      this.emit('finish')
     }
     return this
   }
@@ -85,6 +98,14 @@ function deps(overrides: Partial<RouteDeps> = {}): RouteDeps {
 function streamOf(chunks: LlmStreamChunk[]): AsyncIterable<LlmStreamChunk> {
   return (async function* () {
     for (const chunk of chunks) yield chunk
+  })()
+}
+
+/** 先吐一帧再永久挂起，用来模拟客户端断开时的进行中流。 */
+function stallingLlm(): AsyncIterable<LlmStreamChunk> {
+  return (async function* () {
+    yield { type: 'text-delta' as const, text: '半' }
+    await new Promise(() => undefined)
   })()
 }
 
@@ -229,5 +250,154 @@ describe('POST /optimize', () => {
     })
     assert.equal(res.statusCode, 413)
     assert.equal((JSON.parse(res.body()) as { code: string }).code, 'E_TOO_LONG')
+  })
+
+  it('请求体超过 256 KiB 时返回 400 并断开请求', async () => {
+    const req = new FakeRequest('x'.repeat(MAX_BODY_BYTES + 1))
+    const res = new FakeResponse()
+    optimizeHandler(deps())(req as unknown as IncomingMessage, res as unknown as ServerResponse)
+    req.start()
+    await res.finished
+
+    assert.equal(res.statusCode, 400)
+    const body = JSON.parse(res.body()) as { code: string; message: string }
+    assert.equal(body.code, 'E_BAD_REQUEST')
+    assert.match(body.message, /256 KiB/)
+    assert.equal(req.destroyed, true)
+  })
+
+  it('非法 JSON 返回 400', async () => {
+    const req = new FakeRequest('{')
+    const res = new FakeResponse()
+    optimizeHandler(deps())(req as unknown as IncomingMessage, res as unknown as ServerResponse)
+    req.start()
+    await res.finished
+
+    assert.equal(res.statusCode, 400)
+    assert.equal((JSON.parse(res.body()) as { code: string }).code, 'E_BAD_REQUEST')
+  })
+
+  it('非 POST 方法返回 405 并带 allow 头', async () => {
+    const req = new FakeRequest()
+    req.method = 'GET'
+    const res = new FakeResponse()
+    optimizeHandler(deps())(req as unknown as IncomingMessage, res as unknown as ServerResponse)
+
+    assert.equal(res.statusCode, 405)
+    assert.equal(res.headers.allow, 'POST')
+  })
+
+  it('鉴权拒绝的状态码原样透传', async () => {
+    const res = await post(optimizeHandler(deps({ reject: () => 401 })), {
+      prompt: '你好',
+      mode: 'user',
+    })
+    assert.equal(res.statusCode, 401)
+    assert.equal(res.body(), '')
+  })
+
+  it('stream=false 时把 usage 透传到响应体', async () => {
+    const llm = {
+      stream: () =>
+        streamOf([
+          { type: 'text-delta', text: '结果' },
+          { type: 'usage', usage: { inputTokens: 7, outputTokens: 3 } },
+          { type: 'finish', reason: { kind: 'stop' } },
+        ]),
+    }
+    const res = await post(optimizeHandler(deps({ llm: () => llm })), {
+      prompt: '你好',
+      mode: 'user',
+      stream: false,
+    })
+    assert.equal(res.statusCode, 200)
+    const body = JSON.parse(res.body()) as { usage?: { inputTokens?: number } }
+    assert.equal(body.usage?.inputTokens, 7)
+  })
+
+  it('客户端断开后中止上游请求', async () => {
+    let signal: AbortSignal | undefined
+    const llm = {
+      stream: (options: { signal: AbortSignal }) => {
+        signal = options.signal
+        return (async function* () {
+          yield { type: 'text-delta' as const, text: '半' }
+          await new Promise(() => undefined)
+        })()
+      },
+    }
+    const req = new FakeRequest(JSON.stringify({ prompt: '你好', mode: 'user' }))
+    const res = new FakeResponse()
+    optimizeHandler(deps({ llm: () => llm }))(
+      req as unknown as IncomingMessage,
+      res as unknown as ServerResponse,
+    )
+    req.start()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    res.emit('close')
+    await new Promise((resolve) => setTimeout(resolve, 20))
+
+    assert.equal(signal?.aborted, true)
+  })
+
+  it('断开后不再追加写', async () => {
+    const req = new FakeRequest(JSON.stringify({ prompt: '你好', mode: 'user' }))
+    const res = new FakeResponse()
+    optimizeHandler(deps({ llm: () => ({ stream: () => stallingLlm() }) }))(
+      req as unknown as IncomingMessage,
+      res as unknown as ServerResponse,
+    )
+    req.start()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    res.emit('close')
+    const before = res.chunks.length
+    await new Promise((resolve) => setTimeout(resolve, 40))
+
+    assert.equal(res.chunks.length, before)
+  })
+
+  it('写侧返回 false 时等 drain 再继续', async () => {
+    class BlockingOnceResponse extends FakeResponse {
+      private blocked = false
+
+      override write(chunk: string): boolean {
+        super.write(chunk)
+        if (this.blocked) return true
+        this.blocked = true
+        return false
+      }
+    }
+    const req = new FakeRequest(JSON.stringify({ prompt: '你好', mode: 'user' }))
+    const res = new BlockingOnceResponse()
+    const chunks: LlmStreamChunk[] = [
+      { type: 'text-delta', text: '第一' },
+      { type: 'text-delta', text: '第二' },
+    ]
+    optimizeHandler(deps({ llm: () => ({ stream: () => streamOf(chunks) }) }))(
+      req as unknown as IncomingMessage,
+      res as unknown as ServerResponse,
+    )
+    req.start()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    res.emit('drain')
+    await res.finished
+
+    assert.equal(res.statusCode, 200)
+    const body = res.body()
+    assert.match(body, /event: start/)
+    assert.match(body, /event: delta/)
+    assert.match(body, /event: done/)
+  })
+})
+
+describe('响应守卫', () => {
+  it('headersSent 为真时不再写响应', () => {
+    const res = new FakeResponse()
+    res.headersSent = true
+    sendJson(res as unknown as ServerResponse, 200, { ok: true })
+
+    assert.equal(res.statusCode, 0)
+    assert.equal(res.chunks.length, 0)
+    assert.equal(res.writableEnded, false)
   })
 })

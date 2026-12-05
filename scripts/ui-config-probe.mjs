@@ -1,19 +1,28 @@
 /**
- * 真实宿主配置表单探针：打开插件详情页，检查 7 个配置项、越界拒绝与保存。
+ * 真实宿主配置表单探针：打开插件详情页，检查配置项、越界拒绝与保存。
  *
- * 用法：node scripts/ui-config-probe.mjs <baseUrl> <outDir>
+ * 用法：node scripts/ui-config-probe.mjs <baseUrl> [outDir] [--text=<键>=<值>]
+ * 环境：EDGE_PATH 覆盖浏览器路径。
  */
 
 import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { openPage } from './lib/browser.mjs'
 
-const baseUrl = process.argv[2]
+import { launchBrowser, readTextTable, requireBaseUrl } from './browser.mjs'
+
+const baseUrl = requireBaseUrl()
 const outDir = resolve(process.argv[3] ?? '.scratch/ui-probe')
-if (baseUrl === undefined) throw new Error('缺少 baseUrl')
+
+/** 宿主界面文案；宿主改文案时用 `--text=<键>=<值>` 覆盖。 */
+const TEXT = readTextTable({
+  continue: '继续',
+  pluginsTab: '插件',
+  pluginTitle: '提示词优化器',
+})
 
 await mkdir(outDir, { recursive: true })
-const { browser, page } = await openPage()
+const browser = await launchBrowser()
+const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
 const evidence = {}
 const logs = []
 page.on('console', (message) => logs.push(`${message.type()}: ${message.text()}`))
@@ -21,24 +30,23 @@ page.on('pageerror', (error) => logs.push(`pageerror: ${error.message}`))
 
 try {
   await page.goto(baseUrl, { waitUntil: 'networkidle' })
-  await page.waitForTimeout(2600)
   for (let attempt = 0; attempt < 6; attempt += 1) {
     const hasDialog = await page.evaluate(() => document.querySelector('[role="dialog"]') !== null)
     if (!hasDialog) {
       await page.waitForTimeout(500)
       continue
     }
-    await page.evaluate(() => {
+    await page.evaluate((continueText) => {
       const dialog = document.querySelector('[role="dialog"]')
       const buttons = dialog === null ? [] : [...dialog.querySelectorAll('button')]
-      ;(buttons.find((b) => b.textContent?.trim() === '继续') ?? buttons.at(-1))?.click()
-    })
+      ;(buttons.find((b) => b.textContent?.trim() === continueText) ?? buttons.at(-1))?.click()
+    }, TEXT.continue)
     await page.waitForTimeout(700)
   }
 
-  await page.getByRole('button', { name: '插件', exact: true }).first().click()
+  await page.getByRole('button', { name: TEXT.pluginsTab, exact: true }).first().click()
   await page.waitForTimeout(1200)
-  const row = page.getByText('提示词优化器', { exact: true }).first()
+  const row = page.getByText(TEXT.pluginTitle, { exact: true }).first()
   await row.waitFor({ timeout: 10_000 })
   await row.click()
   await page.waitForTimeout(1200)
@@ -78,36 +86,33 @@ try {
     await section.locator('.dsh-po-config__save').click()
     await page.waitForTimeout(300)
 
-    const countdown = section.locator('#dsh-po-config-countdownSeconds')
-    if ((await countdown.count()) === 0) {
+    const maxInput = section.locator('#dsh-po-config-maxInputChars')
+    if ((await maxInput.count()) === 0) {
       evidence.logs = logs.slice(-20)
     } else {
-      await countdown.fill('61')
+      await maxInput.fill('200001')
       await section.locator('.dsh-po-config__save').click()
       await page.waitForTimeout(400)
       evidence.invalidMessage = await section.locator('[role="status"]').allInnerTexts()
 
-      await countdown.fill('0')
+      await maxInput.fill('1000')
       await section.locator('.dsh-po-config__save').click()
       await page.waitForTimeout(500)
-      evidence.zeroAcceptedMessage = await section.locator('[role="status"]').allInnerTexts()
-      evidence.zeroAcceptedValue = await countdown.inputValue()
+      evidence.minAcceptedMessage = await section.locator('[role="status"]').allInnerTexts()
+      evidence.minAcceptedValue = await maxInput.inputValue()
 
-      await countdown.fill('6')
+      await maxInput.fill('30000')
       await page.waitForTimeout(150)
       await section.locator('.dsh-po-config__save').click()
       await page.waitForTimeout(1200)
       evidence.savedMessage = await section.locator('[role="status"]').allInnerTexts()
-      evidence.countdownAfterSave = await countdown.inputValue()
+      evidence.maxInputAfterSave = await maxInput.inputValue()
     }
   }
   evidence.logs = logs.slice(-20)
 } finally {
-  await writeFile(
-    resolve(outDir, 'config-evidence.json'),
-    JSON.stringify(evidence, null, 2),
-    'utf8',
-  )
+  const payload = JSON.stringify(evidence, null, 2)
+  await writeFile(resolve(outDir, 'config-evidence.json'), payload, 'utf8')
+  process.stdout.write(`${payload}\n`)
   await browser.close()
 }
-console.log(JSON.stringify(evidence, null, 2))

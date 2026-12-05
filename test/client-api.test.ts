@@ -94,4 +94,25 @@ describe('runOptimize', () => {
       },
     )
   })
+
+  it('帧形状错误按 E_MODEL_FAILED 归因', async () => {
+    mockFetch(
+      sseResponse([
+        'event: start\ndata: {"requestId":"req_3","templateId":"user-basic","mode":"user","model":{"provider":"p","model":"m"}}\n\n',
+        'event: delta\ndata: {"requestId":"req_3"}\n\n',
+      ]),
+    )
+    await assert.rejects(
+      runOptimize(
+        { prompt: '原始提示词', mode: 'user', stream: true },
+        { onDelta: () => {}, onDone: () => {}, onError: () => {} },
+      ),
+      (error: unknown) => {
+        assert.ok(error instanceof ApiFailure)
+        assert.equal(error.code, 'E_MODEL_FAILED')
+        assert.equal(error.retryable, true)
+        return true
+      },
+    )
+  })
 })

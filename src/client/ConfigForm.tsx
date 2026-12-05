@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 
 import type { PromptOptimizerConfig } from '../shared/config.ts'
 import {
+  configFromValues,
   decideSync,
   draftFromConfig,
   FIELDS,
@@ -167,10 +168,7 @@ export function ConfigForm({ form, t }: ConfigFormProps) {
         scheduleNoticeClear()
         return
       }
-      const normalized = {
-        ...(snapshot.value as PromptOptimizerConfig),
-        ...value,
-      } as PromptOptimizerConfig
+      const normalized = configFromValues(snapshot.value, value)
       submitted.current = undefined
       synced.current = normalized
       setDraft(draftFromConfig(normalized))

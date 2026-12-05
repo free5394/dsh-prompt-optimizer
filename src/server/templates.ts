@@ -109,7 +109,7 @@ Rewrite evidence.originalPrompt and follow every rule in the system message.`,
 /** 全部内置模板；顺序即清单顺序。 */
 export const BUILTIN_TEMPLATES: readonly BuiltinTemplate[] = [USER_BASIC]
 
-/** 按 `Accept-Language` 选正文语言：`zh*` 用中文，其余英文。 */
+/** 按 `Accept-Language` 选正文语言：`zh*` 用中文，其余与缺省按英文（规格 04/05/06）。 */
 export function pickLanguage(acceptLanguage: string | undefined): TemplateLanguage {
   if (acceptLanguage === undefined) return 'en'
   return /^\s*zh\b/i.test(acceptLanguage) ? 'zh' : 'en'

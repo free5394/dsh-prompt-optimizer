@@ -18,7 +18,7 @@ function config(overrides: Partial<PromptOptimizerConfig> = {}): PromptOptimizer
 }
 
 describe('draftFromConfig', () => {
-  it('把七个字段投影成草稿，null 模型显示为空串', () => {
+  it('只投影表单字段，null 模型显示为空串', () => {
     const draft = draftFromConfig(config({ modelOverride: null }))
     assert.deepEqual(Object.keys(draft).sort(), FIELDS.map((field) => field.key).sort())
     assert.equal(draft.modelOverride, '')
@@ -27,8 +27,7 @@ describe('draftFromConfig', () => {
   })
 
   it('开关字段存布尔，其余存字符串', () => {
-    const draft = draftFromConfig(config({ autoStart: false, stream: true }))
-    assert.equal(draft.autoStart, false)
+    const draft = draftFromConfig(config({ stream: true }))
     assert.equal(draft.stream, true)
     assert.equal(typeof draft.defaultTemplateId, 'string')
   })
@@ -43,7 +42,6 @@ describe('parseDraft', () => {
     if (!result.ok) return
     assert.equal(result.value.modelOverride, 'deepseek-official/deepseek-chat')
     assert.equal(result.value.maxInputChars, 20000)
-    assert.equal(result.value.countdownSeconds, 5)
   })
 
   it('接受模型段内含斜杠的 provider/model', () => {
@@ -70,14 +68,14 @@ describe('parseDraft', () => {
   })
 
   it('数字越界报 invalidNumber 并带上字段与范围', () => {
-    const result = parseDraft({ ...draftFromConfig(config()), countdownSeconds: '61' })
+    const result = parseDraft({ ...draftFromConfig(config()), maxInputChars: '200001' })
     assert.equal(result.ok, false)
     if (result.ok) return
     assert.equal(result.issue.key, 'config.invalidNumber')
     if (result.issue.key !== 'config.invalidNumber') return
-    assert.equal(result.issue.field, 'countdownSeconds')
-    assert.equal(result.issue.min, 0)
-    assert.equal(result.issue.max, 60)
+    assert.equal(result.issue.field, 'maxInputChars')
+    assert.equal(result.issue.min, 1000)
+    assert.equal(result.issue.max, 200_000)
   })
 
   it('非整数数字报 invalidNumber', () => {
@@ -93,14 +91,14 @@ describe('parseDraft', () => {
   })
 
   it('数字输入清空报 required，不再静默变成 0', () => {
-    const result = parseDraft({ ...draftFromConfig(config()), countdownSeconds: '' })
+    const result = parseDraft({ ...draftFromConfig(config()), maxInputChars: '' })
     assert.equal(result.ok, false)
     if (result.ok) return
-    assert.deepEqual(result.issue, { key: 'config.required', field: 'countdownSeconds' })
+    assert.deepEqual(result.issue, { key: 'config.required', field: 'maxInputChars' })
   })
 
   it('必填文本 trim 后为空报 required；模型留空仍表示清除', () => {
-    for (const field of ['defaultTemplateId', 'templateDir'] as const) {
+    for (const field of ['defaultTemplateId'] as const) {
       const result = parseDraft({ ...draftFromConfig(config()), [field]: '   ' })
       assert.equal(result.ok, false)
       if (result.ok) continue
@@ -147,7 +145,7 @@ describe('draftsEqual / isDraftDirty', () => {
   it('相同草稿判等，改动一个字段即不等', () => {
     const draft = draftFromConfig(config())
     assert.equal(draftsEqual(draft, { ...draft }), true)
-    assert.equal(draftsEqual(draft, { ...draft, autoStart: false }), false)
+    assert.equal(draftsEqual(draft, { ...draft, stream: false }), false)
   })
 
   it('任一侧缺失时只有同为缺失才算等价', () => {
@@ -159,7 +157,7 @@ describe('draftsEqual / isDraftDirty', () => {
   it('与宿主值比较得出 dirty', () => {
     const value = config()
     assert.equal(isDraftDirty(draftFromConfig(value), value), false)
-    assert.equal(isDraftDirty({ ...draftFromConfig(value), countdownSeconds: '9' }, value), true)
+    assert.equal(isDraftDirty({ ...draftFromConfig(value), maxInputChars: '30000' }, value), true)
     assert.equal(isDraftDirty(undefined, value), false)
   })
 })
@@ -184,7 +182,7 @@ describe('planConfigSave', () => {
   })
 
   it('校验失败时不产生任何写操作，调用方没有可提交内容', () => {
-    const plan = planConfigSave({ ...draftFromConfig(config()), countdownSeconds: '61' }, config())
+    const plan = planConfigSave({ ...draftFromConfig(config()), maxInputChars: '200001' }, config())
     assert.equal(plan.ok, false)
     if (plan.ok) return
     assert.equal(plan.issue.key, 'config.invalidNumber')
@@ -208,11 +206,11 @@ describe('planConfigSave', () => {
     assert.equal(plan.issue.key, 'config.invalidModel')
   })
 
-  it('清空倒计时时不产生写操作，不会被保存成 0', () => {
-    const plan = planConfigSave({ ...draftFromConfig(config()), countdownSeconds: '' }, config())
+  it('清空长度上限时不产生写操作，不会被保存成 0', () => {
+    const plan = planConfigSave({ ...draftFromConfig(config()), maxInputChars: '' }, config())
     assert.equal(plan.ok, false)
     if (plan.ok) return
-    assert.deepEqual(plan.issue, { key: 'config.required', field: 'countdownSeconds' })
+    assert.deepEqual(plan.issue, { key: 'config.required', field: 'maxInputChars' })
     assert.equal('ops' in plan, false)
   })
 })
@@ -235,7 +233,7 @@ describe('decideSync', () => {
 
   it('本地有改动且宿主另写他值时保留草稿', () => {
     const previous = config()
-    const draft = { ...draftFromConfig(previous), countdownSeconds: '9' }
+    const draft = { ...draftFromConfig(previous), maxInputChars: '30000' }
     assert.deepEqual(decideSync(previous, draft, config({ stream: false })), {
       action: 'keep',
       reason: 'local-edits',
@@ -244,8 +242,8 @@ describe('decideSync', () => {
 
   it('宿主回推的正是自己提交的值时同步', () => {
     const previous = config()
-    const draft = { ...draftFromConfig(previous), countdownSeconds: '9' }
-    const incoming = config({ countdownSeconds: 9 })
+    const draft = { ...draftFromConfig(previous), maxInputChars: '30000' }
+    const incoming = config({ maxInputChars: 30000 })
     const submitted = parseDraft(draft)
     assert.equal(submitted.ok, true)
     if (!submitted.ok) return
@@ -257,8 +255,8 @@ describe('decideSync', () => {
 
   it('宿主值与草稿一致时同步', () => {
     const previous = config()
-    const draft = { ...draftFromConfig(previous), countdownSeconds: '9' }
-    assert.deepEqual(decideSync(previous, draft, config({ countdownSeconds: 9 })), {
+    const draft = { ...draftFromConfig(previous), maxInputChars: '30000' }
+    assert.deepEqual(decideSync(previous, draft, config({ maxInputChars: 30000 })), {
       action: 'sync',
       reason: 'host-equals-draft',
     })
@@ -266,13 +264,13 @@ describe('decideSync', () => {
 
   it('连续两次宿主变更时仍按本地编辑保留草稿', () => {
     const previous = config()
-    const draft = { ...draftFromConfig(previous), countdownSeconds: '9' }
+    const draft = { ...draftFromConfig(previous), maxInputChars: '30000' }
     assert.deepEqual(decideSync(previous, draft, config({ stream: false })), {
       action: 'keep',
       reason: 'local-edits',
     })
     // keep 分支不推进基准：第二次宿主变更仍以草稿最初对齐的值为 previous。
-    assert.deepEqual(decideSync(previous, draft, config({ autoStart: false })), {
+    assert.deepEqual(decideSync(previous, draft, config({ defaultTemplateId: 'other' })), {
       action: 'keep',
       reason: 'local-edits',
     })

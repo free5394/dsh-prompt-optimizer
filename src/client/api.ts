@@ -129,7 +129,8 @@ export async function runOptimize(
     }
   } catch (error) {
     if (error instanceof SseParseError) {
-      throw new ApiFailure('E_INTERNAL', error.message, true)
+      // 帧形状错误属上游输出异常，按规格归 E_MODEL_FAILED。
+      throw new ApiFailure('E_MODEL_FAILED', error.message, true)
     }
     throw error
   } finally {

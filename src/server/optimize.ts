@@ -98,7 +98,13 @@ export function resolveModelRoute(
 
 /** 渲染结果或长度检查失败。 */
 export type RenderOutcome =
-  | { readonly ok: true; readonly system: string; readonly messages: readonly LlmMessage[] }
+  | {
+      readonly ok: true
+      readonly system: string
+      readonly messages: readonly LlmMessage[]
+      /** 实际命中的模板 id；调用方不再二次解析。 */
+      readonly templateId: string
+    }
   | { readonly ok: false; readonly code: ErrorCode; readonly message: string }
 
 /** 解析模板并渲染消息。 */
@@ -117,13 +123,12 @@ export function buildPrompt(
   if (rendered.bytes > MAX_RENDERED_BYTES) {
     return { ok: false, code: 'E_TOO_LONG', message: '渲染后的消息超过 128 KiB 上限' }
   }
-  return { ok: true, system: rendered.system, messages: rendered.messages }
-}
-
-/** 解析出的模板 id，仅在渲染成功后可用。 */
-export function templateIdFor(request: CheckedRequest, config: PromptOptimizerConfig): string {
-  const resolution = resolveTemplate(request.templateId, request.mode, config.defaultTemplateId)
-  return resolution.ok ? resolution.template.id : config.defaultTemplateId
+  return {
+    ok: true,
+    system: rendered.system,
+    messages: rendered.messages,
+    templateId: resolution.template.id,
+  }
 }
 
 /** 26 位 base32 请求 id。 */

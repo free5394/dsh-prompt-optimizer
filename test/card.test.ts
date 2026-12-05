@@ -122,4 +122,44 @@ describe('reduceCard', () => {
     assert.equal(state.phase, 'closed')
     assert.equal(state.pendingRun, undefined)
   })
+
+  it('running 中收到 reject 时清空在途请求并进入 error', () => {
+    const state = reduceCard(reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 }), {
+      type: 'reject',
+      code: 'E_AUTH',
+    })
+    assert.equal(state.phase, 'error')
+    assert.equal(state.errorCode, 'E_AUTH')
+    assert.equal(state.pendingRun, undefined)
+    assert.equal(state.streamBuffer, '')
+  })
+
+  it('done 之后的 delta 不再改变缓冲与相位', () => {
+    let state = reduceCard(reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 }), {
+      type: 'done',
+      text: '结果',
+      at: 2,
+    })
+    state = reduceCard(state, { type: 'delta', text: '多余' })
+    assert.equal(state.phase, 'done')
+    assert.equal(state.streamBuffer, '')
+    assert.equal(selectedVersion(state)?.text, '结果')
+  })
+
+  it('没有在途请求时 accepted 被忽略', () => {
+    const state = reduceCard(ready(), { type: 'accepted', requestId: 'req_9' })
+    assert.equal(state.requestId, undefined)
+    assert.equal(state.phase, 'ready')
+  })
+
+  it('done 之后的 fail 被忽略', () => {
+    let state = reduceCard(reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 }), {
+      type: 'done',
+      text: '结果',
+      at: 2,
+    })
+    state = reduceCard(state, { type: 'fail', code: 'E_INTERNAL' })
+    assert.equal(state.phase, 'done')
+    assert.equal(state.errorCode, undefined)
+  })
 })
