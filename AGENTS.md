@@ -10,7 +10,7 @@
 
 - 一次跑全：`pnpm run verify`；五步内容与顺序以 `package.json` 的 `verify` 为准。
 - `pre-commit` 只处理暂存文件（`oxlint --fix` + `prettier --write`）；`pre-push` 跑 `verify`；CI 的 `quality` job 与 `verify` 同一条命令。
-- `lint` 先跑 `scripts/check-lint-rules.mjs`：它读 `oxlint --rules` 的实际启用状态，配置里写了却不生效的规则（插件没加载）直接失败。oxlint 的规则按插件门控，漏列插件时规则可见但不触发；`categories` 展开的规则不在自检范围。
+- `lint` 先跑 `scripts/check-lint-rules.mjs`：配置里每条规则都要写插件前缀（`eslint/eqeqeq`、`typescript/ban-ts-comment`），且插件在 `plugins` 里（`eslint` 除外）——oxlint 漏列插件时规则可见但不触发，裸规则名直接报错。`categories` 展开的规则不在自检范围。
 - 机器裁决代码与配置的风格；Markdown 与 `docs/` 不进 Prettier。细节见 `CONTRIBUTING.md`。
 
 ## 文档落位
