@@ -51,11 +51,12 @@
     "typecheck": "tsc --noEmit",
     "lint": "node scripts/check-lint-rules.mjs && node scripts/check-styles-indent.mjs && node scripts/check-locale-keys.mjs && oxlint src test scripts",
     "test": "node --import tsx --test test/*.test.ts",
+    "test:dot": "node --import tsx --test --test-reporter=dot test/*.test.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "format:md": "prettier --write \"*.md\" \"docs/**/*.md\" --ignore-path .prettierignore.md --prose-wrap preserve --embedded-language-formatting off",
     "format:md:check": "prettier --check \"*.md\" \"docs/**/*.md\" --ignore-path .prettierignore.md --prose-wrap preserve --embedded-language-formatting off",
-    "verify": "pnpm run format:check && pnpm run lint && pnpm run typecheck && pnpm test && pnpm run build",
+    "verify": "pnpm run format:check && pnpm run lint && pnpm run typecheck && pnpm run test:dot && pnpm run build",
     "probe:quality": "node scripts/quality-probe.mjs",
     "prepare": "husky",
     "prepack": "pnpm run build"

@@ -29,6 +29,7 @@ import {
 import { ERROR_I18N_KEY } from '../shared/errors.ts'
 import { charCount } from '../shared/text.ts'
 import { ApiFailure, fetchTemplates, runOptimize } from './api.ts'
+import { computeLayout, type CardLayout } from './card-layout.ts'
 import type { InputActions, InputState, SnapshotSelectorHook, Translate } from './types.ts'
 
 /** 宿主设置页路径；缺少模型时从错误卡片跳转到这里。 */
@@ -56,40 +57,6 @@ export interface CardProps {
   /** 首次打开是否自动开始；false 时停在 READY 等待手动开始。 */
   readonly autoStart: boolean
   readonly onClose: () => void
-}
-
-interface CardLayout {
-  readonly left: number
-  readonly width: number
-  readonly maxHeight: number
-  readonly bottom?: number
-  readonly top?: number
-}
-
-/** 计算卡片相对视口的位置；上方不足 240px 时翻到输入区下方。 */
-export function computeLayout(anchor: HTMLElement): CardLayout {
-  const composer = anchor.closest('[data-composer-card]')
-  const rect = (composer ?? anchor).getBoundingClientRect()
-  const width = Math.min(480, window.innerWidth - 32)
-  const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))
-  const spaceAbove = rect.top - 16
-  const maxHeight = Math.min(560, window.innerHeight * 0.6)
-
-  if (spaceAbove >= 240) {
-    return {
-      left,
-      width,
-      bottom: window.innerHeight - rect.top + 8,
-      maxHeight: Math.min(maxHeight, spaceAbove),
-    }
-  }
-  const top = rect.bottom + 8
-  return {
-    left,
-    width,
-    top,
-    maxHeight: Math.max(120, Math.min(maxHeight, window.innerHeight - top - 8)),
-  }
 }
 
 /** 模板显示名。 */
