@@ -1,18 +1,19 @@
 /**
- * 模板渲染单测：转义、单次展开、evidence 转义与内置 user-basic。
+ * 模板渲染单测：转义、单次展开、evidence 转义与内置模板解析。
  */
 
 import assert from 'node:assert/strict'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, it } from 'node:test'
 
 import { extractVariables, renderText } from '../src/shared/render.ts'
-import {
-  BUILTIN_TEMPLATES,
-  listTemplates,
-  renderPrompt,
-  resolveTemplate,
-  templateValues,
-} from '../src/server/templates.ts'
+import { createTemplateLibrary } from '../src/server/template-library.ts'
+import { BUILTIN_TEMPLATES } from '../src/server/builtin-templates.ts'
+import { renderPrompt, templateValues } from '../src/server/templates.ts'
+
+/** 只含内置模板的库；目录不存在时按空目录处理。 */
+const TEMPLATES = createTemplateLibrary({ dir: join(tmpdir(), 'dsh-po-render-no-templates') })
 
 describe('renderText', () => {
   it('替换变量且不做二次展开', () => {
@@ -52,15 +53,36 @@ describe('extractVariables', () => {
 })
 
 describe('内置模板', () => {
-  it('清单不含正文，且 user-basic 在首位', () => {
-    const templates = listTemplates()
-    assert.equal(templates[0]?.id, 'user-basic')
-    assert.equal('content' in (templates[0] ?? {}), false)
-    assert.deepEqual(templates[0]?.variables, ['originalPrompt', 'direction'])
+  it('清单含七个模板且不带正文', () => {
+    const templates = TEMPLATES.list()
+    assert.deepEqual(templates.map((template) => template.id).sort(), [
+      'iterate-general',
+      'system-analytical',
+      'system-basic',
+      'system-format',
+      'user-basic',
+      'user-plan',
+      'user-pro',
+    ])
+    for (const template of templates) {
+      assert.equal('content' in template, false)
+      assert.equal(template.builtin, true)
+    }
+  })
+
+  it('每个模式组内按中文名升序', () => {
+    const list = TEMPLATES.list()
+    for (const mode of ['user', 'system', 'iterate'] as const) {
+      const names = list
+        .filter((template) => template.mode === mode)
+        .map((template) => template.name.zh)
+      const sorted = [...names].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'))
+      assert.deepEqual(names, sorted, `${mode} 组内顺序应与中文名升序一致`)
+    }
   })
 
   it('渲染 user-basic 得到 system 与 user 两条消息', () => {
-    const template = BUILTIN_TEMPLATES[0]
+    const template = TEMPLATES.resolve('user-basic', 'user', 'user-basic')
     assert.ok(template !== undefined)
     const rendered = renderPrompt(template, 'zh', templateValues('user', '帮我写周报', '更简洁'))
     assert.match(rendered.system, /提示词改写助手/)
@@ -72,14 +94,24 @@ describe('内置模板', () => {
   })
 
   it('显式模板必须存在且 mode 一致', () => {
-    assert.equal(resolveTemplate('user-basic', 'user', 'user-basic').ok, true)
-    assert.equal(resolveTemplate('user-basic', 'system', 'user-basic').ok, false)
-    assert.equal(resolveTemplate('missing', 'user', 'user-basic').ok, false)
+    assert.ok(TEMPLATES.resolve('user-basic', 'user', 'user-basic') !== undefined)
+    assert.equal(TEMPLATES.resolve('user-basic', 'system', 'user-basic'), undefined)
+    assert.equal(TEMPLATES.resolve('missing', 'user', 'user-basic'), undefined)
   })
 
   it('缺省模板 mode 不匹配时回落到同 mode 的首个内置模板', () => {
-    const resolved = resolveTemplate(undefined, 'user', 'not-exist')
-    assert.equal(resolved.ok, true)
-    if (resolved.ok) assert.equal(resolved.template.id, 'user-basic')
+    const resolved = TEMPLATES.resolve(undefined, 'user', 'not-exist')
+    assert.equal(resolved?.id, 'user-basic')
+  })
+
+  it('iterate 模式回落到 iterate-general', () => {
+    assert.equal(TEMPLATES.resolve(undefined, 'iterate', 'user-basic')?.id, 'iterate-general')
+  })
+
+  it('内置模板数组顺序与回落约定一致', () => {
+    assert.deepEqual(
+      BUILTIN_TEMPLATES.slice(0, 3).map((template) => template.id),
+      ['user-basic', 'user-pro', 'user-plan'],
+    )
   })
 })

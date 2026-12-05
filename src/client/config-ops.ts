@@ -18,12 +18,13 @@ export interface FieldSpec {
 /**
  * 表单渲染的字段；顺序同时决定渲染顺序与写操作顺序。
  *
- * `templateDir`、`countdownSeconds`、`autoStart` 暂不进表单：服务端 schema 与默认值
- * 保留（旧配置仍然读得到），但客户端还没有消费方，提前放进设置页只会让人以为
- * 改了有效。等模板层与倒计时里程碑接线后再加回来。
+ * `countdownSeconds`、`autoStart` 暂不进表单：服务端 schema 与默认值保留（旧配置
+ * 仍然读得到），但客户端还没有消费方，提前放进设置页只会让人以为改了有效。等倒计时
+ * 里程碑接线后再加回来。
  */
 export const FIELDS: readonly FieldSpec[] = [
   { key: 'defaultTemplateId', kind: 'text' },
+  { key: 'templateDir', kind: 'text' },
   { key: 'maxInputChars', kind: 'number', min: 1000, max: 200_000 },
   { key: 'stream', kind: 'toggle' },
   { key: 'modelOverride', kind: 'text' },
@@ -86,7 +87,7 @@ export function configFromValues(
   values: Record<string, unknown>,
 ): PromptOptimizerConfig {
   const fallback = base ?? CONFIG_DEFAULTS
-  const text = (key: 'defaultTemplateId'): string => {
+  const text = (key: 'defaultTemplateId' | 'templateDir'): string => {
     const raw = values[key]
     return typeof raw === 'string' ? raw : fallback[key]
   }
@@ -99,6 +100,7 @@ export function configFromValues(
     // 没进表单的字段沿用宿主值或默认值，避免一次保存把它们悄悄重置成默认。
     ...fallback,
     defaultTemplateId: text('defaultTemplateId'),
+    templateDir: text('templateDir'),
     maxInputChars: count('maxInputChars'),
     stream: typeof values.stream === 'boolean' ? values.stream : fallback.stream,
     modelOverride:

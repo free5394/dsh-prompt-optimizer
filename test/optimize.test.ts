@@ -3,14 +3,21 @@
  */
 
 import assert from 'node:assert/strict'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, it } from 'node:test'
 
 import { checkOptimizeBody, parseModelOverride, resolveModelRoute } from '../src/server/optimize.ts'
 import { buildPrompt } from '../src/server/optimize.ts'
+import { createTemplateLibrary } from '../src/server/template-library.ts'
 import { pickLanguage } from '../src/server/templates.ts'
 import { CONFIG_DEFAULTS, type PromptOptimizerConfig } from '../src/shared/config.ts'
 
 const CONFIG: PromptOptimizerConfig = { ...CONFIG_DEFAULTS }
+
+/** 只含内置模板的库；目录不存在时按空目录处理。 */
+const TEMPLATES = createTemplateLibrary({ dir: mkdtempSync(join(tmpdir(), 'dsh-po-optimize-')) })
 
 describe('checkOptimizeBody', () => {
   it('接受最小请求并默认 stream=true', () => {
@@ -106,6 +113,7 @@ describe('buildPrompt', () => {
       { prompt: '写周报', mode: 'user', direction: '', stream: true },
       CONFIG,
       'zh',
+      TEMPLATES,
     )
     assert.equal(outcome.ok, true)
     if (outcome.ok) {
@@ -119,19 +127,26 @@ describe('buildPrompt', () => {
       { prompt: 'x', mode: 'system', templateId: 'user-basic', direction: '', stream: true },
       CONFIG,
       'zh',
+      TEMPLATES,
     )
     assert.equal(outcome.ok, false)
     if (!outcome.ok) assert.equal(outcome.code, 'E_BAD_REQUEST')
   })
 
-  it('本票没有 iterate 模板时返回 E_BAD_REQUEST', () => {
+  it('iterate 模式落到 iterate-general 并带上上一版与本次要求', () => {
     const outcome = buildPrompt(
       { prompt: '上一版结果', mode: 'iterate', direction: '更简洁', stream: true },
       CONFIG,
       'zh',
+      TEMPLATES,
     )
-    assert.equal(outcome.ok, false)
-    if (!outcome.ok) assert.equal(outcome.code, 'E_BAD_REQUEST')
+    assert.equal(outcome.ok, true)
+    if (outcome.ok) {
+      assert.equal(outcome.templateId, 'iterate-general')
+      const text = outcome.messages[0]?.content[0]?.text ?? ''
+      assert.match(text, /上一版结果/)
+      assert.match(text, /更简洁/)
+    }
   })
 
   it('Accept-Language 选英文模板正文', () => {
@@ -139,6 +154,7 @@ describe('buildPrompt', () => {
       { prompt: 'x', mode: 'user', direction: '', stream: true },
       CONFIG,
       'en',
+      TEMPLATES,
     )
     assert.equal(outcome.ok, true)
     if (outcome.ok) assert.match(outcome.system, /prompt rewriting assistant/i)

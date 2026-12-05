@@ -4,21 +4,32 @@
 
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, it } from 'node:test'
 
 import { parseSse } from '../src/shared/sse.ts'
 import { CONFIG_DEFAULTS, type PromptOptimizerConfig } from '../src/shared/config.ts'
 import { MAX_BODY_BYTES } from '../src/shared/api.ts'
 import { sendJson } from '../src/server/http.ts'
+import { BUILTIN_TEMPLATES } from '../src/server/builtin-templates.ts'
+import { createTemplateLibrary } from '../src/server/template-library.ts'
 import {
   optimizeHandler,
+  reloadHandler,
   templatesHandler,
   type LlmStreamChunk,
   type RouteDeps,
 } from '../src/server/routes.ts'
 
 const CONFIG: PromptOptimizerConfig = { ...CONFIG_DEFAULTS }
+
+/** 只含内置模板的库；目录不存在时按空目录处理。 */
+const MISSING_TEMPLATE_DIR = mkdtempSync(join(tmpdir(), 'dsh-po-routes-'))
+rmSync(MISSING_TEMPLATE_DIR, { recursive: true, force: true })
+const TEMPLATES = createTemplateLibrary({ dir: MISSING_TEMPLATE_DIR })
 
 class FakeRequest extends EventEmitter {
   method = 'POST'
@@ -85,6 +96,7 @@ class FakeResponse extends EventEmitter {
 function deps(overrides: Partial<RouteDeps> = {}): RouteDeps {
   return {
     config: () => CONFIG,
+    templates: () => TEMPLATES,
     llm: () => undefined,
     defaultModel: () => ({
       currentSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-flash' }),
@@ -128,9 +140,18 @@ describe('GET /templates', () => {
     const res = new FakeResponse()
     templatesHandler(deps())(req as unknown as IncomingMessage, res as unknown as ServerResponse)
     assert.equal(res.statusCode, 200)
-    const body = JSON.parse(res.body()) as { templates: Record<string, unknown>[] }
-    assert.equal(body.templates[0]?.id, 'user-basic')
+    const body = JSON.parse(res.body()) as {
+      version: string
+      templates: Record<string, unknown>[]
+      errors: unknown[]
+      templateDirExists: boolean
+    }
+    assert.equal(body.version, '0.1.0')
+    assert.equal(body.templates.length, BUILTIN_TEMPLATES.length)
     assert.equal('content' in (body.templates[0] ?? {}), false)
+    assert.equal(body.templates[0]?.version, '1.0.0')
+    assert.deepEqual(body.errors, [])
+    assert.equal(body.templateDirExists, false)
     assert.equal(res.headers['cache-control'], 'no-store')
   })
 
@@ -152,6 +173,68 @@ describe('GET /templates', () => {
     const res = new FakeResponse()
     templatesHandler(deps())(req as unknown as IncomingMessage, res as unknown as ServerResponse)
     assert.equal(res.statusCode, 405)
+  })
+})
+
+describe('POST /reload', () => {
+  it('重扫用户模板目录并返回可用数量', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-po-reload-'))
+    try {
+      writeFileSync(
+        join(dir, 'custom.json'),
+        JSON.stringify({
+          id: 'user-custom',
+          mode: 'user',
+          name: { zh: '自定义', en: 'Custom' },
+          description: { zh: '说明', en: 'Description' },
+          content: {
+            zh: [
+              { role: 'system', text: '系统' },
+              { role: 'user', text: '{{originalPrompt}}' },
+            ],
+            en: [
+              { role: 'system', text: 'System' },
+              { role: 'user', text: '{{originalPrompt}}' },
+            ],
+          },
+        }),
+        'utf8',
+      )
+      const library = createTemplateLibrary({ dir })
+      const res = await post(reloadHandler(deps({ templates: () => library })), {})
+      assert.equal(res.statusCode, 200)
+      const body = JSON.parse(res.body()) as {
+        reloaded: boolean
+        count: number
+        errors: unknown[]
+      }
+      assert.equal(body.reloaded, true)
+      assert.equal(body.count, 1)
+      assert.deepEqual(body.errors, [])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('非 POST 方法返回 405 并声明 allow', () => {
+    const req = new FakeRequest()
+    req.method = 'GET'
+    const res = new FakeResponse()
+    reloadHandler(deps())(req as unknown as IncomingMessage, res as unknown as ServerResponse)
+    assert.equal(res.statusCode, 405)
+    assert.equal(res.headers.allow, 'POST')
+  })
+
+  it('同源鉴权不通过时返回 403', () => {
+    const req = new FakeRequest()
+    req.method = 'POST'
+    const res = new FakeResponse()
+    reloadHandler(deps({ reject: () => 403 }))(
+      req as unknown as IncomingMessage,
+      res as unknown as ServerResponse,
+    )
+    assert.equal(res.statusCode, 403)
+    assert.equal(res.body(), '')
   })
 })
 

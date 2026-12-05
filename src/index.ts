@@ -3,7 +3,7 @@
  *
  * 承担四件事：
  * 1. 提供 7 项配置的 schemastery 描述，让宿主设置页能渲染并持久化默认值；
- * 2. 注册 `GET /templates`、`POST /optimize` 两条业务路由；
+ * 2. 注册 `GET /templates`、`POST /reload`、`POST /optimize` 三条业务路由；
  * 3. 保留 issue #1 的两条只读契约探针路由；
  * 4. 把宿主的 `llm` / `agentDefaultModel` / `connection` 服务适配成路由层依赖。
  */
@@ -12,18 +12,20 @@ import { readFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import z from '@deepseek-ai/schemastery'
 
-import { OPTIMIZE_PATH, TEMPLATES_PATH } from './shared/api.ts'
+import { OPTIMIZE_PATH, RELOAD_PATH, TEMPLATES_PATH } from './shared/api.ts'
 import { CONFIG_DEFAULTS, CONFIG_KEYS, type PromptOptimizerConfig } from './shared/config.ts'
 import type { ProbeResult } from './shared/probes.ts'
 import { runServerProbes } from './server/probes.ts'
 import { sendJson } from './server/http.ts'
 import {
   optimizeHandler,
+  reloadHandler,
   templatesHandler,
   type AgentDefaultModelLike,
   type LlmLike,
   type RouteDeps,
 } from './server/routes.ts'
+import { createTemplateProvider } from './server/template-provider.ts'
 
 /** 插件版本；`dist/index.js` 与 `src/index.ts` 到 package.json 都是上一级。 */
 const PACKAGE_VERSION = ((): string => {
@@ -286,9 +288,12 @@ export function apply(ctx: HostContext, config?: unknown): void {
     return
   }
 
+  const templates = createTemplateProvider(() => readConfig(config).templateDir, ctx.logger)
+
   const deps: RouteDeps = {
     version: PACKAGE_VERSION,
     config: () => readConfig(config),
+    templates,
     llm: () => readService(ctx, 'llm') as LlmLike | undefined,
     defaultModel: () => readService(ctx, 'agentDefaultModel') as AgentDefaultModelLike | undefined,
     reject: (req) => rejectRequest(ctx, req),
@@ -298,6 +303,7 @@ export function apply(ctx: HostContext, config?: unknown): void {
     { path: PROBE_PATH, handler: probeHandler(ctx) },
     { path: PROBE_STREAM_PATH, handler: streamHandler(ctx) },
     { path: TEMPLATES_PATH, handler: templatesHandler(deps) },
+    { path: RELOAD_PATH, handler: reloadHandler(deps) },
     { path: OPTIMIZE_PATH, handler: optimizeHandler(deps) },
   ]
 

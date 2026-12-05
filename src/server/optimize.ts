@@ -10,7 +10,8 @@ import type { ErrorCode, ModelRoute, OptimizeMode } from '../shared/api.ts'
 import { MAX_DIRECTION_CHARS, MAX_RENDERED_BYTES, OPTIMIZE_MODES } from '../shared/api.ts'
 import type { PromptOptimizerConfig } from '../shared/config.ts'
 import { charCount } from '../shared/text.ts'
-import { renderPrompt, resolveTemplate, templateValues, type LlmMessage } from './templates.ts'
+import type { TemplateLibrary } from './template-library.ts'
+import { renderPrompt, templateValues, type LlmMessage } from './templates.ts'
 
 /** 校验通过的请求。 */
 export interface CheckedRequest {
@@ -112,11 +113,19 @@ export function buildPrompt(
   request: CheckedRequest,
   config: PromptOptimizerConfig,
   language: 'zh' | 'en',
+  templates: TemplateLibrary,
 ): RenderOutcome {
-  const resolution = resolveTemplate(request.templateId, request.mode, config.defaultTemplateId)
-  if (!resolution.ok) return { ok: false, code: 'E_BAD_REQUEST', message: resolution.reason }
+  const template = templates.resolve(request.templateId, request.mode, config.defaultTemplateId)
+  if (template === undefined) {
+    const requested = request.templateId ?? config.defaultTemplateId
+    return {
+      ok: false,
+      code: 'E_BAD_REQUEST',
+      message: `模板不存在或与模式不匹配：${requested}`,
+    }
+  }
   const rendered = renderPrompt(
-    resolution.template,
+    template,
     language,
     templateValues(request.mode, request.prompt, request.direction),
   )
@@ -127,7 +136,7 @@ export function buildPrompt(
     ok: true,
     system: rendered.system,
     messages: rendered.messages,
-    templateId: resolution.template.id,
+    templateId: template.id,
   }
 }
 
