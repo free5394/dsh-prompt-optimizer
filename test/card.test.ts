@@ -332,6 +332,48 @@ describe('优化组与版本链', () => {
       'ready',
     )
   })
+
+  it('停止落定后标记 stopped，新建组开始时清除', () => {
+    let state = doneWithGroup()
+    state = reduceCard(state, { type: 'iterate', request: ITERATE_REQUEST, at: 3 })
+    state = reduceCard(state, { type: 'stop' })
+    state = reduceCard(state, { type: 'stopped' })
+    assert.equal(state.phase, 'done')
+    assert.equal(state.stopped, true)
+    assert.equal(state.errorCode, undefined)
+    state = reduceCard(state, { type: 'start', request: REQUEST, at: 5 })
+    assert.equal(state.stopped, undefined)
+  })
+
+  it('恢复为当前：切换 activeGroupId 且保留全部历史组', () => {
+    let state = doneWithGroup()
+    const firstGroupId = state.activeGroupId
+    assert.ok(firstGroupId !== undefined)
+    state = reduceCard(state, { type: 'start', request: REQUEST, at: 3 })
+    state = reduceCard(state, { type: 'done', text: '结果 2', at: 4 })
+    const secondGroupId = state.activeGroupId
+    assert.notEqual(secondGroupId, firstGroupId)
+    state = reduceCard(state, { type: 'restoreGroup', groupId: firstGroupId })
+    assert.equal(state.activeGroupId, firstGroupId)
+    assert.equal(state.groups.length, 2)
+    assert.equal(state.groups[1]?.id, secondGroupId)
+  })
+
+  it('恢复为当前：可指定该组的历史版本', () => {
+    let state = doneWithGroup()
+    state = reduceCard(state, { type: 'iterate', request: ITERATE_REQUEST, at: 3 })
+    state = reduceCard(state, { type: 'done', text: '结果 2', at: 4 })
+    const firstGroupId = state.activeGroupId
+    assert.ok(firstGroupId !== undefined)
+    const firstV1 = versionAt(groupAt(state), 0).id
+    state = reduceCard(state, { type: 'start', request: REQUEST, at: 5 })
+    state = reduceCard(state, { type: 'done', text: '结果 3', at: 6 })
+    state = reduceCard(state, { type: 'restoreGroup', groupId: firstGroupId, versionId: firstV1 })
+    assert.equal(state.activeGroupId, firstGroupId)
+    assert.equal(state.groups[0]?.selectedVersionId, firstV1)
+    assert.equal(selectedVersion(state)?.version, 1)
+    assert.equal(state.groups.length, 2)
+  })
 })
 
 describe('activeGroupNumber', () => {

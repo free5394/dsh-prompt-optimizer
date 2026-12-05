@@ -91,8 +91,8 @@ afterEach(() => {
   document.body.innerHTML = '<div data-composer-card></div>'
 })
 
-function stubFetch(handler: () => Promise<Response>) {
-  globalThis.fetch = (async (input: string | URL | Request) => {
+function stubFetch(handler: (init?: RequestInit) => Promise<Response>) {
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     let url: string
     if (typeof input === 'string') url = input
     else if (input instanceof URL) url = input.href
@@ -103,7 +103,7 @@ function stubFetch(handler: () => Promise<Response>) {
         headers: { 'content-type': 'application/json' },
       })
     }
-    return handler()
+    return handler(init)
   }) as typeof fetch
 }
 
@@ -538,4 +538,203 @@ test('宿主不支持写回时隐藏替换并提示手动粘贴', async () => {
   assert.ok(document.body.textContent?.includes('replace.manualPaste') === true, '应提示手动粘贴')
   assert.ok(findButton('action.replace') === undefined, '不应渲染替换按钮')
   assert.ok(findButton('action.copy') !== undefined, '复制仍然可用')
+})
+
+function jsonResponse(body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { 'content-type': 'application/json' },
+  })
+}
+
+/** 请求挂起，直到 AbortController 中止才拒绝，模拟「运行中」状态。 */
+function hangingFetch(init?: RequestInit): Promise<Response> {
+  return new Promise<Response>((_resolve, reject) => {
+    init?.signal?.addEventListener('abort', () => reject(new Error('aborted')))
+  })
+}
+
+test('继续优化模态框 portal 到 body，Esc 后焦点回到触发按钮', async () => {
+  await mountDone('把这句话改得更礼貌')
+  await waitFor(() => findButton('action.continueOptimize') !== undefined, '继续优化按钮')
+  const trigger = findButton('action.continueOptimize')
+  assert.ok(trigger !== undefined)
+  await act(async () => {
+    trigger.click()
+  })
+  const modal = document.querySelector('.dsh-po-modal')
+  assert.ok(modal !== null, '应渲染模态框')
+  assert.equal(modal?.parentElement, document.body, '模态框应 portal 到 document.body')
+
+  await act(async () => {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  })
+  assert.equal(document.querySelector('.dsh-po-modal'), null, 'Esc 应关闭模态框')
+  assert.equal(document.activeElement, trigger, '焦点应回到继续优化触发按钮')
+})
+
+test('两个优化组后出现历史区，恢复为当前切回旧组', async () => {
+  let call = 0
+  stubFetch(() => {
+    call += 1
+    return Promise.resolve(
+      jsonResponse({ requestId: `r${call}`, text: `结果 ${call}`, durationMs: 1 }),
+    )
+  })
+  await mount('把这句话改得更礼貌')
+  await waitFor(
+    () => document.querySelector('select option[value="user-basic"]') !== null,
+    '模板列表加载',
+  )
+  await act(async () => {
+    findButton('action.start')?.click()
+  })
+  await waitFor(() => findButton('action.continueOptimize') !== undefined, '第一组完成')
+  // 新建第二组，把第一组挤进历史。
+  await act(async () => {
+    findButton('action.start')?.click()
+  })
+  await waitFor(() => document.querySelector('.dsh-po-history') !== null, '历史区出现')
+  const historyGroup = document.querySelector('.dsh-po-history [role="group"]')
+  assert.ok(historyGroup !== null, '历史区应有版本条')
+  assert.equal(
+    historyGroup?.getAttribute('aria-label'),
+    'version.groupLabel',
+    '版本条应有 aria-label',
+  )
+
+  const restore = findButton('history.restore')
+  assert.ok(restore !== undefined, '应有恢复为当前')
+  await act(async () => {
+    restore?.click()
+  })
+  const result = document.querySelector('pre.dsh-po-preview--result')
+  assert.equal(result?.textContent, '结果 1', '恢复后应展示旧组结果')
+})
+
+test('停止新组后回到上一组并显示已停止横幅', async () => {
+  let call = 0
+  stubFetch((init) => {
+    call += 1
+    if (call === 1)
+      return Promise.resolve(jsonResponse({ requestId: 'r1', text: '结果 1', durationMs: 1 }))
+    return hangingFetch(init)
+  })
+  await mount('把这句话改得更礼貌')
+  await waitFor(
+    () => document.querySelector('select option[value="user-basic"]') !== null,
+    '模板列表加载',
+  )
+  await act(async () => {
+    findButton('action.start')?.click()
+  })
+  await waitFor(() => findButton('action.continueOptimize') !== undefined, '第一组完成')
+  await act(async () => {
+    findButton('action.start')?.click()
+  })
+  await waitFor(() => findButton('action.stop') !== undefined, '运行中出现停止按钮')
+  await act(async () => {
+    findButton('action.stop')?.click()
+  })
+  await waitFor(
+    () => document.querySelector('.dsh-po-banner[role="status"]') !== null,
+    '已停止横幅',
+  )
+  assert.ok(document.body.textContent?.includes('state.stopped') === true, '应显示已停止文案')
+})
+
+test('继续优化运行期标题使用当前组号', async () => {
+  let call = 0
+  stubFetch((init) => {
+    call += 1
+    if (call === 1)
+      return Promise.resolve(jsonResponse({ requestId: 'r1', text: '结果 1', durationMs: 1 }))
+    return hangingFetch(init)
+  })
+  await mount('把这句话改得更礼貌', { t: tZh })
+  await waitFor(
+    () => document.querySelector('select option[value="user-basic"]') !== null,
+    '模板列表加载',
+  )
+  await act(async () => {
+    findButton(tZh('action.start'))?.click()
+  })
+  await waitFor(() => findButton(tZh('action.continueOptimize')) !== undefined, '继续优化按钮')
+  await act(async () => {
+    findButton(tZh('action.continueOptimize'))?.click()
+  })
+  const textarea = document.querySelector<HTMLTextAreaElement>('#dsh-po-iterate-direction')
+  assert.ok(textarea !== null, '应有方向输入框')
+  const proto = Object.getPrototypeOf(textarea) as object
+  const valueSetter = Object.getOwnPropertyDescriptor(proto, 'value')?.set
+  assert.ok(typeof valueSetter === 'function')
+  await act(async () => {
+    valueSetter.call(textarea, '压缩到 3 条')
+    Simulate.change(textarea)
+  })
+  await act(async () => {
+    findButton(tZh('iterate.confirm'))?.click()
+  })
+  const title = document.querySelector('.dsh-po-group-title')
+  assert.ok(
+    title?.textContent?.includes('优化组 1 生成中…') === true,
+    `实际标题：${title?.textContent ?? ''}`,
+  )
+})
+
+test('继续优化运行中版本条保留但禁用，当前版本条有 aria-label', async () => {
+  let call = 0
+  stubFetch((init) => {
+    call += 1
+    if (call <= 2) {
+      return Promise.resolve(
+        jsonResponse({ requestId: `r${call}`, text: `结果 ${call}`, durationMs: 1 }),
+      )
+    }
+    return hangingFetch(init)
+  })
+  await mount('把这句话改得更礼貌')
+  await waitFor(
+    () => document.querySelector('select option[value="user-basic"]') !== null,
+    '模板列表加载',
+  )
+  await act(async () => {
+    findButton('action.start')?.click()
+  })
+  await waitFor(() => findButton('action.continueOptimize') !== undefined, '第一组完成')
+
+  const fillAndConfirm = async () => {
+    await act(async () => {
+      findButton('action.continueOptimize')?.click()
+    })
+    const textarea = document.querySelector<HTMLTextAreaElement>('#dsh-po-iterate-direction')
+    assert.ok(textarea !== null, '应有方向输入框')
+    const proto = Object.getPrototypeOf(textarea) as object
+    const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set
+    assert.ok(typeof setter === 'function')
+    await act(async () => {
+      setter.call(textarea, '压缩')
+      Simulate.change(textarea)
+    })
+    await act(async () => {
+      findButton('iterate.confirm')?.click()
+    })
+  }
+
+  await fillAndConfirm()
+  await waitFor(
+    () => document.querySelectorAll('.dsh-po-compare .dsh-po-versions button').length >= 2,
+    'v2 版本条',
+  )
+  const bar = document.querySelector('.dsh-po-compare .dsh-po-versions')
+  assert.equal(bar?.getAttribute('aria-label'), 'version.groupLabel', '当前版本条应有 aria-label')
+
+  await fillAndConfirm()
+  await waitFor(() => findButton('action.stop') !== undefined, '运行中')
+  const chips = [...document.querySelectorAll<HTMLButtonElement>('.dsh-po-versions button')]
+  assert.ok(chips.length >= 2, '运行中应保留版本条')
+  assert.ok(
+    chips.every((button) => button.disabled),
+    '运行中版本条应禁用',
+  )
 })
