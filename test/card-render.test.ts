@@ -10,6 +10,7 @@ import { after, afterEach, beforeEach, test } from 'node:test'
 import { JSDOM } from 'jsdom'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
+import { Simulate } from 'react-dom/test-utils'
 
 import { Card, type CardProps } from '../src/client/Card.tsx'
 import type { InputState, Translate } from '../src/client/types.ts'
@@ -58,6 +59,15 @@ const templatesBody = {
       version: '1.0.0',
       variables: ['originalPrompt', 'direction'],
     },
+    {
+      id: 'iterate-general',
+      name: { zh: '通用迭代', en: 'General iterate' },
+      mode: 'iterate',
+      description: { zh: '通用迭代模板', en: 'General iterate template' },
+      builtin: true,
+      version: '1.0.0',
+      variables: ['optimizedPrompt', 'direction'],
+    },
   ],
   errors: [],
   templateDirExists: true,
@@ -81,8 +91,8 @@ afterEach(() => {
   document.body.innerHTML = '<div data-composer-card></div>'
 })
 
-function stubFetch(handler: () => Promise<Response>) {
-  globalThis.fetch = (async (input: string | URL | Request) => {
+function stubFetch(handler: (init?: RequestInit) => Promise<Response>) {
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     let url: string
     if (typeof input === 'string') url = input
     else if (input instanceof URL) url = input.href
@@ -93,12 +103,23 @@ function stubFetch(handler: () => Promise<Response>) {
         headers: { 'content-type': 'application/json' },
       })
     }
-    return handler()
+    return handler(init)
   }) as typeof fetch
 }
 
 function findButton(label: string) {
   return [...document.querySelectorAll('button')].find((button) => button.textContent === label)
+}
+
+/** 反复让出事件循环直到条件成立（最多 50 次），不依赖固定的微任务次数。 */
+async function waitFor(predicate: () => boolean, label: string) {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    if (predicate()) return
+    await act(async () => {
+      await Promise.resolve()
+    })
+  }
+  throw new Error(`等待超时：${label}`)
 }
 
 /** 覆盖 window.confirm，返回收到的提示文案。 */
@@ -255,6 +276,131 @@ test('请求失败后渲染错误文案与重试按钮', async () => {
   assert.ok(findButton('action.retry') !== undefined, '应有重试按钮')
 })
 
+test('完成后可打开继续优化模态框，方向为空时确认禁用', async () => {
+  stubFetch(() =>
+    Promise.resolve(
+      new Response(
+        JSON.stringify({
+          requestId: 'r',
+          templateId: 'user-basic',
+          mode: 'user',
+          model: 'm',
+          text: '优化结果',
+          durationMs: 1,
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    ),
+  )
+  await mount('把这句话改得更礼貌')
+  // 等模板列表加载完成，确保 iterate 模板进入可选项。
+  await waitFor(
+    () => document.querySelector('select option[value="user-basic"]') !== null,
+    '模板列表加载',
+  )
+  const start = findButton('action.start')
+  assert.ok(start !== undefined, '应有开始按钮')
+  await act(async () => {
+    start?.click()
+  })
+
+  // 进入 DONE：出现继续优化按钮。
+  await waitFor(() => findButton('action.continueOptimize') !== undefined, '继续优化按钮')
+  const continueButton = findButton('action.continueOptimize')
+  assert.ok(continueButton !== undefined, 'DONE 应有继续优化按钮')
+
+  await act(async () => {
+    continueButton?.click()
+  })
+
+  // 模态框与方向输入框出现。
+  assert.ok(document.querySelector('.dsh-po-modal') !== null, '应渲染继续优化模态框')
+  assert.ok(
+    document.body.textContent?.includes('iterate.templateValue') === true,
+    '单一 iterate 模板应显示静态行',
+  )
+  const textarea = document.querySelector<HTMLTextAreaElement>('#dsh-po-iterate-direction')
+  assert.ok(textarea !== null, '应有方向输入框')
+
+  // 方向为空时确认禁用。
+  const confirm = findButton('iterate.confirm')
+  assert.ok(confirm !== undefined, '应有开始继续优化按钮')
+  assert.equal(confirm?.disabled, true, '方向为空时应禁用确认')
+
+  // 填入方向后确认可用。
+  const proto = Object.getPrototypeOf(textarea) as object
+  const valueSetter = Object.getOwnPropertyDescriptor(proto, 'value')?.set
+  assert.ok(typeof valueSetter === 'function', '应能拿到 textarea value setter')
+  await act(async () => {
+    valueSetter.call(textarea, '压缩到 3 条')
+    Simulate.change(textarea)
+  })
+  assert.equal(findButton('iterate.confirm')?.disabled, false, '填入方向后应可确认')
+
+  // Esc 只关闭模态框，不关闭卡片、不丢弃版本（规格 06 §14）。
+  await act(async () => {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  })
+  assert.equal(document.querySelector('.dsh-po-modal'), null, 'Esc 应关闭模态框')
+  assert.ok(document.querySelector('[data-dsh-po-card]') !== null, 'Esc 不应关闭卡片')
+  assert.ok(findButton('action.continueOptimize') !== undefined, '版本应保留')
+})
+
+test('模态框方向超过 450 字符时显示计数', async () => {
+  stubFetch(() =>
+    Promise.resolve(
+      new Response(
+        JSON.stringify({
+          requestId: 'r',
+          templateId: 'user-basic',
+          mode: 'user',
+          model: 'm',
+          text: '优化结果',
+          durationMs: 1,
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    ),
+  )
+  await mount('把这句话改得更礼貌')
+  await waitFor(
+    () => document.querySelector('select option[value="user-basic"]') !== null,
+    '模板列表加载',
+  )
+  await act(async () => {
+    findButton('action.start')?.click()
+  })
+  await waitFor(() => findButton('action.continueOptimize') !== undefined, '继续优化按钮')
+  await act(async () => {
+    findButton('action.continueOptimize')?.click()
+  })
+
+  const textarea = document.querySelector<HTMLTextAreaElement>('#dsh-po-iterate-direction')
+  assert.ok(textarea !== null, '应有方向输入框')
+  const proto = Object.getPrototypeOf(textarea) as object
+  const valueSetter = Object.getOwnPropertyDescriptor(proto, 'value')?.set
+  assert.ok(typeof valueSetter === 'function', '应能拿到 textarea value setter')
+
+  // 阈值内（恰好 450 字符）不显示计数。
+  await act(async () => {
+    valueSetter.call(textarea, 'a'.repeat(450))
+    Simulate.change(textarea)
+  })
+  assert.equal(document.querySelector('.dsh-po-counter'), null, '450 字符时不应显示计数')
+
+  // 超过阈值显示「已输入 N/500」计数。
+  await act(async () => {
+    valueSetter.call(textarea, 'a'.repeat(460))
+    Simulate.change(textarea)
+  })
+  const counter = document.querySelector('.dsh-po-counter')
+  assert.ok(counter !== null, '超过 450 字符应显示计数')
+  assert.ok(
+    counter?.textContent?.includes('direction.counter') === true,
+    '计数应使用 direction.counter 文案',
+  )
+})
+
 test('DONE 上下对照：原始在上、结果在下、只读', async () => {
   await mountDone('把这句话改得更礼貌')
   const compare = document.querySelector('.dsh-po-compare')
@@ -392,4 +538,203 @@ test('宿主不支持写回时隐藏替换并提示手动粘贴', async () => {
   assert.ok(document.body.textContent?.includes('replace.manualPaste') === true, '应提示手动粘贴')
   assert.ok(findButton('action.replace') === undefined, '不应渲染替换按钮')
   assert.ok(findButton('action.copy') !== undefined, '复制仍然可用')
+})
+
+function jsonResponse(body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { 'content-type': 'application/json' },
+  })
+}
+
+/** 请求挂起，直到 AbortController 中止才拒绝，模拟「运行中」状态。 */
+function hangingFetch(init?: RequestInit): Promise<Response> {
+  return new Promise<Response>((_resolve, reject) => {
+    init?.signal?.addEventListener('abort', () => reject(new Error('aborted')))
+  })
+}
+
+test('继续优化模态框 portal 到 body，Esc 后焦点回到触发按钮', async () => {
+  await mountDone('把这句话改得更礼貌')
+  await waitFor(() => findButton('action.continueOptimize') !== undefined, '继续优化按钮')
+  const trigger = findButton('action.continueOptimize')
+  assert.ok(trigger !== undefined)
+  await act(async () => {
+    trigger.click()
+  })
+  const modal = document.querySelector('.dsh-po-modal')
+  assert.ok(modal !== null, '应渲染模态框')
+  assert.equal(modal?.parentElement, document.body, '模态框应 portal 到 document.body')
+
+  await act(async () => {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  })
+  assert.equal(document.querySelector('.dsh-po-modal'), null, 'Esc 应关闭模态框')
+  assert.equal(document.activeElement, trigger, '焦点应回到继续优化触发按钮')
+})
+
+test('两个优化组后出现历史区，恢复为当前切回旧组', async () => {
+  let call = 0
+  stubFetch(() => {
+    call += 1
+    return Promise.resolve(
+      jsonResponse({ requestId: `r${call}`, text: `结果 ${call}`, durationMs: 1 }),
+    )
+  })
+  await mount('把这句话改得更礼貌')
+  await waitFor(
+    () => document.querySelector('select option[value="user-basic"]') !== null,
+    '模板列表加载',
+  )
+  await act(async () => {
+    findButton('action.start')?.click()
+  })
+  await waitFor(() => findButton('action.continueOptimize') !== undefined, '第一组完成')
+  // 新建第二组，把第一组挤进历史。
+  await act(async () => {
+    findButton('action.start')?.click()
+  })
+  await waitFor(() => document.querySelector('.dsh-po-history') !== null, '历史区出现')
+  const historyGroup = document.querySelector('.dsh-po-history [role="group"]')
+  assert.ok(historyGroup !== null, '历史区应有版本条')
+  assert.equal(
+    historyGroup?.getAttribute('aria-label'),
+    'version.groupLabel',
+    '版本条应有 aria-label',
+  )
+
+  const restore = findButton('history.restore')
+  assert.ok(restore !== undefined, '应有恢复为当前')
+  await act(async () => {
+    restore?.click()
+  })
+  const result = document.querySelector('pre.dsh-po-preview--result')
+  assert.equal(result?.textContent, '结果 1', '恢复后应展示旧组结果')
+})
+
+test('停止新组后回到上一组并显示已停止横幅', async () => {
+  let call = 0
+  stubFetch((init) => {
+    call += 1
+    if (call === 1)
+      return Promise.resolve(jsonResponse({ requestId: 'r1', text: '结果 1', durationMs: 1 }))
+    return hangingFetch(init)
+  })
+  await mount('把这句话改得更礼貌')
+  await waitFor(
+    () => document.querySelector('select option[value="user-basic"]') !== null,
+    '模板列表加载',
+  )
+  await act(async () => {
+    findButton('action.start')?.click()
+  })
+  await waitFor(() => findButton('action.continueOptimize') !== undefined, '第一组完成')
+  await act(async () => {
+    findButton('action.start')?.click()
+  })
+  await waitFor(() => findButton('action.stop') !== undefined, '运行中出现停止按钮')
+  await act(async () => {
+    findButton('action.stop')?.click()
+  })
+  await waitFor(
+    () => document.querySelector('.dsh-po-banner[role="status"]') !== null,
+    '已停止横幅',
+  )
+  assert.ok(document.body.textContent?.includes('state.stopped') === true, '应显示已停止文案')
+})
+
+test('继续优化运行期标题使用当前组号', async () => {
+  let call = 0
+  stubFetch((init) => {
+    call += 1
+    if (call === 1)
+      return Promise.resolve(jsonResponse({ requestId: 'r1', text: '结果 1', durationMs: 1 }))
+    return hangingFetch(init)
+  })
+  await mount('把这句话改得更礼貌', { t: tZh })
+  await waitFor(
+    () => document.querySelector('select option[value="user-basic"]') !== null,
+    '模板列表加载',
+  )
+  await act(async () => {
+    findButton(tZh('action.start'))?.click()
+  })
+  await waitFor(() => findButton(tZh('action.continueOptimize')) !== undefined, '继续优化按钮')
+  await act(async () => {
+    findButton(tZh('action.continueOptimize'))?.click()
+  })
+  const textarea = document.querySelector<HTMLTextAreaElement>('#dsh-po-iterate-direction')
+  assert.ok(textarea !== null, '应有方向输入框')
+  const proto = Object.getPrototypeOf(textarea) as object
+  const valueSetter = Object.getOwnPropertyDescriptor(proto, 'value')?.set
+  assert.ok(typeof valueSetter === 'function')
+  await act(async () => {
+    valueSetter.call(textarea, '压缩到 3 条')
+    Simulate.change(textarea)
+  })
+  await act(async () => {
+    findButton(tZh('iterate.confirm'))?.click()
+  })
+  const title = document.querySelector('.dsh-po-group-title')
+  assert.ok(
+    title?.textContent?.includes('优化组 1 生成中…') === true,
+    `实际标题：${title?.textContent ?? ''}`,
+  )
+})
+
+test('继续优化运行中版本条保留但禁用，当前版本条有 aria-label', async () => {
+  let call = 0
+  stubFetch((init) => {
+    call += 1
+    if (call <= 2) {
+      return Promise.resolve(
+        jsonResponse({ requestId: `r${call}`, text: `结果 ${call}`, durationMs: 1 }),
+      )
+    }
+    return hangingFetch(init)
+  })
+  await mount('把这句话改得更礼貌')
+  await waitFor(
+    () => document.querySelector('select option[value="user-basic"]') !== null,
+    '模板列表加载',
+  )
+  await act(async () => {
+    findButton('action.start')?.click()
+  })
+  await waitFor(() => findButton('action.continueOptimize') !== undefined, '第一组完成')
+
+  const fillAndConfirm = async () => {
+    await act(async () => {
+      findButton('action.continueOptimize')?.click()
+    })
+    const textarea = document.querySelector<HTMLTextAreaElement>('#dsh-po-iterate-direction')
+    assert.ok(textarea !== null, '应有方向输入框')
+    const proto = Object.getPrototypeOf(textarea) as object
+    const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set
+    assert.ok(typeof setter === 'function')
+    await act(async () => {
+      setter.call(textarea, '压缩')
+      Simulate.change(textarea)
+    })
+    await act(async () => {
+      findButton('iterate.confirm')?.click()
+    })
+  }
+
+  await fillAndConfirm()
+  await waitFor(
+    () => document.querySelectorAll('.dsh-po-compare .dsh-po-versions button').length >= 2,
+    'v2 版本条',
+  )
+  const bar = document.querySelector('.dsh-po-compare .dsh-po-versions')
+  assert.equal(bar?.getAttribute('aria-label'), 'version.groupLabel', '当前版本条应有 aria-label')
+
+  await fillAndConfirm()
+  await waitFor(() => findButton('action.stop') !== undefined, '运行中')
+  const chips = [...document.querySelectorAll<HTMLButtonElement>('.dsh-po-versions button')]
+  assert.ok(chips.length >= 2, '运行中应保留版本条')
+  assert.ok(
+    chips.every((button) => button.disabled),
+    '运行中版本条应禁用',
+  )
 })
