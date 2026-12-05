@@ -171,7 +171,6 @@ function unwrapConfigValue(value: unknown): unknown {
 
 /**
  * 读取单个配置值。
-
  *
  * `volatile()` 字段在 Cordis 中是带 `get()` 的实时包装；直接 JSON 序列化会得到
  * `{}`，所以这里先尝试 `get()`，再退回普通属性与共享默认值。

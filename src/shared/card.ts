@@ -35,7 +35,12 @@ export interface OptimizationGroup {
   readonly selectedVersionId: string
 }
 
-/** 进行中的请求。 */
+/**
+ * 进行中的请求。
+ *
+ * `iterate` 目前不会被发出：继续优化（M5）尚未接入，`start` 恒为 `new-group`。
+ * 接入后按 `docs/spec/03-data-model.md:108` 复用当前组并追加版本。
+ */
 export interface PendingRun {
   readonly kind: 'new-group' | 'iterate'
   readonly request: OptimizeRequestBody
@@ -191,7 +196,7 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
   }
 }
 
-/** 收到 `done`：建组或追加版本。 */
+/** 收到 `done`：建组。继续优化（`iterate`）接入后在这里改成追加版本。 */
 function finishRun(state: CardState, pending: PendingRun, text: string, at: number): CardState {
   const clear = {
     streamBuffer: '',
@@ -204,7 +209,7 @@ function finishRun(state: CardState, pending: PendingRun, text: string, at: numb
     id: `${groupId}_v1`,
     version: 1,
     text,
-    kind: pending.kind === 'iterate' ? 'iterate' : 'initial',
+    kind: 'initial',
     request: pending.request,
   }
   const group: OptimizationGroup = {
