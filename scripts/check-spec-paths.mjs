@@ -13,9 +13,10 @@
  * 目录引用跳过——本检查只管文件是否存在，不判目录；以 `/` 结尾的直接忽略，
  * 不带斜杠但解析到目录的（如 `src/client`）按 `statSync().isFile()` 跳过、不计入检查项。
  *
- * 两条免检通道，都要求写在同一条行内：
- * - 行内含 `（未创建）` 或 `（计划）`：该行是尚未落地的计划，跳过；
- * - 路径带行号后缀（`src/index.ts:42`）：剥掉后缀再判。
+ * 两条免检通道：
+ * - 路径所在反引号之后（到下一个反引号或行尾）含 `（未创建）` 或 `（计划）`：
+ *   该路径是尚未落地的计划，只跳过这一个 code span；
+ * - 路径带行号后缀（`src/index.ts:42`、`src/index.ts#L42`）：剥掉后缀再判。
  *
  * 只看 `docs/spec/`：那是随代码一起演进的活规格。`docs/plans/`、`docs/reviews/`、
  * `docs/specs/` 是某一次工作的记录，其中的路径反映当时状态，不该被后来者改写。
@@ -35,7 +36,7 @@ const repoRoot =
 /** 只有这三棵树在检查范围内：`docs/` 里的自引用会互相递归，`locale/`、`icon/` 由构建校验。 */
 const CHECKED_PREFIXES = ['src/', 'test/', 'scripts/']
 
-/** 免检标记：出现在同一行即跳过该行的所有路径。 */
+/** 免检标记：写在某个 code span 之后，只跳过那一个路径。 */
 const PLANNED_MARKERS = ['（未创建）', '（计划）']
 
 const CODE_SPAN = /`([^`\n]+)`/g
@@ -52,6 +53,9 @@ function candidatePaths(line) {
     if (!CHECKED_PREFIXES.some((prefix) => raw.startsWith(prefix))) continue
     if (raw.includes('*')) continue
     if (raw.endsWith('/')) continue
+    // 免检标记只作用于紧跟其后的这一个 code span，不能顺手放过同一行里的真实路径。
+    const trailingText = line.slice(match.index + match[0].length).split('`')[0]
+    if (PLANNED_MARKERS.some((marker) => trailingText.includes(marker))) continue
     found.push(raw.replace(LINE_SUFFIX, ''))
   }
   return found
@@ -68,7 +72,6 @@ function main() {
     const lines = readFileSync(join(specDir, name), 'utf8').split('\n')
     for (let index = 0; index < lines.length; index += 1) {
       const line = lines[index]
-      if (PLANNED_MARKERS.some((marker) => line.includes(marker))) continue
 
       for (const path of candidatePaths(line)) {
         const full = join(repoRoot, path)

@@ -49,6 +49,37 @@ function leadingSpaces(text) {
   return text.length - text.trimStart().length
 }
 
+/**
+ * 统计一行里真正参与嵌套的花括号，忽略字符串与注释。
+ *
+ * `content: "{"` 这类字面量会把朴素计数带偏，深度一旦回不到 0，后续顶层行
+ * 会被当成 at-rule 块内静默跳过——正是本次要消除的失效模式。
+ */
+function braceDelta(text) {
+  let cleaned = ''
+  let quote = ''
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i]
+    if (quote !== '') {
+      if (char === '\\') i += 1
+      else if (char === quote) quote = ''
+      continue
+    }
+    if (char === '"' || char === "'") {
+      quote = char
+      continue
+    }
+    if (char === '/' && text[i + 1] === '*') {
+      const end = text.indexOf('*/', i + 2)
+      if (end < 0) break
+      i = end + 1
+      continue
+    }
+    cleaned += char
+  }
+  return (cleaned.match(/\{/g) ?? []).length - (cleaned.match(/\}/g) ?? []).length
+}
+
 function main() {
   let source
   try {
@@ -66,15 +97,6 @@ function main() {
     )
     process.exit(1)
   }
-  const nested = css.find(({ text }) => NESTED_AT_RULE.test(text))
-  if (nested !== undefined) {
-    console.log(
-      `[check-styles-indent] 第 ${nested.line} 行出现 at-rule 嵌套块，` +
-        '本检查按平铺样式表设计，跳过（需要嵌套时请扩展检查器）',
-    )
-    return
-  }
-
   const problems = []
   let interpolated = 0
   let atRuleDepth = 0
@@ -83,15 +105,12 @@ function main() {
     // at-rule 嵌套块按 indent_size=2 的正常语义会落在 4 空格上，只跳过块内行，
     // 不能让一行 @media 把整份文件的缩进检查全部关掉。
     if (atRuleDepth > 0) {
-      atRuleDepth += (text.match(/\{/g) ?? []).length - (text.match(/\}/g) ?? []).length
-      atRuleDepth = Math.max(0, atRuleDepth)
+      atRuleDepth = Math.max(0, atRuleDepth + braceDelta(text))
       skippedAtRule += 1
       continue
     }
     if (NESTED_AT_RULE.test(text)) {
-      const opened = (text.match(/\{/g) ?? []).length
-      const closed = (text.match(/\}/g) ?? []).length
-      atRuleDepth = Math.max(0, opened - closed)
+      atRuleDepth = Math.max(0, braceDelta(text))
       skippedAtRule += 1
       continue
     }
