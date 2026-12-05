@@ -22,9 +22,12 @@ export interface DraftSnapshot {
 /** 一条结果版本。 */
 export interface ResultVersion {
   readonly id: string
+  /** 组内连续版本号，从 1 开始。 */
   readonly version: number
   readonly text: string
   readonly kind: 'initial' | 'iterate'
+  /** 继续优化版本基于的同组前序版本 id；初始版本为 null。 */
+  readonly baseVersionId: string | null
   readonly request: OptimizeRequestBody
 }
 
@@ -40,11 +43,23 @@ export interface OptimizationGroup {
 /**
  * 进行中的请求。
  *
- * `iterate` 目前不会被发出：继续优化（M5）尚未接入，`start` 恒为 `new-group`。
- * 接入后按 `docs/spec/03-data-model.md:108` 复用当前组并追加版本。
+ * `new-group`：从 READY / ERROR / DONE 发起新优化组，成功建 v1；进入 RUNNING 时
+ * `activeGroupId` 置空，旧当前组由 `rollbackGroupId`/`rollbackVersionId` 记录，失败
+ * 或停止时据此恢复。
+ *
+ * `iterate`：在当前组继续优化，成功向同组追加 vN+1；`groupId`/`baseVersionId` 记录
+ * 目标组与基准版本，失败或停止时把选中版本恢复为基准。
  */
 export interface PendingRun {
   readonly kind: 'new-group' | 'iterate'
+  /** iterate：追加到的组 id。 */
+  readonly groupId?: string
+  /** iterate：基准版本 id（继续优化前的选中版本）。 */
+  readonly baseVersionId?: string
+  /** new-group：发起前的当前组 id，失败/停止时恢复为当前组。 */
+  readonly rollbackGroupId?: string
+  /** new-group：发起前的选中版本 id，失败/停止时恢复选中。 */
+  readonly rollbackVersionId?: string
   readonly request: OptimizeRequestBody
   readonly startedAt: number
 }
@@ -75,6 +90,10 @@ export type CardEvent =
   | { readonly type: 'mode'; readonly mode: OptimizeMode }
   | { readonly type: 'direction'; readonly direction: string }
   | { readonly type: 'start'; readonly request: OptimizeRequestBody; readonly at: number }
+  /** DONE 继续优化：在当前组追加版本；`request` 的 prompt 为选中版本全文。 */
+  | { readonly type: 'iterate'; readonly request: OptimizeRequestBody; readonly at: number }
+  /** DONE 切换当前组的选中版本，不重发请求。 */
+  | { readonly type: 'version'; readonly versionId: string }
   | { readonly type: 'accepted'; readonly requestId: string }
   | { readonly type: 'delta'; readonly text: string }
   | {
@@ -183,6 +202,13 @@ function blankToEmpty(text: string): string {
   return unified.trim().length === 0 ? '' : unified
 }
 
+/** 组序号（1 起）；用于界面「优化组 N」。找不到返回 undefined。 */
+export function groupOrdinal(state: CardState, groupId: string | undefined): number | undefined {
+  if (groupId === undefined) return undefined
+  const index = state.groups.findIndex((item) => item.id === groupId)
+  return index < 0 ? undefined : index + 1
+}
+
 /** 只有 READY / DONE / ERROR 可以发起新请求。 */
 export function canStart(state: CardState): boolean {
   return state.phase === 'ready' || state.phase === 'done' || state.phase === 'error'
@@ -209,9 +235,10 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
       return { ...state, mode: event.mode }
     case 'direction':
       return { ...state, direction: event.direction }
-    case 'start':
+    case 'start': {
       // 倒计时归零或「立即开始」时也允许从 COUNTDOWN 直接进入 RUNNING。
       if (!canStart(state) && state.phase !== 'countdown') return state
+      const previous = activeGroup(state)
       return {
         ...state,
         phase: 'running',
@@ -220,8 +247,52 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
         requestId: undefined,
         replacedAt: undefined,
         countdownEndsAt: undefined,
-        pendingRun: { kind: 'new-group', request: event.request, startedAt: event.at },
+        // 新组进行中旧当前组让位给历史，由 rollback 记录以便失败/停止恢复。
+        activeGroupId: undefined,
+        pendingRun: {
+          kind: 'new-group',
+          ...(previous === undefined
+            ? {}
+            : { rollbackGroupId: previous.id, rollbackVersionId: previous.selectedVersionId }),
+          request: event.request,
+          startedAt: event.at,
+        },
       }
+    }
+    case 'iterate': {
+      // 只在 DONE 且有当前组时可用；不动组列表，仅登记追加目标与基准。
+      if (state.phase !== 'done') return state
+      const current = activeGroup(state)
+      if (current === undefined) return state
+      return {
+        ...state,
+        phase: 'running',
+        streamBuffer: '',
+        errorCode: undefined,
+        requestId: undefined,
+        replacedAt: undefined,
+        pendingRun: {
+          kind: 'iterate',
+          groupId: current.id,
+          baseVersionId: current.selectedVersionId,
+          request: event.request,
+          startedAt: event.at,
+        },
+      }
+    }
+    case 'version': {
+      if (state.phase !== 'done') return state
+      const current = activeGroup(state)
+      if (current === undefined) return state
+      if (!current.versions.some((item) => item.id === event.versionId)) return state
+      if (current.selectedVersionId === event.versionId) return state
+      return {
+        ...state,
+        groups: state.groups.map((group) =>
+          group.id === current.id ? { ...group, selectedVersionId: event.versionId } : group,
+        ),
+      }
+    }
     case 'armCountdown':
       // 只在 READY 阶段布防；已进入其它相位时忽略，避免重复布防。
       return state.phase === 'ready'
@@ -240,28 +311,13 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
     }
     case 'fail': {
       if (state.phase !== 'running') return state
-      const clear = {
-        streamBuffer: '',
-        pendingRun: undefined,
-        requestId: undefined,
-        errorCode: event.code,
-      }
-      return state.groups.length > 0
-        ? { ...state, ...clear, phase: 'done' }
-        : { ...state, ...clear, phase: 'error' }
+      return rollbackPending(state, state.pendingRun, event.code)
     }
     case 'reject': {
       // 卡片已关闭后迟到的鉴权拒绝不再改相位；否则会把 CLOSED 重新拉回界面状态。
       if (state.phase === 'closed') return state
-      const clear = {
-        streamBuffer: '',
-        pendingRun: undefined,
-        requestId: undefined,
-        errorCode: event.code,
-      }
-      return state.groups.length > 0
-        ? { ...state, ...clear, phase: 'done' }
-        : { ...state, ...clear, phase: 'error' }
+      // 本地预检失败可能发生在发起前（无 pendingRun），也可能在运行中收到。
+      return rollbackPending(state, state.pendingRun, event.code)
     }
     case 'stop': {
       // 倒计时中停止 = 取消倒计时，直接回 READY，不产生任何请求。
@@ -274,14 +330,8 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
     }
     case 'stopped': {
       if (state.phase !== 'stopping') return state
-      const clear = {
-        streamBuffer: '',
-        pendingRun: undefined,
-        requestId: undefined,
-        countdownEndsAt: undefined,
-      }
-      // 有完整组则保留并恢复其选中版本，落在 DONE；否则回 READY 可再次开始。
-      return { ...state, ...clear, phase: state.groups.length > 0 ? 'done' : 'ready' }
+      // 停止不算失败：恢复上一个完整状态，不显示错误横幅。
+      return rollbackPending(state, state.pendingRun, undefined)
     }
     case 'replaced':
       return { ...state, replacedAt: event.at }
@@ -299,7 +349,70 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
   }
 }
 
-/** 收到 `done`：建组。继续优化（`iterate`）接入后在这里改成追加版本。 */
+/** 回到 DONE 并恢复指定组与选中版本。 */
+function restoreSelection(
+  state: CardState,
+  base: CardState,
+  groupId: string,
+  versionId: string | undefined,
+): CardState {
+  return {
+    ...base,
+    phase: 'done',
+    activeGroupId: groupId,
+    groups: state.groups.map((group) =>
+      group.id === groupId && versionId !== undefined
+        ? { ...group, selectedVersionId: versionId }
+        : group,
+    ),
+  }
+}
+
+/**
+ * 失败 / 停止后的回滚。
+ *
+ * - iterate：保留组与已有版本，把选中版本恢复为发起前的基准版本，落 DONE。
+ * - new-group：恢复发起前的当前组与选中版本，落 DONE；无旧组时按有无 `errorCode`
+ *   落到 ERROR（失败）或 READY（停止）。
+ *
+ * `errorCode === undefined` 表示停止（无错误横幅），否则为失败。
+ */
+function rollbackPending(
+  state: CardState,
+  pending: PendingRun | undefined,
+  errorCode: ErrorCode | undefined,
+): CardState {
+  const base = {
+    ...state,
+    streamBuffer: '',
+    pendingRun: undefined,
+    requestId: undefined,
+    countdownEndsAt: undefined,
+    ...(errorCode === undefined ? {} : { errorCode }),
+  }
+
+  if (pending?.kind === 'iterate' && pending.groupId !== undefined) {
+    return restoreSelection(state, base, pending.groupId, pending.baseVersionId)
+  }
+
+  const rollbackGroupId = pending?.rollbackGroupId
+  if (rollbackGroupId !== undefined) {
+    return restoreSelection(state, base, rollbackGroupId, pending?.rollbackVersionId)
+  }
+
+  let phase: CardPhase
+  if (state.groups.length > 0) phase = 'done'
+  else if (errorCode === undefined) phase = 'ready'
+  else phase = 'error'
+  return { ...base, phase }
+}
+
+/**
+ * 收到 `done`：按 pendingRun 建新组或向当前组追加版本。
+ *
+ * - new-group：新建 `grp_<序号>_<时间>` 组，落地 v1 并选中。
+ * - iterate：向 `pending.groupId` 追加 `vN+1`（version=versions.length+1），选中新版本。
+ */
 function finishRun(state: CardState, pending: PendingRun, text: string, at: number): CardState {
   const clear = {
     streamBuffer: '',
@@ -307,12 +420,51 @@ function finishRun(state: CardState, pending: PendingRun, text: string, at: numb
     requestId: undefined,
     errorCode: undefined,
   }
+
+  if (pending.kind === 'iterate') {
+    const target =
+      pending.groupId === undefined
+        ? undefined
+        : state.groups.find((group) => group.id === pending.groupId)
+    if (target === undefined) {
+      return {
+        ...state,
+        ...clear,
+        phase: 'error',
+        errorCode: 'E_INTERNAL',
+        activeGroupId: undefined,
+      }
+    }
+
+    const version: ResultVersion = {
+      id: `${target.id}_v${target.versions.length + 1}`,
+      version: target.versions.length + 1,
+      text,
+      kind: 'iterate',
+      baseVersionId: pending.baseVersionId ?? null,
+      request: pending.request,
+    }
+    const updated: OptimizationGroup = {
+      ...target,
+      versions: [...target.versions, version],
+      selectedVersionId: version.id,
+    }
+    return {
+      ...state,
+      ...clear,
+      phase: 'done',
+      groups: state.groups.map((group) => (group.id === target.id ? updated : group)),
+      activeGroupId: target.id,
+    }
+  }
+
   const groupId = `grp_${state.groups.length + 1}_${at.toString(32)}`
   const version: ResultVersion = {
     id: `${groupId}_v1`,
     version: 1,
     text,
     kind: 'initial',
+    baseVersionId: null,
     request: pending.request,
   }
   const group: OptimizationGroup = {

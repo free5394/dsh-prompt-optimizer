@@ -208,6 +208,132 @@ describe('reduceCard', () => {
   })
 })
 
+describe('优化组与版本链', () => {
+  const ITERATE_REQUEST = {
+    prompt: '结果 1',
+    mode: 'iterate' as const,
+    templateId: 'iterate-general',
+    direction: '压缩到 3 条',
+    stream: true,
+  }
+
+  function doneWithGroup(): CardState {
+    const started = reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 })
+    return reduceCard(started, { type: 'done', text: '结果 1', at: 2 })
+  }
+
+  type Group = CardState['groups'][number]
+  type Version = Group['versions'][number]
+
+  function groupAt(state: CardState, index = 0): Group {
+    const group = state.groups[index]
+    assert.ok(group !== undefined, '缺少优化组')
+    return group
+  }
+
+  function versionAt(group: Group, index: number): Version {
+    const version = group.versions[index]
+    assert.ok(version !== undefined, '缺少版本')
+    return version
+  }
+
+  it('DONE 新建组：旧组保留，新组建 v1 成为当前组', () => {
+    let state = doneWithGroup()
+    const firstGroupId = state.activeGroupId
+    state = reduceCard(state, { type: 'start', request: REQUEST, at: 3 })
+    assert.equal(state.phase, 'running')
+    // 新组进行中当前组置空，旧组由 rollback 指向。
+    assert.equal(state.activeGroupId, undefined)
+    assert.equal(state.pendingRun?.rollbackGroupId, firstGroupId)
+    state = reduceCard(state, { type: 'done', text: '结果 2', at: 4 })
+    assert.equal(state.phase, 'done')
+    assert.equal(state.groups.length, 2)
+    assert.notEqual(state.activeGroupId, firstGroupId)
+    assert.equal(selectedVersion(state)?.text, '结果 2')
+    assert.equal(selectedVersion(state)?.version, 1)
+    assert.equal(selectedVersion(state)?.kind, 'initial')
+    // 旧组仍在，且保留其结果。
+    assert.equal(versionAt(groupAt(state), 0).text, '结果 1')
+  })
+
+  it('继续优化：向当前组追加 vN+1 并选中，不新建组', () => {
+    let state = doneWithGroup()
+    const groupId = state.activeGroupId
+    const baseVersionId = versionAt(groupAt(state), 0).id
+    state = reduceCard(state, { type: 'iterate', request: ITERATE_REQUEST, at: 3 })
+    assert.equal(state.phase, 'running')
+    assert.equal(state.activeGroupId, groupId)
+    assert.equal(state.pendingRun?.kind, 'iterate')
+    state = reduceCard(state, { type: 'done', text: '结果 2', at: 4 })
+    assert.equal(state.phase, 'done')
+    assert.equal(state.groups.length, 1)
+    assert.equal(groupAt(state).versions.length, 2)
+    assert.equal(selectedVersion(state)?.version, 2)
+    assert.equal(selectedVersion(state)?.kind, 'iterate')
+    assert.equal(selectedVersion(state)?.baseVersionId, baseVersionId)
+    assert.equal(selectedVersion(state)?.text, '结果 2')
+  })
+
+  it('切换版本只改选中，不重发；非 DONE 时忽略', () => {
+    let state = doneWithGroup()
+    state = reduceCard(state, { type: 'iterate', request: ITERATE_REQUEST, at: 3 })
+    state = reduceCard(state, { type: 'done', text: '结果 2', at: 4 })
+    const v1 = versionAt(groupAt(state), 0).id
+    const v2 = versionAt(groupAt(state), 1).id
+    assert.equal(selectedVersion(state)?.id, v2)
+    state = reduceCard(state, { type: 'version', versionId: v1 })
+    assert.equal(selectedVersion(state)?.id, v1)
+    assert.equal(selectedVersion(state)?.text, '结果 1')
+    // 不存在的版本或非 DONE 相位返回原状态。
+    const before = doneWithGroup()
+    assert.equal(reduceCard(before, { type: 'version', versionId: 'nope' }), before)
+  })
+
+  it('新建组失败：丢弃半截，恢复旧当前组与选中版本并显示错误', () => {
+    let state = doneWithGroup()
+    const firstGroupId = state.activeGroupId
+    const firstSelected = groupAt(state).selectedVersionId
+    state = reduceCard(state, { type: 'start', request: REQUEST, at: 3 })
+    state = reduceCard(state, { type: 'fail', code: 'E_MODEL_FAILED' })
+    assert.equal(state.phase, 'done')
+    assert.equal(state.groups.length, 1)
+    assert.equal(state.activeGroupId, firstGroupId)
+    assert.equal(groupAt(state).selectedVersionId, firstSelected)
+    assert.equal(state.errorCode, 'E_MODEL_FAILED')
+    assert.equal(state.pendingRun, undefined)
+  })
+
+  it('继续优化失败：组与已有版本保留，选中恢复为基准并显示错误', () => {
+    let state = doneWithGroup()
+    state = reduceCard(state, { type: 'iterate', request: ITERATE_REQUEST, at: 3 })
+    state = reduceCard(state, { type: 'fail', code: 'E_MODEL_FAILED' })
+    assert.equal(state.phase, 'done')
+    assert.equal(state.groups.length, 1)
+    assert.equal(groupAt(state).versions.length, 1)
+    assert.equal(selectedVersion(state)?.text, '结果 1')
+    assert.equal(state.errorCode, 'E_MODEL_FAILED')
+  })
+
+  it('继续优化停止：组与已有版本保留，选中恢复为基准，无错误横幅', () => {
+    let state = doneWithGroup()
+    state = reduceCard(state, { type: 'iterate', request: ITERATE_REQUEST, at: 3 })
+    state = reduceCard(state, { type: 'stop' })
+    assert.equal(state.phase, 'stopping')
+    state = reduceCard(state, { type: 'stopped' })
+    assert.equal(state.phase, 'done')
+    assert.equal(groupAt(state).versions.length, 1)
+    assert.equal(selectedVersion(state)?.text, '结果 1')
+    assert.equal(state.errorCode, undefined)
+  })
+
+  it('非 DONE 时 iterate 被忽略', () => {
+    assert.equal(
+      reduceCard(ready(), { type: 'iterate', request: ITERATE_REQUEST, at: 1 }).phase,
+      'ready',
+    )
+  })
+})
+
 describe('activeGroupNumber', () => {
   it('索引是 1 起的组序号，无当前组时为 0', () => {
     let state = reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 })

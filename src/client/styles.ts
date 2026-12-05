@@ -398,4 +398,91 @@ export const STYLES = `
   line-height: 18px;
   color: var(--dsw-alias-label-tertiary);
 }
+.dsh-po-versions {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  margin: 4px 0 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+.dsh-po-version {
+  flex: 0 0 auto;
+  min-width: 36px;
+  padding: 3px 8px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.dsh-po-version:hover,
+.dsh-po-version:focus-visible {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+.dsh-po-version:focus-visible {
+  outline: 2px solid var(--dsw-alias-button-primary-fill);
+  outline-offset: 1px;
+}
+.dsh-po-version--active {
+  border-color: transparent;
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+}
+.dsh-po-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 42;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: color-mix(in srgb, var(--dsw-alias-bg-mask-1) 45%, transparent);
+}
+.dsh-po-modal__panel {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 420px;
+  max-height: 80vh;
+  overflow: auto;
+  padding: 16px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--dsw-alias-bg-mask-1) 55%, transparent);
+}
+.dsh-po-modal__title {
+  margin-bottom: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.dsh-po-modal__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+.dsh-po-iterate-preview {
+  margin: 8px 0;
+}
+.dsh-po-iterate-preview summary {
+  cursor: pointer;
+  list-style: none;
+}
+.dsh-po-iterate-preview summary::-webkit-details-marker {
+  display: none;
+}
+.dsh-po-iterate-preview summary::before {
+  content: '▸';
+  display: inline-block;
+  margin-right: 4px;
+  transition: transform 120ms ease;
+}
+.dsh-po-iterate-preview[open] summary::before {
+  transform: rotate(90deg);
+}
 `

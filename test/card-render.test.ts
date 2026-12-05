@@ -10,6 +10,7 @@ import { after, afterEach, beforeEach, test } from 'node:test'
 import { JSDOM } from 'jsdom'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
+import { Simulate } from 'react-dom/test-utils'
 
 import { Card, type CardProps } from '../src/client/Card.tsx'
 import type { InputState, Translate } from '../src/client/types.ts'
@@ -58,6 +59,15 @@ const templatesBody = {
       version: '1.0.0',
       variables: ['originalPrompt', 'direction'],
     },
+    {
+      id: 'iterate-general',
+      name: { zh: '通用迭代', en: 'General iterate' },
+      mode: 'iterate',
+      description: { zh: '通用迭代模板', en: 'General iterate template' },
+      builtin: true,
+      version: '1.0.0',
+      variables: ['optimizedPrompt', 'direction'],
+    },
   ],
   errors: [],
   templateDirExists: true,
@@ -99,6 +109,17 @@ function stubFetch(handler: () => Promise<Response>) {
 
 function findButton(label: string) {
   return [...document.querySelectorAll('button')].find((button) => button.textContent === label)
+}
+
+/** 反复让出事件循环直到条件成立（最多 50 次），不依赖固定的微任务次数。 */
+async function waitFor(predicate: () => boolean, label: string) {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    if (predicate()) return
+    await act(async () => {
+      await Promise.resolve()
+    })
+  }
+  throw new Error(`等待超时：${label}`)
 }
 
 /** 覆盖 window.confirm，返回收到的提示文案。 */
@@ -253,6 +274,131 @@ test('请求失败后渲染错误文案与重试按钮', async () => {
   assert.ok(document.querySelector('.dsh-po-empty[role="alert"]') !== null, '应渲染错误块')
   assert.ok(document.querySelector('.dsh-po-error-text') !== null, '应渲染错误文案')
   assert.ok(findButton('action.retry') !== undefined, '应有重试按钮')
+})
+
+test('完成后可打开继续优化模态框，方向为空时确认禁用', async () => {
+  stubFetch(() =>
+    Promise.resolve(
+      new Response(
+        JSON.stringify({
+          requestId: 'r',
+          templateId: 'user-basic',
+          mode: 'user',
+          model: 'm',
+          text: '优化结果',
+          durationMs: 1,
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    ),
+  )
+  await mount('把这句话改得更礼貌')
+  // 等模板列表加载完成，确保 iterate 模板进入可选项。
+  await waitFor(
+    () => document.querySelector('select option[value="user-basic"]') !== null,
+    '模板列表加载',
+  )
+  const start = findButton('action.start')
+  assert.ok(start !== undefined, '应有开始按钮')
+  await act(async () => {
+    start?.click()
+  })
+
+  // 进入 DONE：出现继续优化按钮。
+  await waitFor(() => findButton('action.continueOptimize') !== undefined, '继续优化按钮')
+  const continueButton = findButton('action.continueOptimize')
+  assert.ok(continueButton !== undefined, 'DONE 应有继续优化按钮')
+
+  await act(async () => {
+    continueButton?.click()
+  })
+
+  // 模态框与方向输入框出现。
+  assert.ok(document.querySelector('.dsh-po-modal') !== null, '应渲染继续优化模态框')
+  assert.ok(
+    document.body.textContent?.includes('iterate.templateValue') === true,
+    '单一 iterate 模板应显示静态行',
+  )
+  const textarea = document.querySelector<HTMLTextAreaElement>('#dsh-po-iterate-direction')
+  assert.ok(textarea !== null, '应有方向输入框')
+
+  // 方向为空时确认禁用。
+  const confirm = findButton('iterate.confirm')
+  assert.ok(confirm !== undefined, '应有开始继续优化按钮')
+  assert.equal(confirm?.disabled, true, '方向为空时应禁用确认')
+
+  // 填入方向后确认可用。
+  const proto = Object.getPrototypeOf(textarea) as object
+  const valueSetter = Object.getOwnPropertyDescriptor(proto, 'value')?.set
+  assert.ok(typeof valueSetter === 'function', '应能拿到 textarea value setter')
+  await act(async () => {
+    valueSetter.call(textarea, '压缩到 3 条')
+    Simulate.change(textarea)
+  })
+  assert.equal(findButton('iterate.confirm')?.disabled, false, '填入方向后应可确认')
+
+  // Esc 只关闭模态框，不关闭卡片、不丢弃版本（规格 06 §14）。
+  await act(async () => {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  })
+  assert.equal(document.querySelector('.dsh-po-modal'), null, 'Esc 应关闭模态框')
+  assert.ok(document.querySelector('[data-dsh-po-card]') !== null, 'Esc 不应关闭卡片')
+  assert.ok(findButton('action.continueOptimize') !== undefined, '版本应保留')
+})
+
+test('模态框方向超过 450 字符时显示计数', async () => {
+  stubFetch(() =>
+    Promise.resolve(
+      new Response(
+        JSON.stringify({
+          requestId: 'r',
+          templateId: 'user-basic',
+          mode: 'user',
+          model: 'm',
+          text: '优化结果',
+          durationMs: 1,
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    ),
+  )
+  await mount('把这句话改得更礼貌')
+  await waitFor(
+    () => document.querySelector('select option[value="user-basic"]') !== null,
+    '模板列表加载',
+  )
+  await act(async () => {
+    findButton('action.start')?.click()
+  })
+  await waitFor(() => findButton('action.continueOptimize') !== undefined, '继续优化按钮')
+  await act(async () => {
+    findButton('action.continueOptimize')?.click()
+  })
+
+  const textarea = document.querySelector<HTMLTextAreaElement>('#dsh-po-iterate-direction')
+  assert.ok(textarea !== null, '应有方向输入框')
+  const proto = Object.getPrototypeOf(textarea) as object
+  const valueSetter = Object.getOwnPropertyDescriptor(proto, 'value')?.set
+  assert.ok(typeof valueSetter === 'function', '应能拿到 textarea value setter')
+
+  // 阈值内（恰好 450 字符）不显示计数。
+  await act(async () => {
+    valueSetter.call(textarea, 'a'.repeat(450))
+    Simulate.change(textarea)
+  })
+  assert.equal(document.querySelector('.dsh-po-counter'), null, '450 字符时不应显示计数')
+
+  // 超过阈值显示「已输入 N/500」计数。
+  await act(async () => {
+    valueSetter.call(textarea, 'a'.repeat(460))
+    Simulate.change(textarea)
+  })
+  const counter = document.querySelector('.dsh-po-counter')
+  assert.ok(counter !== null, '超过 450 字符应显示计数')
+  assert.ok(
+    counter?.textContent?.includes('direction.counter') === true,
+    '计数应使用 direction.counter 文案',
+  )
 })
 
 test('DONE 上下对照：原始在上、结果在下、只读', async () => {
