@@ -18,6 +18,8 @@
 
 - 任务规格 `docs/specs/`、执行计划 `docs/plans/`、评审与勘察记录 `docs/reviews/`、`docs/analysis/`、`docs/spikes/`；文件名 `[yyyyMMdd-HHmmss-SSS]-{spec|plan|review}-<中文短名>.md`。
 - 产品规格与架构决定走编号体系 `docs/spec/`（`00`–`11`，ADR 在 `10-adr.md`）；两者互相指向，不复制正文。
+- `docs/specs/` 是带时间戳的单次任务规格，`docs/spec/` 是编号体系的产品规格。两者只差一个字母，用途完全不同，不互抄正文。
+- 读产品规格前先看 `docs/spec/README.md` 的「阅读顺序」，按目的选读相关几份，不要通读 12 份。
 - 领域词汇用根目录 `GLOSSARY.md`；命名议题、提案、测试时用那里定义的词。
 
 ## Agent skills
