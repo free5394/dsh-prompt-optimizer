@@ -22,7 +22,7 @@
 | `pnpm test` | `node --test` 跑 `test/*.test.ts` | 约 0.8 s |
 | `pnpm run build` | `dist/index.js` 与 `dist/client.js` | 约 1.9 s |
 
-`pnpm run verify` 是唯一需要记住的命令：本地钩子、CI 与人工验收跑的都是它。
+`pnpm run verify` 是唯一需要记住的命令：本地钩子、CI 与人工验收跑的都是它。五步的顺序以 `package.json` 里 `verify` 的定义为准（本文与 `AGENTS.md` 只做摘要，改顺序请只改 `package.json`，避免多处漂移）。
 
 ## 提交时会发生什么
 
@@ -36,17 +36,32 @@
 
 不要用 `--no-verify` 绕过；确有必要时先在 PR 或提交说明里讲清原因。
 
+### 钩子安装会改一处 Git 配置
+
+`package.json` 的 `"prepare": "husky"` 会把**仓库级** `core.hooksPath` 指向 `.husky/_`。这是本仓库唯一会动 Git 配置的地方，且只影响当前克隆：
+
+- 不想装：`HUSKY=0 pnpm install`（CI 就是这么跑的）。
+- 想撤掉：`git config --unset core.hooksPath`；再从 `package.json` 删掉 `"prepare": "husky"`，最后删 `.husky/`。三步顺序反过来会留下失效的钩子路径。
+- 副作用披露与回滚方式写在规格 D16，此处是最短操作版。
+
+`git blame` 想跳过格式化提交，需要一次性配置忽略文件：
+
+```bash
+git config blame.ignoreRevsFile .git-blame-ignore-revs
+```
+
 ## 格式边界
 
 - 机器裁决代码与配置的风格：`.prettierrc.json`（无分号、单引号、行宽 100、多行结构补尾逗号）、`.prettierignore` 定义扫描面。
 - **Markdown 与 `docs/` 不进 Prettier**：中文文档按语义换行，硬折行会伤 diff 与阅读；这条边界由规格 D7 决定。
 - 没装格式化插件的编辑器靠 `.editorconfig` 对齐（缩进、换行、去尾随空白）。
 - 改格式规则的正确姿势：改 `.prettierrc.json` → `pnpm run format` → 单独的 `style:` 提交 → 把该提交 SHA 追加到 `.git-blame-ignore-revs`。
+- 为什么这是一条 `CONTRIBUTING.md` 加规格、而不是 ADR：它是工具链配置的口径说明，不构成需要长期权衡的架构决定；`docs/adr/` 留给真正的架构选择（见规格 D25）。
 
 ## CI 与合入
 
-- `.github/workflows/quality.yml` 在 push 到 `main` 与所有 PR 上跑 `pnpm install --frozen-lockfile` 加 `pnpm run verify`（`HUSKY=0`，跳过钩子安装）。
-- PR 合入前以 `quality` 通过为准；`main` 只接受 squash 合并，且不直推。
+- `.github/workflows/quality.yml` 在 push 到 `main` 与**指向 `main` 的** PR 上跑 `pnpm install --frozen-lockfile` 加 `pnpm run verify`（`HUSKY=0`，跳过钩子安装）。指向其它基线的 PR 不触发。
+- PR 合入前以 `quality` 通过为准；`main` 由人合并、只允许 squash。子代理与自动化的产出走 `dsh-*` / `feat/*` 分支 + PR，不直推 `main`（ruleset 仍允许普通快进推送，但不要这样做）。
 
 ## 加依赖
 
