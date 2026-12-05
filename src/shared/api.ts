@@ -13,6 +13,9 @@ export const TEMPLATES_PATH = `${ROUTE_BASE}/templates`
 /** `POST`：执行一次优化；SSE 或 JSON。 */
 export const OPTIMIZE_PATH = `${ROUTE_BASE}/optimize`
 
+/** `POST`：幂等重扫用户模板目录。 */
+export const RELOAD_PATH = `${ROUTE_BASE}/reload`
+
 /** 请求体上限（256 KiB）。 */
 export const MAX_BODY_BYTES = 256 * 1024
 
@@ -57,6 +60,8 @@ export interface TemplateSummary {
   readonly description: LocalizedText
   readonly mode: OptimizeMode
   readonly builtin: boolean
+  /** 模板自身的语义化版本；内置固定 `1.0.0`，用户模板缺省 `1.0.0`。 */
+  readonly version: string
   readonly variables: readonly string[]
 }
 
@@ -70,6 +75,15 @@ export interface TemplateLoadError {
 export interface TemplatesResponse {
   readonly version: string
   readonly templates: readonly TemplateSummary[]
+  readonly errors: readonly TemplateLoadError[]
+  /** 用户模板目录是否存在；不存在时卡片提示「未找到自定义模板目录」。 */
+  readonly templateDirExists: boolean
+}
+
+/** `POST /reload` 响应体；`count` 是重扫后可用用户模板数（不含内置）。 */
+export interface ReloadResponse {
+  readonly reloaded: true
+  readonly count: number
   readonly errors: readonly TemplateLoadError[]
 }
 

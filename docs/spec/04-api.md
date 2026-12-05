@@ -51,26 +51,30 @@
       "description": { "zh": "在保留原意的前提下让表达更清晰、具体。", "en": "Make the prompt clearer without changing intent." },
       "mode": "user",
       "builtin": true,
+      "version": "1.0.0",
       "variables": ["originalPrompt"]
     }
   ],
   "errors": [
     { "file": "my-template.json", "message": "缺少字段 name" }
-  ]
+  ],
+  "templateDirExists": true
 }
 ```
 
-| 字段                      | 类型                              | 说明                                             |
-| ------------------------- | --------------------------------- | ------------------------------------------------ |
-| `version`                 | `string`                          | 插件版本，来自 `package.json`                    |
-| `templates[]`             | `TemplateSummary[]`               | 内置在前、用户在后，组内按 `name.zh` 升序        |
-| `templates[].id`          | `string`                          | `^[a-z0-9][a-z0-9-]{1,63}$`，全局唯一            |
-| `templates[].name`        | `{zh,en}`                         | 非空，各 ≤ 64 字符                               |
-| `templates[].description` | `{zh,en}`                         | 非空，各 ≤ 200 字符                              |
-| `templates[].mode`        | `'user' \| 'system' \| 'iterate'` | 决定分组                                         |
-| `templates[].builtin`     | `boolean`                         | `true` = 内置，`false` = 用户模板                |
-| `templates[].variables`   | `string[]`                        | 模板正文中出现的占位符名，按首次出现顺序去重     |
-| `errors[]`                | `{file,message}[]`                | 本次扫描中被跳过的用户模板文件；无错误时为空数组 |
+| 字段                      | 类型                              | 说明                                                             |
+| ------------------------- | --------------------------------- | ---------------------------------------------------------------- |
+| `version`                 | `string`                          | 插件版本，来自 `package.json`                                    |
+| `templates[]`             | `TemplateSummary[]`               | 内置在前、用户在后，组内按 `name.zh` 升序                        |
+| `templates[].id`          | `string`                          | `^[a-z0-9][a-z0-9-]{1,63}$`，全局唯一                            |
+| `templates[].name`        | `{zh,en}`                         | 非空，各 ≤ 64 字符                                               |
+| `templates[].description` | `{zh,en}`                         | 非空，各 ≤ 200 字符                                              |
+| `templates[].mode`        | `'user' \| 'system' \| 'iterate'` | 决定分组                                                         |
+| `templates[].builtin`     | `boolean`                         | `true` = 内置，`false` = 用户模板                                |
+| `templates[].version`     | `string`                          | 模板自身的语义化版本；内置固定 `1.0.0`，用户模板缺省 `1.0.0`     |
+| `templates[].variables`   | `string[]`                        | 模板正文中出现的占位符名，按首次出现顺序去重                     |
+| `errors[]`                | `{file,message}[]`                | 本次扫描中被跳过的用户模板文件；无错误时为空数组                 |
+| `templateDirExists`       | `boolean`                         | 用户模板目录是否存在；`false` 时卡片提示「未找到自定义模板目录」 |
 
 **不返回模板正文**：正文只留在服务端，避免把提示词工程资产整体暴露给页面脚本，也减少响应体积。
 

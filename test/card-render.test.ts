@@ -34,15 +34,20 @@ Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true)
 const t: Translate = (key) => key
 
 const templatesBody = {
+  version: '0.1.0',
   templates: [
     {
       id: 'user-basic',
-      name: { 'zh-CN': '基础', en: 'Basic' },
+      name: { zh: '基础', en: 'Basic' },
       mode: 'user',
-      description: { 'zh-CN': '基础模板', en: 'Basic template' },
+      description: { zh: '基础模板', en: 'Basic template' },
+      builtin: true,
+      version: '1.0.0',
+      variables: ['originalPrompt', 'direction'],
     },
   ],
-  defaultTemplateId: 'user-basic',
+  errors: [],
+  templateDirExists: true,
 }
 
 const originalFetch = globalThis.fetch

@@ -228,13 +228,24 @@ function finishRun(state: CardState, pending: PendingRun, text: string, at: numb
   }
 }
 
-/** 从模板清单里挑一个可用的默认模板；找不到 user 模式时回落到第一条。 */
+/** 默认模板 id；与规格 07-settings 的回落约定一致。 */
+const FALLBACK_TEMPLATE_ID = 'user-basic'
+
+/**
+ * 从模板清单里挑一个可用的默认模板。
+ *
+ * 优先级：配置里的 `defaultTemplateId` → `user-basic` → 首个 user 模式 → 清单首条。
+ */
 export function pickDefaultTemplate(
   templates: readonly TemplateSummary[],
   preferredId: string,
 ): string | undefined {
   const preferred = templates.find((item) => item.id === preferredId)
   if (preferred !== undefined) return preferred.id
+
+  const fallback = templates.find((item) => item.id === FALLBACK_TEMPLATE_ID)
+  if (fallback !== undefined) return fallback.id
+
   const userMode = templates.find((item) => item.mode === 'user')
   return userMode?.id ?? templates[0]?.id
 }

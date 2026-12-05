@@ -26,6 +26,7 @@ function ready(): CardState {
         description: { zh: '', en: '' },
         mode: 'user',
         builtin: true,
+        version: '1.0.0',
         variables: [],
       },
     ],

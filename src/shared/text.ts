@@ -9,3 +9,10 @@
 export function charCount(text: string): number {
   return [...text].length
 }
+
+const encoder = new TextEncoder()
+
+/** UTF-8 字节数；模板大小上限按字节计。 */
+export function byteCount(text: string): number {
+  return encoder.encode(text).byteLength
+}

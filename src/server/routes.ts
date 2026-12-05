@@ -1,5 +1,5 @@
 /**
- * HTTP 路由层：`GET /templates`、`POST /optimize`。
+ * HTTP 路由层：`GET /templates`、`POST /reload`、`POST /optimize`。
  *
  * 只做与 socket 相关的事，业务判断都在 `optimize.ts` 与 `templates.ts` 里，
  * 便于脱离 HTTP 单测。
@@ -12,6 +12,7 @@ import type {
   ErrorCode,
   ModelRoute,
   OptimizeMode,
+  ReloadResponse,
   SseDone,
   SseError,
   SseStart,
@@ -22,14 +23,15 @@ import type { PromptOptimizerConfig } from '../shared/config.ts'
 import { ERROR_RETRYABLE, ERROR_STATUS } from '../shared/errors.ts'
 import { canRespond, sendJson } from './http.ts'
 import { buildPrompt, checkOptimizeBody, createRequestId, resolveModelRoute } from './optimize.ts'
-import { listTemplates, pickLanguage } from './templates.ts'
+import type { TemplateLibrary } from './template-library.ts'
+import { pickLanguage } from './templates.ts'
 
 /** 宿主 `llm.stream` 的最小形状。 */
 export interface LlmStreamOptions {
   readonly provider: string
   readonly model: string
   readonly messages: readonly {
-    readonly role: 'user'
+    readonly role: 'user' | 'assistant'
     readonly content: readonly { readonly type: 'text'; readonly text: string }[]
   }[]
   readonly system: string
@@ -62,6 +64,8 @@ export interface RouteDeps {
   version: string
   /** 每次请求现取配置快照。 */
   config(): PromptOptimizerConfig
+  /** 模板库；内置模板 + 用户模板目录的合并视图。 */
+  templates(): TemplateLibrary
   llm(): LlmLike | undefined
   defaultModel(): AgentDefaultModelLike | undefined
   /** 同源鉴权；返回 401/403 时直接结束响应，503 表示鉴权能力不可用。 */
@@ -148,11 +152,27 @@ export function templatesHandler(deps: RouteDeps) {
       sendError(res, 'E_BAD_REQUEST', '只接受 GET', 405, { allow: 'GET' })
       return
     }
+    const snapshot = deps.templates().snapshot()
     const body: TemplatesResponse = {
       version: deps.version,
-      templates: listTemplates(),
-      errors: [],
+      templates: snapshot.templates,
+      errors: snapshot.errors,
+      templateDirExists: snapshot.directoryExists,
     }
+    sendJson(res, 200, body)
+  }
+}
+
+/** `POST /reload`：强制重扫用户模板目录，幂等。 */
+export function reloadHandler(deps: RouteDeps) {
+  return (req: IncomingMessage, res: ServerResponse): void => {
+    if (rejectIfNeeded(res, deps.reject(req))) return
+    if (req.method !== 'POST') {
+      sendError(res, 'E_BAD_REQUEST', '只接受 POST', 405, { allow: 'POST' })
+      return
+    }
+    const { count, errors } = deps.templates().reload()
+    const body: ReloadResponse = { reloaded: true, count, errors }
     sendJson(res, 200, body)
   }
 }
@@ -209,7 +229,7 @@ async function handleOptimize(
   }
   const request = checked.value
   const language = pickLanguage(req.headers['accept-language'])
-  const prompt = buildPrompt(request, config, language)
+  const prompt = buildPrompt(request, config, language, deps.templates())
   if (!prompt.ok) {
     sendError(res, prompt.code, prompt.message)
     return

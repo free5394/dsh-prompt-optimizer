@@ -10,7 +10,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 
-import type { OptimizeRequestBody, TemplateSummary } from '../shared/api.ts'
+import type { OptimizeRequestBody, TemplateLoadError, TemplateSummary } from '../shared/api.ts'
 import { DIRECTION_COUNTER_VISIBLE_AT, MAX_DIRECTION_CHARS } from '../shared/api.ts'
 import {
   canStart,
@@ -113,7 +113,9 @@ export function Card(props: CardProps) {
   )
   // 首帧不量 DOM：尺寸在 useLayoutEffect 里按锚点算好再绘制，避免渲染期副作用。
   const [layout, setLayout] = useState<CardLayout>({ left: 0, width: 0, maxHeight: 0 })
-  const [templatesError, setTemplatesError] = useState(false)
+  const [templatesFailed, setTemplatesFailed] = useState(false)
+  const [templatesErrors, setTemplatesErrors] = useState<readonly TemplateLoadError[]>([])
+  const [templateDirMissing, setTemplateDirMissing] = useState(false)
   const [copied, setCopied] = useState(false)
   const [stillGenerating, setStillGenerating] = useState(false)
   const [clock, setClock] = useState(() => Date.now())
@@ -148,6 +150,8 @@ export function Card(props: CardProps) {
     void fetchTemplates(controller.signal)
       .then((body) => {
         dispatch({ type: 'templates', templates: body.templates })
+        setTemplatesErrors(body.errors)
+        setTemplateDirMissing(!body.templateDirExists)
         setState((current) => {
           if (current.templates.some((item) => item.id === current.templateId)) return current
           const fallback = pickDefaultTemplate(body.templates, current.templateId)
@@ -165,7 +169,7 @@ export function Card(props: CardProps) {
           dispatch({ type: 'reject', code: 'E_AUTH' })
           return
         }
-        setTemplatesError(true)
+        setTemplatesFailed(true)
       })
     return () => controller.abort()
   }, [dispatch])
@@ -338,13 +342,22 @@ export function Card(props: CardProps) {
     [state.templateId, state.templates],
   )
   const grouped = useMemo(() => {
-    const user = state.templates.filter((item) => item.mode === 'user')
-    const system = state.templates.filter((item) => item.mode === 'system')
+    // 06 §9：组内内置在前、用户在后，同组按当前界面语言的名称升序。
+    const order = (items: readonly TemplateSummary[]): TemplateSummary[] =>
+      [...items].sort((a, b) => {
+        if (a.builtin !== b.builtin) return a.builtin ? -1 : 1
+        return templateName(a, language).localeCompare(
+          templateName(b, language),
+          language === 'zh' ? 'zh-Hans-CN' : 'en',
+        )
+      })
+    const user = order(state.templates.filter((item) => item.mode === 'user'))
+    const system = order(state.templates.filter((item) => item.mode === 'system'))
     return [
-      { label: t('group.user'), items: user },
-      { label: t('group.system'), items: system },
+      { label: t('template.group.user'), items: user },
+      { label: t('template.group.system'), items: system },
     ].filter((group) => group.items.length > 0)
-  }, [state.templates, t])
+  }, [state.templates, t, language])
   const version = selectedVersion(state)
   const running = state.phase === 'running'
   const preview = running ? state.streamBuffer : (version?.text ?? '')
@@ -415,7 +428,15 @@ export function Card(props: CardProps) {
                 {currentTemplate.description[language] ?? currentTemplate.description.zh}
               </p>
             ) : null}
-            {templatesError ? <p className="dsh-po-error-text">{t('error.templates')}</p> : null}
+            {templatesFailed ? <p className="dsh-po-error-text">{t('error.templates')}</p> : null}
+            {templateDirMissing ? (
+              <p className="dsh-po-card__hint">{t('template.dirMissing')}</p>
+            ) : null}
+            {templatesErrors.map((error, index) => (
+              <p key={`${error.file}:${String(index)}`} className="dsh-po-error-text">
+                {t('template.skipped', { file: error.file, message: error.message })}
+              </p>
+            ))}
           </div>
 
           <div className="dsh-po-card__section">
