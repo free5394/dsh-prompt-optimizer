@@ -41,11 +41,15 @@ export interface PreparedOptimize {
   readonly messages: readonly LlmMessage[]
 }
 
-/** 管线失败：错误码与文案与 HTTP 错误体同源。 */
-export interface OptimizeFailure {
-  readonly ok: false
+/** 管线错误：错误码与文案与 HTTP 错误体同源，两侧共用一个形状。 */
+export interface OptimizeError {
   readonly code: ErrorCode
   readonly message: string
+}
+
+/** 管线失败。 */
+export interface OptimizeFailure extends OptimizeError {
+  readonly ok: false
 }
 
 /** 模板/模型解析结果。 */
@@ -54,15 +58,18 @@ export type PrepareOutcome = PreparedOptimize | OptimizeFailure
 /**
  * 解析模板与模型，准备一次模型调用。
  *
+ * `config` 由调用方读取后传入，而不是在这里再取一次：一次请求只认一份配置
+ * 快照，长度判定与模板解析不会落在两次读取上。
+ *
  * 顺序与 `04-api.md` §4.4 一致：模板 → 模型 → 覆盖校验；任一步失败即返回，
  * 一次只报第一个命中的错误。
  */
 export async function prepareOptimize(
   deps: OptimizeDeps,
+  config: PromptOptimizerConfig,
   request: CheckedRequest,
   language: TemplateLanguage,
 ): Promise<PrepareOutcome> {
-  const config = deps.config()
   const prompt = buildPrompt(request, config, language, deps.templates())
   if (!prompt.ok) return prompt
 
@@ -99,15 +106,17 @@ export interface CollectedText {
   readonly text: string
   readonly usage?: { readonly inputTokens?: number; readonly outputTokens?: number }
   /** 流内失败；正常结束为 undefined。 */
-  readonly failure?: { readonly code: ErrorCode; readonly message: string }
+  readonly failure?: OptimizeError
 }
 
 /**
- * 把宿主流聚合成一段完整文本。
+ * 把宿主流聚合成一次完整结果：文本、用量、失败。
  *
  * 一次性 HTTP 响应与工具调用共用；流式响应自己逐帧转发，不走这里。
  */
-export async function collectText(chunks: AsyncIterable<LlmStreamChunk>): Promise<CollectedText> {
+export async function collectCompletion(
+  chunks: AsyncIterable<LlmStreamChunk>,
+): Promise<CollectedText> {
   let text = ''
   let usage: CollectedText['usage']
   let failure: CollectedText['failure']
@@ -128,7 +137,7 @@ export async function collectText(chunks: AsyncIterable<LlmStreamChunk>): Promis
 }
 
 /** 把宿主 `finish` 分块解释成失败信息；正常结束返回 undefined。 */
-export function failureOf(chunk: LlmStreamChunk): { code: ErrorCode; message: string } | undefined {
+export function failureOf(chunk: LlmStreamChunk): OptimizeError | undefined {
   const kind = chunk.reason?.kind
   if (kind !== 'error' && kind !== 'aborted') return undefined
   return {

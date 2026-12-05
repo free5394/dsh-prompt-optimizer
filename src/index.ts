@@ -18,12 +18,11 @@ import { CONFIG_DEFAULTS, CONFIG_KEYS, type PromptOptimizerConfig } from './shar
 import type { ProbeResult } from './shared/probes.ts'
 import { runServerProbes } from './server/probes.ts'
 import { sendJson } from './server/http.ts'
+import type { AgentDefaultModelLike, LlmLike } from './server/host.ts'
 import {
   optimizeHandler,
   reloadHandler,
   templatesHandler,
-  type AgentDefaultModelLike,
-  type LlmLike,
   type RouteDeps,
 } from './server/routes.ts'
 import { createTemplateProvider } from './server/template-provider.ts'

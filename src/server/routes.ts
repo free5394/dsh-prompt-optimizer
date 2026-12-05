@@ -24,15 +24,9 @@ import { ERROR_RETRYABLE, ERROR_STATUS, messageOf } from '../shared/errors.ts'
 import type { AgentDefaultModelLike, LlmLike, LlmStreamChunk } from './host.ts'
 import { canRespond, sendJson } from './http.ts'
 import { checkOptimizeBody } from './optimize.ts'
-import { collectText, failureOf, prepareOptimize } from './pipeline.ts'
+import { collectCompletion, failureOf, prepareOptimize, type OptimizeError } from './pipeline.ts'
 import type { TemplateLibrary } from './template-library.ts'
 import { pickLanguage } from './templates.ts'
-
-/**
- * 宿主服务的形状定义搬到了 `host.ts`——HTTP 路由与模型工具都要用，
- * 放在这里会变成工具反向依赖路由层。此处保留 re-export，外部导入路径不变。
- */
-export type { AgentDefaultModelLike, LlmLike, LlmStreamChunk, LlmStreamOptions } from './host.ts'
 
 /** 路由依赖；由插件入口注入。 */
 export interface RouteDeps {
@@ -197,7 +191,9 @@ async function handleOptimize(
     return
   }
 
-  const checked = checkOptimizeBody(parsed, deps.config().maxInputChars)
+  // 一次请求固定一份配置快照：长度判定与模板解析不能落在两次读取上。
+  const config = deps.config()
+  const checked = checkOptimizeBody(parsed, config.maxInputChars)
   if (!checked.ok) {
     sendError(res, checked.code, checked.message)
     return
@@ -207,6 +203,7 @@ async function handleOptimize(
   // 模板解析、模型解析、覆盖校验都在共用管线里：工具走的是同一段代码。
   const prepared = await prepareOptimize(
     deps,
+    config,
     request,
     pickLanguage(req.headers['accept-language']),
   )
@@ -256,15 +253,11 @@ async function handleOptimize(
     return
   }
 
-  const collected = await collectText(chunks)
+  const collected = await collectCompletion(chunks)
   finished = true
   if (collected.failure !== undefined) {
     if (controller.signal.aborted) return
-    sendError(
-      res,
-      collected.failure.code === 'E_ABORTED' ? 'E_ABORTED' : 'E_MODEL_FAILED',
-      collected.failure.message,
-    )
+    sendError(res, collected.failure.code, collected.failure.message)
     return
   }
   const body = {
@@ -343,7 +336,7 @@ function streamResponse(input: {
   void (async () => {
     let text = ''
     let usage: SseDone['usage']
-    let failure: { code: string; message: string } | undefined
+    let failure: OptimizeError | undefined
     await writeFrame(res, frame('start', start))
     try {
       for await (const chunk of chunks) {

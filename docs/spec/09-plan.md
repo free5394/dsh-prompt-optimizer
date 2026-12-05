@@ -65,11 +65,11 @@
 
 ### M4 工具
 
-| 编号 | 任务                                                               | 依赖       | 产出                    | 预估 |
-| ---- | ------------------------------------------------------------------ | ---------- | ----------------------- | ---- |
-| T-21 | `optimize_prompt` 工具定义：JSON Schema、`output.render`、错误抛出 | T-18       | `src/tools/optimize.ts` | 0.5  |
-| T-22 | 抽取共用管线 `optimizeOnce()`，HTTP 与工具复用                     | T-18、T-21 | `src/core/optimize.ts`  | 0.25 |
-| T-23 | 工具测试：正常、超长、模式不匹配                                   | T-22       | `test/tool.test.ts`     | 0.25 |
+| 编号 | 任务                                                                      | 依赖       | 产出                                            | 预估 |
+| ---- | ------------------------------------------------------------------------- | ---------- | ----------------------------------------------- | ---- |
+| T-21 | `optimize_prompt` 工具定义：schema、`output.render`、错误抛出             | T-18       | `src/server/tool.ts`、`src/server/tool-host.ts` | 0.5  |
+| T-22 | 抽取共用管线 `prepareOptimize()` + `collectCompletion()`，HTTP 与工具复用 | T-18、T-21 | `src/server/pipeline.ts`                        | 0.25 |
+| T-23 | 工具测试：正常、超长、模式不匹配、与 HTTP 结果一致                        | T-22       | `test/tool.test.ts`、`test/tool-host.test.ts`   | 0.25 |
 
 ### M5 客户端
 

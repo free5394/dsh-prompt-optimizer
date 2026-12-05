@@ -35,14 +35,6 @@
     "@deepseek-ai/dsh-tools": ">=0.2.2-rc.5",
     "@deepseek-ai/schemastery": ">=3.19.0 <4"
   },
-  "peerDependenciesMeta": {
-    "@deepseek-ai/dsh-error": {
-      "optional": true
-    },
-    "@deepseek-ai/dsh-tools": {
-      "optional": true
-    }
-  },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"

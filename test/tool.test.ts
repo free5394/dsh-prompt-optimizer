@@ -225,6 +225,14 @@ describe('optimize_prompt 失败路径', () => {
     )
   })
 
+  it('模板与模式不匹配报 E_BAD_REQUEST', async () => {
+    // system-basic 是系统提示模板，用 user 模式点名它属于「与模式不匹配」。
+    await expectCode(
+      runOptimizeTool(deps(), { prompt: '写清楚', mode: 'user', templateId: 'system-basic' }, LIVE),
+      'E_BAD_REQUEST',
+    )
+  })
+
   it('没有 llm 服务报 E_NO_MODEL', async () => {
     const tool = deps({ llm: () => undefined })
     await expectCode(runOptimizeTool(tool, { prompt: '写清楚', mode: 'user' }, LIVE), 'E_NO_MODEL')

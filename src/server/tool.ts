@@ -14,7 +14,7 @@ import type { ObjectValueSchemaSpec, ParameterSchemaSpec } from '@deepseek-ai/ds
 
 import { OPTIMIZE_MODES, type ErrorCode, type OptimizeMode } from '../shared/api.ts'
 import { checkOptimizeBody } from './optimize.ts'
-import { collectText, prepareOptimize, type OptimizeDeps } from './pipeline.ts'
+import { collectCompletion, prepareOptimize, type OptimizeDeps } from './pipeline.ts'
 import { pickLanguageForPrompt } from './templates.ts'
 
 /** 工具名；与规格 §7.1 一致，测试也按这个名字断言。 */
@@ -98,14 +98,17 @@ export async function runOptimizeTool(
   const startedAt = Date.now()
   if (signal.aborted) throw new ToolFailure('调用已取消', 'E_ABORTED')
 
+  // 一次调用固定一份配置快照：长度判定与模板解析用同一份。
+  const config = deps.config()
   // 工具固定一次性调用：stream 恒为 false，校验口径与 HTTP 完全相同。
   const body = { ...(typeof args === 'object' && args !== null ? args : {}), stream: false }
-  const checked = checkOptimizeBody(body, deps.config().maxInputChars)
+  const checked = checkOptimizeBody(body, config.maxInputChars)
   if (!checked.ok) throw new ToolFailure(checked.message, checked.code)
 
   // 工具拿不到 Accept-Language，按待优化正文判断模板语言。
   const prepared = await prepareOptimize(
     deps,
+    config,
     checked.value,
     pickLanguageForPrompt(checked.value.prompt),
   )
@@ -116,7 +119,7 @@ export async function runOptimizeTool(
   const forward = (): void => abort.abort()
   signal.addEventListener('abort', forward, { once: true })
   try {
-    const collected = await collectText(
+    const collected = await collectCompletion(
       prepared.llm.stream({
         provider: prepared.route.provider,
         model: prepared.route.model,
