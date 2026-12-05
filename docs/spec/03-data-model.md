@@ -10,15 +10,15 @@
 
 配置通过宿主 `schemastery` 的 `export const Config` 声明；每个字段必须带 `.volatile()` 才会进入宿主 `settings` 服务的可变表单，设置页由插件通过客户端 `plugins.bundle.config` 槽位注册的配置组件渲染（DSH 0.2.2-rc.5 实测契约，见 `docs/spikes/host-contract-probes.md`）。全部为全局配置，不区分会话。
 
-| 键 | 类型 | 默认值 | 取值约束 | 生效时机 | 对应需求 |
-|---|---|---|---|---|---|
-| `defaultTemplateId` | `string` | `"user-basic"` | 必须是 `user` / `system` 模板 id；不存在或指向 `iterate` 模板时回退 `user-basic` 并告警一次 | 打开卡片时 | FR-06 |
-| `templateDir` | `string` | `"~/.dsh/prompt-optimizer/templates"` | 合法路径；不存在时视为空目录，不报错 | 每次列模板 / 重扫时 | FR-07 |
-| `maxInputChars` | `number` | `20000` | `1000–200000` 的整数 | 每次请求前 | NFR-03 |
-| `stream` | `boolean` | `true` | — | 每次请求时 | FR-14 |
-| `modelOverride` | `string \| null` | `null` | 形如 `provider/model`；`null` 表示使用会话默认模型 | 每次请求时 | FR-22 |
-| `countdownSeconds` | `number` | `5` | `0–60` 的整数；`0` = 立即开始 | 打开卡片时读取一次，不热更新 | FR-33 |
-| `autoStart` | `boolean` | `true` | — | 打开卡片时读取一次，不热更新 | FR-34 |
+| 键                  | 类型             | 默认值                                | 取值约束                                                                                    | 生效时机                     | 对应需求 |
+| ------------------- | ---------------- | ------------------------------------- | ------------------------------------------------------------------------------------------- | ---------------------------- | -------- |
+| `defaultTemplateId` | `string`         | `"user-basic"`                        | 必须是 `user` / `system` 模板 id；不存在或指向 `iterate` 模板时回退 `user-basic` 并告警一次 | 打开卡片时                   | FR-06    |
+| `templateDir`       | `string`         | `"~/.dsh/prompt-optimizer/templates"` | 合法路径；不存在时视为空目录，不报错                                                        | 每次列模板 / 重扫时          | FR-07    |
+| `maxInputChars`     | `number`         | `20000`                               | `1000–200000` 的整数                                                                        | 每次请求前                   | NFR-03   |
+| `stream`            | `boolean`        | `true`                                | —                                                                                           | 每次请求时                   | FR-14    |
+| `modelOverride`     | `string \| null` | `null`                                | 形如 `provider/model`；`null` 表示使用会话默认模型                                          | 每次请求时                   | FR-22    |
+| `countdownSeconds`  | `number`         | `5`                                   | `0–60` 的整数；`0` = 立即开始                                                               | 打开卡片时读取一次，不热更新 | FR-33    |
+| `autoStart`         | `boolean`        | `true`                                | —                                                                                           | 打开卡片时读取一次，不热更新 | FR-34    |
 
 **校验规则**：
 
@@ -146,11 +146,11 @@ data: <json>
 
 帧的字段定义以 `04-api.md` §4.2 为唯一事实源，本节只描述客户端如何处理每一帧：
 
-| 事件 | 客户端动作 |
-|---|---|
-| `start` | 记录 `requestId`、`templateId`、`mode`、`model`，`RUNNING` 保持 |
-| `delta` | 追加 `text` 到缓冲区并渲染 |
-| `done` | 以 `text` 定稿（覆盖累积缓冲）：`pendingRun.kind='new-group'` 时创建新组 `v1` 并设为当前；`kind='iterate'` 时在当前组追加 `vN+1` 并选中 → `DONE` |
+| 事件    | 客户端动作                                                                                                                                                                                                |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `start` | 记录 `requestId`、`templateId`、`mode`、`model`，`RUNNING` 保持                                                                                                                                           |
+| `delta` | 追加 `text` 到缓冲区并渲染                                                                                                                                                                                |
+| `done`  | 以 `text` 定稿（覆盖累积缓冲）：`pendingRun.kind='new-group'` 时创建新组 `v1` 并设为当前；`kind='iterate'` 时在当前组追加 `vN+1` 并选中 → `DONE`                                                          |
 | `error` | 记录 `code` / `message` / `retryable`：有 `rollbackGroupId` 则恢复该组及其选中版本；`iterate` 保留当前组与版本；二者均进 `DONE` + 错误横幅；无任何完整组→`ERROR`；最后丢弃 `streamBuffer` 与 `pendingRun` |
 
 **帧约束**：
@@ -162,15 +162,15 @@ data: <json>
 
 ## 5. 错误码
 
-| 错误码 | HTTP 状态 | 触发条件 | 文案键 | 卡片状态 | 是否可重试 |
-|---|---|---|---|---|---|
-| `E_AUTH` | 403 | `requestRejection(req)` 判定未授权 | `error.auth` | `ERROR` / `DONE` | 否（刷新页面后重开卡片） |
-| `E_BAD_REQUEST` | 400 | 参数缺失、`mode` 非法、模板不存在 | `error.badRequest` | `ERROR` / `DONE` | 否 |
-| `E_TOO_LONG` | 413 | `prompt.length > maxInputChars` | `error.tooLong` | `ERROR` / `DONE` | 否（需缩短） |
-| `E_NO_MODEL` | 409 | 无可用默认模型或 `modelOverride` 不可用 | `error.noModel` | `ERROR` / `DONE` | 否（配置后重开卡片） |
-| `E_MODEL_FAILED` | 502 | 模型调用异常、流中断、上游超时 | `error.modelFailed` | `ERROR` / `DONE` | 是 |
-| `E_ABORTED` | 499 | 客户端主动 `abort()` | —（不展示） | `READY` / `DONE` | —（非错误） |
-| `E_INTERNAL` | 500 | 插件内部未预期异常（兜底） | `error.internal` | `ERROR` / `DONE` | 是 |
+| 错误码           | HTTP 状态 | 触发条件                                | 文案键              | 卡片状态         | 是否可重试               |
+| ---------------- | --------- | --------------------------------------- | ------------------- | ---------------- | ------------------------ |
+| `E_AUTH`         | 403       | `requestRejection(req)` 判定未授权      | `error.auth`        | `ERROR` / `DONE` | 否（刷新页面后重开卡片） |
+| `E_BAD_REQUEST`  | 400       | 参数缺失、`mode` 非法、模板不存在       | `error.badRequest`  | `ERROR` / `DONE` | 否                       |
+| `E_TOO_LONG`     | 413       | `prompt.length > maxInputChars`         | `error.tooLong`     | `ERROR` / `DONE` | 否（需缩短）             |
+| `E_NO_MODEL`     | 409       | 无可用默认模型或 `modelOverride` 不可用 | `error.noModel`     | `ERROR` / `DONE` | 否（配置后重开卡片）     |
+| `E_MODEL_FAILED` | 502       | 模型调用异常、流中断、上游超时          | `error.modelFailed` | `ERROR` / `DONE` | 是                       |
+| `E_ABORTED`      | 499       | 客户端主动 `abort()`                    | —（不展示）         | `READY` / `DONE` | —（非错误）              |
+| `E_INTERNAL`     | 500       | 插件内部未预期异常（兜底）              | `error.internal`    | `ERROR` / `DONE` | 是                       |
 
 文案键的完整中英文见 `06-ui.md` §7；`{max}` 取配置 `maxInputChars`，由客户端插值。HTTP 状态与可重试语义以 `04-api.md` §6 为准。表中 `ERROR` / `DONE` 表示：无完整优化组时进入 `ERROR`，已有完整组时留在 `DONE` 并以横幅展示同一错误码（FR-47）。
 
@@ -181,25 +181,25 @@ data: <json>
 
 ## 6. 持久化
 
-| 数据 | 是否持久化 | 说明 |
-|---|---|---|
-| 卡片状态（`CardState`） | 否 | 仅存于客户端内存，刷新或关闭卡片即重置 |
-| 草稿快照 | 否 | 打开卡片时复制一份字符串，不写文件、不进 URL、不写日志（NFR-09） |
-| 优化组与版本链 | 否 | 全部组/版本仅在卡片生命周期内存；关闭卡片即丢弃；不设组数/版本数上限 |
-| 优化结果 | 否 | 以 `ResultVersion.text` 存活；替换后进入宿主草稿，由宿主自行管理 |
-| 用户模板 | 是 | 存于 `templateDir` 下的 `*.json`，由用户自行维护 |
-| 配置项 | 是 | 由宿主配置系统持久化 |
+| 数据                    | 是否持久化 | 说明                                                                 |
+| ----------------------- | ---------- | -------------------------------------------------------------------- |
+| 卡片状态（`CardState`） | 否         | 仅存于客户端内存，刷新或关闭卡片即重置                               |
+| 草稿快照                | 否         | 打开卡片时复制一份字符串，不写文件、不进 URL、不写日志（NFR-09）     |
+| 优化组与版本链          | 否         | 全部组/版本仅在卡片生命周期内存；关闭卡片即丢弃；不设组数/版本数上限 |
+| 优化结果                | 否         | 以 `ResultVersion.text` 存活；替换后进入宿主草稿，由宿主自行管理     |
+| 用户模板                | 是         | 存于 `templateDir` 下的 `*.json`，由用户自行维护                     |
+| 配置项                  | 是         | 由宿主配置系统持久化                                                 |
 
 ## 7. 与服务端的数据契约
 
-| 字段 | 来源 | 说明 |
-|---|---|---|
-| `prompt` | 新建组：`snapshot.text`；继续优化：当前选中版本 `text` | 新建组使用打开卡片时的草稿原文；继续优化使用选中版本全文 |
-| `mode` | 新建组：`CardState.mode`；继续优化：`iterate` | `user` / `system` / `iterate` |
-| `templateId` | 新建组：`CardState.templateId`；继续优化：模态框选中的 `iterate` 模板（唯一时 `iterate-general`） | 必须存在于模板库；主下拉不含 `iterate` |
-| `direction` | 新建组：`CardState.direction`；继续优化：模态框方向 | 新建组可空；`mode=iterate` 时必填（1–500 字符） |
-| `modelOverride` | 配置项 | 可空，空则用会话默认模型 |
-| `stream` | 配置项 | 是否使用 SSE |
+| 字段            | 来源                                                                                              | 说明                                                     |
+| --------------- | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `prompt`        | 新建组：`snapshot.text`；继续优化：当前选中版本 `text`                                            | 新建组使用打开卡片时的草稿原文；继续优化使用选中版本全文 |
+| `mode`          | 新建组：`CardState.mode`；继续优化：`iterate`                                                     | `user` / `system` / `iterate`                            |
+| `templateId`    | 新建组：`CardState.templateId`；继续优化：模态框选中的 `iterate` 模板（唯一时 `iterate-general`） | 必须存在于模板库；主下拉不含 `iterate`                   |
+| `direction`     | 新建组：`CardState.direction`；继续优化：模态框方向                                               | 新建组可空；`mode=iterate` 时必填（1–500 字符）          |
+| `modelOverride` | 配置项                                                                                            | 可空，空则用会话默认模型                                 |
+| `stream`        | 配置项                                                                                            | 是否使用 SSE                                             |
 
 响应侧只使用 §4 的 SSE 帧与 §5 的错误码，不额外定义字段。
 

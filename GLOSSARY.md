@@ -89,3 +89,10 @@ _Avoid_: 表单状态、脏数据。
 流式优化的消息单元，四类事件 `start` / `delta` / `done` / `error`（`src/shared/api.ts:139`）。停止只丢弃本次半截结果，已完成组与版本保留（ADR-005）。
 
 _Avoid_: 分片、chunk、消息包。
+
+## 文档工具链
+
+**Markdown 排版（Markdown formatting）**：
+用 `pnpm run format:md` 对仓库内 Markdown 做的机械排版，统一表格、标题、围栏与空行；段落内换行按 `proseWrap: preserve` 原样保留，围栏内示例代码不参与。
+
+_Avoid_: 格式化文档（泛指）、重排、硬折行。
