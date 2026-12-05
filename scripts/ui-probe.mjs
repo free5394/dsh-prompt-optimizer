@@ -7,18 +7,15 @@
 
 import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { chromium } from 'playwright-core'
+import { openPage } from './lib/browser.mjs'
 
 const baseUrl = process.argv[2]
 const outDir = resolve(process.argv[3] ?? '.scratch/ui-probe')
 if (baseUrl === undefined) throw new Error('缺少 baseUrl')
 
-const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
-
 await mkdir(outDir, { recursive: true })
 
-const browser = await chromium.launch({ executablePath: EDGE, headless: true })
-const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
+const { browser, page } = await openPage()
 const evidence = {}
 const logs = []
 page.on('console', (message) => logs.push(`${message.type()}: ${message.text()}`))
