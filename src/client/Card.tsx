@@ -19,6 +19,7 @@ import {
   countdownRemainingSeconds,
   createCardState,
   draftChanged,
+  pendingGroupNumber,
   pickDefaultTemplate,
   reduceCard,
   selectedVersion,
@@ -609,7 +610,7 @@ export function Card(props: CardProps) {
               value={state.direction}
               maxLength={MAX_DIRECTION_CHARS}
               disabled={locked}
-              placeholder={t('direction.placeholder')}
+              placeholder={t('direction.placeholder', { max: MAX_DIRECTION_CHARS })}
               onChange={(event) => dispatch({ type: 'direction', direction: event.target.value })}
             />
             {charCount(state.direction) > DIRECTION_COUNTER_VISIBLE_AT ? (
@@ -660,7 +661,8 @@ export function Card(props: CardProps) {
           {generating ? (
             <div className="dsh-po-card__section">
               <div className="dsh-po-group-title">
-                <span>{t('state.runningGroup')}</span>
+                {/* RUNNING 时新组尚未创建，pendingGroupNumber 即 DONE 后新组的编号。 */}
+                <span>{t('state.runningGroup', { n: pendingGroupNumber(state) })}</span>
                 <span className="dsh-po-status">
                   {state.phase === 'stopping'
                     ? t('state.stopping')

@@ -131,6 +131,16 @@ export function activeGroupNumber(state: CardState): number {
 }
 
 /**
+ * 即将创建的组序号（1 起）。
+ *
+ * RUNNING 时新组尚未落盘（`done` 才建组），`groups` 里只有已完成的组，因此
+ * 生成中标题显示的组号 = 已完成组数 + 1；与完成后 `activeGroupNumber` 的值吻合。
+ */
+export function pendingGroupNumber(state: CardState): number {
+  return state.groups.length + 1
+}
+
+/**
  * 草稿比较基准。
  *
  * `rev` 可以为 `null`：替换成功后基准变成「草稿应等于这版结果文本」，此时没有

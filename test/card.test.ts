@@ -11,6 +11,7 @@ import {
   countdownRemainingSeconds,
   createCardState,
   draftChanged,
+  pendingGroupNumber,
   reduceCard,
   selectedVersion,
   type CardState,
@@ -220,6 +221,25 @@ describe('activeGroupNumber', () => {
     state = reduceCard(state, { type: 'done', text: 'v2', at: 4 })
     assert.equal(state.groups.length, 2)
     assert.equal(activeGroupNumber(state), 2)
+  })
+})
+
+describe('pendingGroupNumber', () => {
+  it('没有已完成组时指向第 1 组（生成中标题的组号）', () => {
+    const state = reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 })
+    assert.equal(state.groups.length, 0)
+    assert.equal(pendingGroupNumber(state), 1)
+  })
+
+  it('完成后与新组的 activeGroupNumber 一致', () => {
+    let state = reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 })
+    state = reduceCard(state, { type: 'done', text: 'v1', at: 2 })
+    assert.equal(pendingGroupNumber(state), 2)
+    state = reduceCard(state, { type: 'start', request: REQUEST, at: 3 })
+    state = reduceCard(state, { type: 'done', text: 'v2', at: 4 })
+    assert.equal(pendingGroupNumber(state), 3)
+    assert.equal(activeGroupNumber(state), 2)
+    assert.equal(pendingGroupNumber(state), activeGroupNumber(state) + 1)
   })
 })
 
