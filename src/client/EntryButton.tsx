@@ -12,6 +12,7 @@ import { useEffect, useRef, useState } from 'react'
 
 import { CONFIG_DEFAULTS } from '../shared/config.ts'
 import { Card } from './Card.tsx'
+import { ErrorBoundary } from './ErrorBoundary.tsx'
 import { Tooltip } from './Tooltip.tsx'
 import type {
   InputActions,
@@ -142,6 +143,8 @@ function EntryButtonView({
     maxInputChars: CONFIG_DEFAULTS.maxInputChars,
     defaultTemplateId: CONFIG_DEFAULTS.defaultTemplateId,
     stream: CONFIG_DEFAULTS.stream,
+    countdownSeconds: CONFIG_DEFAULTS.countdownSeconds,
+    autoStart: CONFIG_DEFAULTS.autoStart,
   }
 
   return (
@@ -183,18 +186,22 @@ function EntryButtonView({
       </button>
       <Tooltip label={tooltip} anchor={buttonRef.current} visible={tooltipVisible && !open} />
       {open && inputActions !== undefined && t !== undefined ? (
-        <Card
-          anchor={buttonRef.current ?? document.body}
-          useInput={useInput}
-          inputActions={inputActions}
-          t={t}
-          initialDraft={snapshot.draft}
-          initialRev={snapshot.rev}
-          initialTemplateId={runtime.defaultTemplateId}
-          maxInputChars={runtime.maxInputChars}
-          streaming={runtime.stream}
-          onClose={() => setSnapshot(null)}
-        />
+        <ErrorBoundary t={t}>
+          <Card
+            anchor={buttonRef.current ?? document.body}
+            useInput={useInput}
+            inputActions={inputActions}
+            t={t}
+            initialDraft={snapshot.draft}
+            initialRev={snapshot.rev}
+            initialTemplateId={runtime.defaultTemplateId}
+            maxInputChars={runtime.maxInputChars}
+            streaming={runtime.stream}
+            countdownSeconds={runtime.countdownSeconds}
+            autoStart={runtime.autoStart}
+            onClose={() => setSnapshot(null)}
+          />
+        </ErrorBoundary>
       ) : null}
     </>
   )

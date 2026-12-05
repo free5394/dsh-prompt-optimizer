@@ -7,6 +7,7 @@ import { describe, it } from 'node:test'
 
 import {
   canStart,
+  countdownRemainingSeconds,
   createCardState,
   reduceCard,
   selectedVersion,
@@ -101,19 +102,56 @@ describe('reduceCard', () => {
     assert.equal(state.errorCode, 'E_TOO_LONG')
   })
 
-  it('stop 无历史回 ready，有历史回 done', () => {
-    assert.equal(
-      reduceCard(reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 }), { type: 'stop' })
-        .phase,
-      'ready',
-    )
+  it('运行中 stop 先进 STOPPING，stopped 无历史回 ready、有历史回 done', () => {
+    let stopped = reduceCard(reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 }), {
+      type: 'stop',
+    })
+    assert.equal(stopped.phase, 'stopping')
+    stopped = reduceCard(stopped, { type: 'stopped' })
+    assert.equal(stopped.phase, 'ready')
+    assert.equal(stopped.pendingRun, undefined)
+    assert.equal(stopped.streamBuffer, '')
+
     let done = reduceCard(reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 }), {
       type: 'done',
       text: '结果',
       at: 2,
     })
     done = reduceCard(done, { type: 'start', request: REQUEST, at: 3 })
-    assert.equal(reduceCard(done, { type: 'stop' }).phase, 'done')
+    done = reduceCard(done, { type: 'stop' })
+    assert.equal(done.phase, 'stopping')
+    done = reduceCard(done, { type: 'stopped' })
+    assert.equal(done.phase, 'done')
+    assert.equal(selectedVersion(done)?.text, '结果')
+  })
+
+  it('armCountdown 仅在 ready 生效并记录截止时间', () => {
+    const counting = reduceCard(ready(), { type: 'armCountdown', endsAt: 5000 })
+    assert.equal(counting.phase, 'countdown')
+    assert.equal(counting.countdownEndsAt, 5000)
+    // 非 ready 时忽略。
+    assert.equal(reduceCard(counting, { type: 'armCountdown', endsAt: 9000 }).countdownEndsAt, 5000)
+  })
+
+  it('倒计时中 start 直接进入 running 并清截止时间', () => {
+    let state = reduceCard(ready(), { type: 'armCountdown', endsAt: 5000 })
+    state = reduceCard(state, { type: 'start', request: REQUEST, at: 1 })
+    assert.equal(state.phase, 'running')
+    assert.equal(state.countdownEndsAt, undefined)
+  })
+
+  it('倒计时中 stop 取消回 ready 且不自动开始', () => {
+    let state = reduceCard(ready(), { type: 'armCountdown', endsAt: 5000 })
+    state = reduceCard(state, { type: 'stop' })
+    assert.equal(state.phase, 'ready')
+    assert.equal(state.countdownEndsAt, undefined)
+  })
+
+  it('countdownRemainingSeconds 按整秒向上取整且不为负', () => {
+    assert.equal(countdownRemainingSeconds(5000, 2000), 3)
+    assert.equal(countdownRemainingSeconds(5000, 2001), 3)
+    assert.equal(countdownRemainingSeconds(5000, 5000), 0)
+    assert.equal(countdownRemainingSeconds(5000, 9000), 0)
   })
 
   it('close 清空在途请求', () => {

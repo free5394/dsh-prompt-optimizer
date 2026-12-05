@@ -14,6 +14,7 @@ import type { OptimizeRequestBody, TemplateLoadError, TemplateSummary } from '..
 import { DIRECTION_COUNTER_VISIBLE_AT, MAX_DIRECTION_CHARS } from '../shared/api.ts'
 import {
   canStart,
+  countdownRemainingSeconds,
   createCardState,
   pickDefaultTemplate,
   reduceCard,
@@ -39,6 +40,10 @@ export interface CardProps {
   readonly initialTemplateId: string
   readonly maxInputChars: number
   readonly streaming: boolean
+  /** 首次打开卡片时的倒计时秒数；0 表示立即开始。 */
+  readonly countdownSeconds: number
+  /** 首次打开是否自动开始；false 时停在 READY 等待手动开始。 */
+  readonly autoStart: boolean
   readonly onClose: () => void
 }
 
@@ -101,6 +106,8 @@ export function Card(props: CardProps) {
     initialTemplateId,
     maxInputChars,
     streaming,
+    countdownSeconds,
+    autoStart,
     onClose,
   } = props
   const draft = props.useInput((state) => state.draft)
@@ -126,6 +133,13 @@ export function Card(props: CardProps) {
   const abortRef = useRef<AbortController | null>(null)
   const latest = useRef({ draft, draftRev })
   latest.current = { draft, draftRev }
+  // start / 相位 / 布防的 ref 副本：供 effect、计时器与事件回调读取最新值。
+  const startRef = useRef<() => void>(() => {})
+  const phaseRef = useRef<CardState['phase']>(state.phase)
+  phaseRef.current = state.phase
+  const armedRef = useRef(false)
+  // 倒计时渲染用的「当前时间」，由计时器每秒推进，触发剩余整秒重算。
+  const [now, setNow] = useState(() => Date.now())
 
   const dispatch = useCallback((event: Parameters<typeof reduceCard>[1]) => {
     setState((current) => reduceCard(current, event))
@@ -233,7 +247,8 @@ export function Card(props: CardProps) {
 
   /** 运行中收起「原始提示词」，结束后重新展开；展开态由浏览器维护。 */
   useLayoutEffect(() => {
-    if (detailsRef.current !== null) detailsRef.current.open = state.phase !== 'running'
+    const generating = state.phase === 'running' || state.phase === 'stopping'
+    if (detailsRef.current !== null) detailsRef.current.open = !generating
   }, [state.phase])
 
   /** RUNNING 超过 8 秒提示「仍在生成…」。 */
@@ -255,6 +270,9 @@ export function Card(props: CardProps) {
 
   /** 发起一次优化。 */
   const start = useCallback(async () => {
+    // 单请求互斥：已在运行/停止过渡或在途请求时忽略重复触发。
+    if (phaseRef.current === 'running' || phaseRef.current === 'stopping') return
+    if (abortRef.current !== null) return
     const text = state.snapshot.text
     if (text.trim().length === 0) {
       dispatch({ type: 'reject', code: 'E_BAD_REQUEST' })
@@ -271,7 +289,6 @@ export function Card(props: CardProps) {
       stream: streaming,
       ...(state.direction.trim().length > 0 ? { direction: state.direction.trim() } : {}),
     }
-    abortRef.current?.abort()
     const controller = new AbortController()
     abortRef.current = controller
     dispatch({ type: 'start', request, at: Date.now() })
@@ -287,7 +304,11 @@ export function Card(props: CardProps) {
         controller.signal,
       )
     } catch (error) {
-      if (controller.signal.aborted) return
+      if (controller.signal.aborted) {
+        // 用户停止触发的 abort：交由 STOPPING → stopped 落定，不当作失败。
+        dispatch({ type: 'stopped' })
+        return
+      }
       const code = error instanceof ApiFailure ? error.code : 'E_INTERNAL'
       dispatch({ type: 'fail', code })
     } finally {
@@ -303,12 +324,72 @@ export function Card(props: CardProps) {
     streaming,
   ])
 
-  /** 中止当前请求。 */
+  /** 中止当前请求或取消倒计时。 */
   const stop = useCallback(() => {
+    if (phaseRef.current === 'countdown') {
+      // 取消倒计时：直接回 READY，不会自动开始。
+      dispatch({ type: 'stop' })
+      return
+    }
+    if (phaseRef.current !== 'running') return
+    // 先进入 STOPPING，abort 落定后由 start 的 catch 发 stopped 收尾。
+    dispatch({ type: 'stop' })
     abortRef.current?.abort()
     abortRef.current = null
-    dispatch({ type: 'stop' })
   }, [dispatch])
+
+  startRef.current = () => {
+    void start()
+  }
+
+  /**
+   * 首次打开时的布防：非空且 autoStart=true 时，按 countdownSeconds 进入倒计时或
+   * 立即开始；autoStart=false 停在 READY 等待手动开始。armedRef 保证只触发一次。
+   */
+  useEffect(() => {
+    if (armedRef.current || state.phase !== 'ready') return
+    armedRef.current = true
+    if (!autoStart) return
+    if (countdownSeconds > 0) {
+      dispatch({ type: 'armCountdown', endsAt: Date.now() + countdownSeconds * 1000 })
+    } else {
+      void startRef.current()
+    }
+  }, [autoStart, countdownSeconds, dispatch, state.phase])
+
+  /** 倒计时时钟：以截止时间戳重算剩余整秒，归零即发起请求。 */
+  useEffect(() => {
+    if (state.phase !== 'countdown' || state.countdownEndsAt === undefined) return
+    const deadline = state.countdownEndsAt
+    let timer: number | undefined
+    const tick = () => {
+      const left = deadline - Date.now()
+      setNow(Date.now())
+      if (left <= 0) {
+        void startRef.current()
+        return
+      }
+      // 贴着整秒边界刷新（上限 250ms），显示误差远小于 200ms。
+      timer = window.setTimeout(tick, Math.min(250, Math.max(50, left % 1000 || 250)))
+    }
+    tick()
+    return () => {
+      if (timer !== undefined) window.clearTimeout(timer)
+    }
+  }, [state.countdownEndsAt, state.phase])
+
+  /** 后台节流保护：回到前台时若倒计时已过期，不补发请求，转回 READY。 */
+  useEffect(() => {
+    if (state.phase !== 'countdown' || state.countdownEndsAt === undefined) return
+    const deadline = state.countdownEndsAt
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible' && Date.now() >= deadline) {
+        dispatch({ type: 'stop' })
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => document.removeEventListener('visibilitychange', onVisibility)
+  }, [dispatch, state.countdownEndsAt, state.phase])
 
   /** 复制当前结果。 */
   const copy = useCallback(() => {
@@ -360,7 +441,16 @@ export function Card(props: CardProps) {
   }, [state.templates, t, language])
   const version = selectedVersion(state)
   const running = state.phase === 'running'
-  const preview = running ? state.streamBuffer : (version?.text ?? '')
+  // 生成中（含 STOPPING 过渡）：沿用同一结果视图，避免停止瞬间内容闪空。
+  const generating = state.phase === 'running' || state.phase === 'stopping'
+  // 倒计时 / 运行 / 停止过渡期间锁定模板与方向。
+  const locked =
+    state.phase === 'countdown' || state.phase === 'running' || state.phase === 'stopping'
+  const countdownRemaining =
+    state.phase === 'countdown' && state.countdownEndsAt !== undefined
+      ? countdownRemainingSeconds(state.countdownEndsAt, now)
+      : 0
+  const preview = generating ? state.streamBuffer : (version?.text ?? '')
   const replaced = state.replacedAt !== undefined && clock - state.replacedAt < 2000
   const cardStyle: CSSProperties = {
     left: layout.left,
@@ -404,7 +494,7 @@ export function Card(props: CardProps) {
               id="dsh-po-template"
               className="dsh-po-select"
               value={state.templateId}
-              disabled={running || grouped.length === 0}
+              disabled={locked || grouped.length === 0}
               onChange={(event) => {
                 const next = state.templates.find((item) => item.id === event.target.value)
                 if (next === undefined) return
@@ -449,7 +539,7 @@ export function Card(props: CardProps) {
               type="text"
               value={state.direction}
               maxLength={MAX_DIRECTION_CHARS}
-              disabled={running}
+              disabled={locked}
               placeholder={t('direction.placeholder')}
               onChange={(event) => dispatch({ type: 'direction', direction: event.target.value })}
             />
@@ -483,12 +573,34 @@ export function Card(props: CardProps) {
             </div>
           ) : null}
 
-          {running ? (
+          {state.phase === 'countdown' ? (
+            <div className="dsh-po-card__section">
+              <div className="dsh-po-countdown" data-dsh-po-countdown="" aria-live="polite">
+                <span
+                  className={
+                    countdownRemaining <= 2
+                      ? 'dsh-po-countdown__number dsh-po-countdown__number--urgent'
+                      : 'dsh-po-countdown__number'
+                  }
+                >
+                  {countdownRemaining}
+                </span>
+                <span className="dsh-po-countdown__hint">{t('state.countdown')}</span>
+              </div>
+              <pre className="dsh-po-preview dsh-po-preview--original">{state.snapshot.text}</pre>
+            </div>
+          ) : null}
+
+          {generating ? (
             <div className="dsh-po-card__section">
               <div className="dsh-po-group-title">
                 <span>{t('state.runningGroup')}</span>
                 <span className="dsh-po-status">
-                  {stillGenerating ? t('state.stillGenerating') : t('state.running')}
+                  {state.phase === 'stopping'
+                    ? t('state.stopping')
+                    : stillGenerating
+                      ? t('state.stillGenerating')
+                      : t('state.running')}
                 </span>
               </div>
               <pre className="dsh-po-preview dsh-po-preview--result" aria-live="polite">
@@ -501,7 +613,7 @@ export function Card(props: CardProps) {
             <div className="dsh-po-card__section">
               {state.errorCode !== undefined ? (
                 <div className="dsh-po-banner" role="alert">
-                  {t(ERROR_I18N_KEY[state.errorCode], { max: maxInputChars })}
+                  {t('error.banner')}
                 </div>
               ) : null}
               <div className="dsh-po-group-title">
@@ -539,7 +651,24 @@ export function Card(props: CardProps) {
           ) : null}
         </div>
         <div className="dsh-po-card__footer">
-          {state.phase === 'empty' ? null : running ? (
+          {state.phase === 'empty' ? null : state.phase === 'countdown' ? (
+            <>
+              <button type="button" className="dsh-po-btn" onClick={stop}>
+                {t('action.stop')}
+              </button>
+              <button
+                type="button"
+                className="dsh-po-btn dsh-po-btn--primary"
+                onClick={() => void start()}
+              >
+                {t('action.startNow')}
+              </button>
+            </>
+          ) : state.phase === 'stopping' ? (
+            <button type="button" className="dsh-po-btn" disabled>
+              {t('state.stopping')}
+            </button>
+          ) : running ? (
             <button type="button" className="dsh-po-btn" onClick={stop}>
               {t('action.stop')}
             </button>
