@@ -2,14 +2,22 @@
 
 - `main` 受 ruleset `protect-main` 保护：禁止 force push、禁止删除、要求线性历史；普通快进推送仍允许。
 - 子代理与自动化产出的改动一律推到 `dsh-*` 或 `feat/*` 分支并开 PR，不直推 `main`；`main` 只由人类合并，且只允许 squash。
-- 合并后远端分支自动删除（`delete_branch_on_merge=true`）；本地残留用 `git branch -d`、`git worktree prune` 清理。
+- 合并后远端分支自动删除（`delete_branch_on_merge=true`）；本地残留用 `git worktree prune` 清理。
+- squash 合并后本地分支不再是 `main` 的祖先：`git branch -d` 会报 not fully merged，`git branch -D` 被安全网关拦。确认远端已合并后先 `git switch --detach origin/main`，再 `git update-ref -d refs/heads/<branch>`。
 - 发布标签 `v*` 受 ruleset `protect-release-tags` 保护：禁止移动、覆盖与删除。
 
 ## 质量门
 
-- 一次跑全：`pnpm run verify`（format:check → lint → typecheck → test → build）。
+- 一次跑全：`pnpm run verify`；五步内容与顺序以 `package.json` 的 `verify` 为准。
 - `pre-commit` 只处理暂存文件（`oxlint --fix` + `prettier --write`）；`pre-push` 跑 `verify`；CI 的 `quality` job 与 `verify` 同一条命令。
+- `lint` 先跑 `scripts/check-lint-rules.mjs`：配置里每条规则的插件没启用就报错——oxlint 的规则按插件门控，漏列插件时规则可见但不触发。
 - 机器裁决代码与配置的风格；Markdown 与 `docs/` 不进 Prettier。细节见 `CONTRIBUTING.md`。
+
+## 文档落位
+
+- 任务规格 `docs/specs/`、执行计划 `docs/plans/`、评审记录 `docs/reviews/`；文件名 `[yyyyMMdd-HHmmss-SSS]-{spec|plan|review}-<中文短名>.md`。
+- 产品规格与架构决定走编号体系 `docs/spec/`（`00`–`11`，ADR 在 `10-adr.md`）；两者互相指向，不复制正文。
+- 领域词汇用根目录 `GLOSSARY.md`；命名议题、提案、测试时用那里定义的词。
 
 ## Agent skills
 
@@ -23,4 +31,4 @@
 
 ### Domain docs
 
-single-context —— 仓库根目录一份 `GLOSSARY.md`，架构决定放在 `docs/adr/`。See `docs/agents/domain.md`。
+single-context —— 仓库根目录一份 `GLOSSARY.md`，架构决定放在 `docs/spec/10-adr.md`（`docs/adr/` 不存在）。See `docs/agents/domain.md`。

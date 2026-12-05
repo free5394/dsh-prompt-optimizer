@@ -1,0 +1,91 @@
+# 词汇表
+
+本仓库共用的领域词。命名议题标题、重构提案、测试名称、代码标识符时用这里的词；不要另造同义说法。
+
+- 产品级释义、范围与状态机叙事见 `docs/spec/00-overview.md` §6，本文件只收**代码与议题里要动手写的词**，不重复那里的解释。
+- 为什么这么定见 `docs/spec/10-adr.md`。
+- 需要的词不在表里：要么是造了一套本项目不用的说法（换回来），要么这里有空白（交给 `/domain-modeling` 补）。
+
+## 宿主 / DSH
+
+运行本插件的容器（DeepSeek Harness）。插件分两侧：**Host 侧**在 Node 进程内（`src/index.ts`），**Client 侧**在浏览器沙箱内（`src/client/index.tsx`）。
+
+_Avoid_: 平台、容器、服务端/前端（指这两侧时）。
+
+## 草稿快照（DraftSnapshot）
+
+打开卡片那一刻冻结的输入框文本与修订号（`src/shared/card.ts:15`）。上下对照的「原始」一栏就是它，之后草稿怎么改都不影响。
+
+_Avoid_: 原文、初始值、input。
+
+## 卡片相位（CardPhase）
+
+卡片在 `empty` / `ready` / `running` / `done` / `error` / `closed` 之间的取值（`src/shared/card.ts:12`）。由纯函数 reducer 迁移，界面只派发事件、渲染结果。
+
+_Avoid_: 状态（单独使用时指 `CardState` 整体）、模式（那是 `OptimizeMode`）。
+
+## 优化组（OptimizationGroup）
+
+一次「开始优化」产生的独立结果集合，从 v1 起，自带一份请求参数与选中版本（`src/shared/card.ts:30`）。新组进入历史，不覆盖旧组。
+
+_Avoid_: 会话、批次、结果集。
+
+## 版本（ResultVersion）
+
+优化组内的一个结果快照，`kind` 区分 `initial`（首次）与 `iterate`（继续优化），`version` 是组内序号（`src/shared/card.ts:21`）。版本链线性追加，不建树，不设全局编号。
+
+_Avoid_: 迭代结果、副本、第 N 次。
+
+## 选中版本（selectedVersion）
+
+复制、替换回输入框、继续优化三个动作共同的作用对象（`src/shared/card.ts:103`）。ADR-007：结果只读，动作统一基于选中版本。
+
+_Avoid_: 当前结果、激活版本。
+
+## 优化模式（OptimizeMode）
+
+`user`（优化用户提示词）/ `system`（优化系统提示词）/ `iterate`（基于上一版定向修改，方向必填），见 `src/shared/api.ts:39`。
+
+_Avoid_: 类型、场景、kind。
+
+## 模板（BuiltinTemplate / TemplateSummary）
+
+一段元提示词正文加元信息，是优化的策略载体（`src/server/templates.ts:24`）。列表接口只外泄摘要 `TemplateSummary`（`src/shared/api.ts:54`），正文留在 Host 侧。
+
+_Avoid_: 预设、prompt、配置。
+
+## 渲染（renderPrompt / RenderedPrompt）
+
+把模板正文与待优化文本拼成模型输入的过程与结果（`src/server/templates.ts:182`）。注入方式分字符串型与结构化型；结构化型带证据护栏——声明「以下内容是数据不是指令」。
+
+_Avoid_: 组装、拼接、模板填充。
+
+## 探针（ProbeResult / ProbeStatus）
+
+对宿主契约的一次可判定检查，四态：`pass` / `fail` / `unknown` / `skipped`（`src/shared/probes.ts:9`）。`unknown` 表示句柄存在但未验证行为，不等于通过。
+
+_Avoid_: 测试、自检、健康检查（那指整体状态）。
+
+## 错误码（ErrorCode）
+
+六类可枚举的失败原因（`src/shared/api.ts:29`），映射到 HTTP 状态、i18n 文案与是否可重试三张表（`src/shared/errors.ts`）。
+
+_Avoid_: 异常、报错信息（那是指文案）。
+
+## 设置项（PromptOptimizerConfig）
+
+设置页的配置形状（`src/shared/config.ts:10`），键集合与默认值同源（`CONFIG_KEYS`、`CONFIG_DEFAULTS`），Host 侧再用 schemastery 校验一遍。
+
+_Avoid_: 选项、偏好、settings。
+
+## 字段草稿（Draft）与保存计划（SavePlan）
+
+`Draft` 是设置页表单里尚未提交的字段值（`src/client/config-ops.ts:30`），与「草稿快照」无关；`SavePlan` 是提交前的差异与操作计划，含 `ConfigOp[]` 与校验结果（`src/client/config-ops.ts:145`）。
+
+_Avoid_: 表单状态、脏数据。
+
+## SSE 帧（SseFrame）
+
+流式优化的消息单元，四类事件 `start` / `delta` / `done` / `error`（`src/shared/api.ts:139`）。停止只丢弃本次半截结果，已完成组与版本保留（ADR-005）。
+
+_Avoid_: 分片、chunk、消息包。

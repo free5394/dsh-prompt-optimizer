@@ -14,10 +14,10 @@
 
 | 命令 | 作用 | 量级 |
 | --- | --- | --- |
-| `pnpm run verify` | 一次跑完全部门禁：format:check → lint → typecheck → test → build | 约 5 s |
+| `pnpm run verify` | 一次跑完全部门禁（五步，定义见 `package.json`） | 约 5 s |
 | `pnpm run format` | 全量格式化（按 `.prettierignore` 限定范围） | 约 1 s |
 | `pnpm run format:check` | 只检查不修改，CI 与 `verify` 用的就是它 | 约 1.5 s |
-| `pnpm run lint` | oxlint（`src`、`test`、`scripts`） | 约 0.1 s |
+| `pnpm run lint` | 规则自检 + oxlint（`src`、`test`、`scripts`） | 约 0.8 s |
 | `pnpm run typecheck` | `tsc --noEmit` | 约 1 s |
 | `pnpm test` | `node --test` 跑 `test/*.test.ts` | 约 0.8 s |
 | `pnpm run build` | `dist/index.js` 与 `dist/client.js` | 约 1.9 s |
@@ -62,6 +62,7 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 
 - `.github/workflows/quality.yml` 在 push 到 `main` 与**指向 `main` 的** PR 上跑 `pnpm install --frozen-lockfile` 加 `pnpm run verify`（`HUSKY=0`，跳过钩子安装）。指向其它基线的 PR 不触发。
 - PR 合入前以 `quality` 通过为准；`main` 由人合并、只允许 squash。子代理与自动化的产出走 `dsh-*` / `feat/*` 分支 + PR，不直推 `main`（ruleset 仍允许普通快进推送，但不要这样做）。
+- 检出不用 `actions/checkout`：本仓库是 SHA-256 对象格式，它先 `git init`（sha1）再 fetch，直接失败。工作流改用 `git clone --depth=1 --branch`，原因写在 `.github/workflows/quality.yml` 的注释里。
 
 ## 加依赖
 
@@ -77,7 +78,7 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 | `src/client` | 浏览器端：卡片、配置表单、API 封装 |
 | `src/shared` | 两端共享：事件、渲染、配置、错误 |
 | `test` | `node:test` 测试，`*.test.ts` |
-| `scripts` | 构建脚本与手动探针 |
+| `scripts` | 构建脚本、手动探针与门禁自检（`check-lint-rules.mjs`） |
 | `docs/specs`、`docs/plans` | 为什么、怎么改 |
 | `docs/spec` | 编号体系的产品规格归档 |
 | `docs/reviews`、`docs/analysis` | 审核记录与勘察结论 |
