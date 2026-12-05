@@ -43,6 +43,8 @@ const bins = {
   oxlint: resolveBin('oxlint', 'bin/oxlint'),
   tsc: resolveBin('typescript', 'bin/tsc'),
   rulesGate: join(repoRoot, 'scripts', 'check-lint-rules.mjs'),
+  stylesGate: join(repoRoot, 'scripts', 'check-styles-indent.mjs'),
+  localeGate: join(repoRoot, 'scripts', 'check-locale-keys.mjs'),
 }
 
 function run(bin, args) {
@@ -156,6 +158,49 @@ function main() {
   // 7. 规则自检: 真实配置通过（回归，别把正常配置判红）
   const realRun = run(bins.rulesGate, [])
   check('规则自检放行真实配置', realRun.status === 0, `exit=${realRun.status}`)
+
+  // 8. 样式缩进: 2 空格放行
+  const stylesGood = fixture(
+    'styles-good.ts',
+    'export const STYLES = `\n.a {\n  color: red;\n}\n`\n',
+  )
+  const stylesGoodRun = run(bins.stylesGate, ['--file', stylesGood])
+  check('样式缩进层放行 2 空格缩进', stylesGoodRun.status === 0, `exit=${stylesGoodRun.status}`)
+
+  // 9. 样式缩进: 4 空格被拦（模板字符串逃过 prettier 与 .editorconfig 的那类）
+  const stylesBad = fixture(
+    'styles-bad.ts',
+    'export const STYLES = `\n.a {\n    color: red;\n}\n`\n',
+  )
+  const stylesBadRun = run(bins.stylesGate, ['--file', stylesBad])
+  check(
+    '样式缩进层拦下 4 空格缩进',
+    stylesBadRun.status !== 0 && /第 3 行/.test(stylesBadRun.output),
+    `exit=${stylesBadRun.status}`,
+  )
+
+  // 10+11. 文案键: 与文档对得上就放行，有未登记的新键就拦下
+  const docOk = fixture('docs-ok.md', '| `a.b` | 中文 | English |\n')
+  const localeZhOk = fixture('zh-ok.json', '{"a.b":"中文"}')
+  const localeEnOk = fixture('en-ok.json', '{"a.b":"English"}')
+  const localeArgs = ['--zh', localeZhOk, '--en', localeEnOk, '--doc', docOk]
+  const localeOkRun = run(bins.localeGate, localeArgs)
+  check('文案键层放行已登记键', localeOkRun.status === 0, `exit=${localeOkRun.status}`)
+
+  const localeZhNew = fixture('zh-new.json', '{"a.b":"中文","a.new":"新文案"}')
+  const localeNewRun = run(bins.localeGate, [
+    '--zh',
+    localeZhNew,
+    '--en',
+    localeEnOk,
+    '--doc',
+    docOk,
+  ])
+  check(
+    '文案键层拦下未登记的新键',
+    localeNewRun.status !== 0 && /a\.new/.test(localeNewRun.output),
+    `exit=${localeNewRun.status}`,
+  )
 }
 
 let crashed = null
