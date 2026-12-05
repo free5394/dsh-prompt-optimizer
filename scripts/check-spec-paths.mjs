@@ -20,7 +20,7 @@
  * `docs/specs/` 是某一次工作的记录，其中的路径反映当时状态，不该被后来者改写。
  */
 
-import { readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -70,12 +70,14 @@ function main() {
       if (PLANNED_MARKERS.some((marker) => line.includes(marker))) continue
 
       for (const path of candidatePaths(line)) {
-        checked += 1
-        try {
-          readFileSync(join(repoRoot, path))
-        } catch {
+        const full = join(repoRoot, path)
+        if (!existsSync(full)) {
           problems.push(`docs/spec/${name}:${index + 1} 指向 ${path}，但该文件不存在`)
+          continue
         }
+        // 目录引用（如 `src/client`）不是源码文件，不算一处检查项。
+        if (!statSync(full).isFile()) continue
+        checked += 1
       }
     }
   }

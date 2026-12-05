@@ -357,7 +357,7 @@ function streamResponse(input: {
       return
     }
     if (state.failure !== undefined) {
-      const code: ErrorCode = state.failure.code === 'E_ABORTED' ? 'E_ABORTED' : 'E_MODEL_FAILED'
+      const code: ErrorCode = state.failure.code
       const error: SseError = {
         requestId,
         code,

@@ -102,7 +102,7 @@ export async function prepareOptimize(
 }
 
 /** 聚合后的文本与用量。 */
-export interface CollectedText {
+export interface CollectedCompletion {
   readonly text: string
   readonly usage?: { readonly inputTokens?: number; readonly outputTokens?: number }
   /** 流内失败；正常结束为 undefined。 */
@@ -117,7 +117,7 @@ export interface CollectedText {
  */
 export interface CompletionState {
   text: string
-  usage?: CollectedText['usage']
+  usage?: CollectedCompletion['usage']
   failure?: OptimizeError
 }
 
@@ -136,7 +136,7 @@ export function applyChunk(state: CompletionState, chunk: LlmStreamChunk): Compl
  */
 export async function collectCompletion(
   chunks: AsyncIterable<LlmStreamChunk>,
-): Promise<CollectedText> {
+): Promise<CollectedCompletion> {
   const state: CompletionState = { text: '' }
   try {
     for await (const chunk of chunks) applyChunk(state, chunk)

@@ -74,7 +74,7 @@ function walk(dir, out = []) {
 function locate(repoRootPath, file, text, index) {
   const rel = relative(repoRootPath, file).replaceAll('\\', '/')
   const line = text.slice(0, index).split('\n').length
-  return { where: `${rel}:${line}`, rel, line }
+  return `${rel}:${line}`
 }
 
 /**
@@ -93,7 +93,7 @@ function collectImports(repoRootPath) {
     let match
     while ((match = TYPE_IMPORT_PATTERN.exec(text)) !== null) {
       if (match[1].startsWith(HOST_SCOPE)) {
-        addHit(typeOnly, match[1], locate(repoRootPath, file, text, match.index).where)
+        addHit(typeOnly, match[1], locate(repoRootPath, file, text, match.index))
       }
     }
 
@@ -101,7 +101,7 @@ function collectImports(repoRootPath) {
       pattern.lastIndex = 0
       while ((match = pattern.exec(text)) !== null) {
         if (!match[1].startsWith(HOST_SCOPE)) continue
-        addHit(value, match[1], locate(repoRootPath, file, text, match.index).where)
+        addHit(value, match[1], locate(repoRootPath, file, text, match.index))
       }
     }
   }

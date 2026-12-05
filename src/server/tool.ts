@@ -6,7 +6,7 @@
  * `tool-host.ts` 里，只有它依赖 `@deepseek-ai/dsh-tools` 与 `@deepseek-ai/dsh-error`。
  *
  * 与卡片（`POST /dsh-prompt-optimizer/optimize`）共用同一条管线：参数校验
- * `checkOptimizeBody`、模板与模型解析 `prepareOptimize`、文本聚合 `collectText`
+ * `checkOptimizeBody`、模板与模型解析 `prepareOptimize`、文本聚合 `collectCompletion`
  * 都来自 `optimize.ts` / `pipeline.ts`。契约见 `docs/spec/04-api.md` §7。
  */
 
