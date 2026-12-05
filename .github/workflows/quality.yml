@@ -18,7 +18,13 @@ jobs:
   quality:
     runs-on: ubuntu-latest
     steps:
+      # 本仓库是 SHA-256 对象格式，GitHub 不为 PR 提供可按裸 SHA 抓取的 merge 提交：
+      # 默认 checkout 会去 fetch +<sha>:refs/remotes/pull/N/merge，报 couldn't find remote ref。
+      # 因此按分支名抓取（PR 取 head 分支，push 取被推的分支），校验的是分支头而非合并结果。
       - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          ref: ${{ github.head_ref || github.ref_name }}
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
