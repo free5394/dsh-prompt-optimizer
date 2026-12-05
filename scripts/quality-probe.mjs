@@ -16,6 +16,10 @@
  * 不覆盖三层，理由写在 CONTRIBUTING.md：test 与 build（输入是本仓库的测试与源码，
  * 造必失败的断言只能证明 `node --test` 自己会红）、以及 pre-commit「只改暂存文件」
  * 与 CI 命令序列——那两条要真跑 git 提交，属于集成行为，仍靠流程与 CI 现场保证。
+ *
+ * 第 8–11 项验的是 `scripts/check-host-deps.mjs` 本身：造两份坏夹具证明它拦得住
+ * 两类历史 bug（漏 external、值导入标 optional），再用一份好夹具与真实仓库证明
+ * 它不误判。
  */
 
 import { spawnSync } from 'node:child_process'
@@ -43,6 +47,7 @@ const bins = {
   oxlint: resolveBin('oxlint', 'bin/oxlint'),
   tsc: resolveBin('typescript', 'bin/tsc'),
   rulesGate: join(repoRoot, 'scripts', 'check-lint-rules.mjs'),
+  hostDepsGate: join(repoRoot, 'scripts', 'check-host-deps.mjs'),
 }
 
 function run(bin, args) {
@@ -156,6 +161,59 @@ function main() {
   // 7. 规则自检: 真实配置通过（回归，别把正常配置判红）
   const realRun = run(bins.rulesGate, [])
   check('规则自检放行真实配置', realRun.status === 0, `exit=${realRun.status}`)
+
+  // 8–11. 宿主包一致性：同一类 bug 踩过两次（optional peer、漏 external），各造一次
+  const hostDepsFixture = (name, { peerOptional = false, externals = true } = {}) => {
+    const dir = join(workDir, name)
+    mkdirSync(join(dir, 'src'), { recursive: true })
+    mkdirSync(join(dir, 'scripts'), { recursive: true })
+    writeFileSync(
+      join(dir, 'package.json'),
+      JSON.stringify({
+        name: 'fixture',
+        peerDependencies: { '@deepseek-ai/dsh-tools': '>=0.2.2-rc.5' },
+        ...(peerOptional
+          ? { peerDependenciesMeta: { '@deepseek-ai/dsh-tools': { optional: true } } }
+          : {}),
+        devDependencies: { '@deepseek-ai/dsh-tools': '0.2.2-rc.5' },
+      }),
+      'utf8',
+    )
+    writeFileSync(
+      join(dir, 'scripts', 'build.mjs'),
+      `const SERVER_EXTERNALS = [${externals ? "'@deepseek-ai/dsh-tools'" : ''}]\nexport { SERVER_EXTERNALS }\n`,
+      'utf8',
+    )
+    writeFileSync(
+      join(dir, 'src', 'entry.ts'),
+      "import { defineTool } from '@deepseek-ai/dsh-tools'\nexport const tool = defineTool\n",
+      'utf8',
+    )
+    return dir
+  }
+
+  const missingExternal = hostDepsFixture('host-deps-missing-external', { externals: false })
+  const externalRun = run(bins.hostDepsGate, ['--root', missingExternal])
+  check(
+    '宿主包一致性拦下「漏进 SERVER_EXTERNALS」',
+    externalRun.status !== 0 && /SERVER_EXTERNALS/.test(externalRun.output),
+    `exit=${externalRun.status}`,
+  )
+
+  const optionalPeer = hostDepsFixture('host-deps-optional-peer', { peerOptional: true })
+  const optionalRun = run(bins.hostDepsGate, ['--root', optionalPeer])
+  check(
+    '宿主包一致性拦下「值导入却标 optional peer」',
+    optionalRun.status !== 0 && /optional/.test(optionalRun.output),
+    `exit=${optionalRun.status}`,
+  )
+
+  const consistent = hostDepsFixture('host-deps-ok')
+  const consistentRun = run(bins.hostDepsGate, ['--root', consistent])
+  check('宿主包一致性放行一致声明', consistentRun.status === 0, `exit=${consistentRun.status}`)
+
+  const hostDepsReal = run(bins.hostDepsGate, [])
+  check('宿主包一致性放行真实仓库', hostDepsReal.status === 0, `exit=${hostDepsReal.status}`)
 }
 
 let crashed = null
