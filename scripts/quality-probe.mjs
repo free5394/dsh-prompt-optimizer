@@ -1,0 +1,159 @@
+#!/usr/bin/env node
+/**
+ * 质量门自检：逐层证明每一层真的能拦住问题。
+ *
+ * 规格 `docs/specs/20261205-005929-896-spec-代码质量管理.md` 的 Testing Decisions
+ * 第 2 条要求「每一层都能独立失败」，原先写在文档里让人手工跑。这里把它变成一条
+ * 命令：在 `.scratch/quality-probe/<pid>/` 里造违规夹具，逐层跑，任何一层拦不住就
+ * 整体失败。
+ *
+ * 判定只依赖退出码与「文件被改成什么」，不看工具版本、不比对格式化字节。
+ * 不碰仓库内任何被跟踪文件；临时目录用完即删。
+ *
+ * 不覆盖 test 与 build 两层：那两层的输入是本仓库的测试与源码，造一个必失败的
+ * 断言只能证明 `node --test` 自己会红，不表达本仓库门禁的任何信息。
+ */
+
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const require = createRequire(import.meta.url)
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const workDir = join(repoRoot, '.scratch', 'quality-probe', String(process.pid))
+
+/** 解析依赖包里的可执行脚本，统一用当前 node 跑，避开 shell 与 .cmd 差异。 */
+function resolveBin(pkg, subpath) {
+  try {
+    return require.resolve(`${pkg}/${subpath}`)
+  } catch {
+    const pkgDir = dirname(require.resolve(`${pkg}/package.json`))
+    return join(pkgDir, subpath)
+  }
+}
+
+const bins = {
+  prettier: resolveBin('prettier', 'bin/prettier.cjs'),
+  oxlint: resolveBin('oxlint', 'bin/oxlint'),
+  tsc: resolveBin('typescript', 'bin/tsc'),
+  rulesGate: join(repoRoot, 'scripts', 'check-lint-rules.mjs'),
+}
+
+function run(bin, args) {
+  const result = spawnSync(process.execPath, [bin, ...args], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    env: { ...process.env, FORCE_COLOR: '0' },
+  })
+  return {
+    status: result.status,
+    output: `${result.stdout ?? ''}${result.stderr ?? ''}`,
+  }
+}
+
+const results = []
+function check(name, ok, detail) {
+  results.push({ name, ok })
+  const mark = ok ? 'ok  ' : 'FAIL'
+  console.log(`${mark} ${name}${detail ? `  — ${detail}` : ''}`)
+}
+
+function fixture(name, content) {
+  const path = join(workDir, name)
+  writeFileSync(path, content, 'utf8')
+  return path
+}
+
+function main() {
+  mkdirSync(workDir, { recursive: true })
+
+  // prettier 的忽略清单里含 .scratch/，夹具在这里会被跳过——显式给一个空的 ignore-path
+  const ignorePath = join(workDir, 'no-ignore')
+  writeFileSync(ignorePath, '', 'utf8')
+  const prettierArgs = ['--config', join(repoRoot, '.prettierrc.json'), '--ignore-path', ignorePath]
+
+  // 1. format: 好格式通过
+  const good = fixture('good.ts', 'export const value = 1\n')
+  const goodRun = run(bins.prettier, ['--check', ...prettierArgs, good])
+  check('format 层放行已格式化文件', goodRun.status === 0, `exit=${goodRun.status}`)
+
+  // 2. format: 坏格式被拦
+  const ugly = fixture('ugly.ts', 'export function ugly() {\n    return "double quoted"\n}\n')
+  const uglyRun = run(bins.prettier, ['--check', ...prettierArgs, ugly])
+  check('format 层拦下未格式化文件', uglyRun.status !== 0, `exit=${uglyRun.status}`)
+
+  // 3. lint: 语义问题不会被静默放过
+  const looseEqual = fixture(
+    'loose-equal.ts',
+    'export function same(a: number, b: number): boolean {\n  return a == b\n}\n',
+  )
+  const lintRun = run(bins.oxlint, ['-c', join(repoRoot, '.oxlintrc.json'), looseEqual])
+  check(
+    'lint 层拦下 a == b（eqeqeq）',
+    lintRun.status !== 0 && /eqeqeq/.test(lintRun.output),
+    `exit=${lintRun.status}`,
+  )
+
+  // 4. lint: 能自动修的那类确实被改了
+  const reassigned = fixture(
+    'never-reassigned.ts',
+    'export function scale(): number {\n  let base = 10\n  return base * 2\n}\n',
+  )
+  const fixRun = run(bins.oxlint, ['--fix', '-c', join(repoRoot, '.oxlintrc.json'), reassigned])
+  const fixedText = readFileSync(reassigned, 'utf8')
+  check(
+    'lint 层把 let 改成 const',
+    /const base = 10/.test(fixedText) && !/\blet sum\b/.test(fixedText),
+    `exit=${fixRun.status}`,
+  )
+
+  // 5. typecheck: 类型错误被拦
+  const badType = fixture('bad-type.ts', 'export const count: number = "not a number"\n')
+  const tscRun = run(bins.tsc, ['--noEmit', '--strict', '--target', 'ES2022', badType])
+  check('typecheck 层拦下类型错误', tscRun.status !== 0, `exit=${tscRun.status}`)
+
+  // 6. 规则自检: 插件没加载时报错
+  const blindConfig = join(workDir, 'blind.oxlintrc.json')
+  writeFileSync(
+    blindConfig,
+    JSON.stringify({
+      plugins: ['react'],
+      rules: { 'typescript/ban-ts-comment': 'error' },
+    }),
+    'utf8',
+  )
+  const blindRun = run(bins.rulesGate, ['--config', blindConfig])
+  check(
+    '规则自检拦下「插件没加载」',
+    blindRun.status !== 0 && /typescript/.test(blindRun.output),
+    `exit=${blindRun.status}`,
+  )
+
+  // 7. 规则自检: 真实配置通过（回归，别把正常配置判红）
+  const realRun = run(bins.rulesGate, [])
+  check('规则自检放行真实配置', realRun.status === 0, `exit=${realRun.status}`)
+}
+
+let crashed = null
+try {
+  main()
+} catch (error) {
+  crashed = error
+} finally {
+  rmSync(workDir, { recursive: true, force: true })
+}
+
+const failed = results.filter((item) => !item.ok)
+if (crashed) {
+  console.error(`[quality-probe] 未预期的失败：${crashed.stack ?? crashed.message}`)
+  process.exit(1)
+}
+if (failed.length > 0) {
+  console.error(
+    `[quality-probe] ${failed.length}/${results.length} 项没拦住：${failed.map((item) => item.name).join('；')}`,
+  )
+  process.exit(1)
+}
+console.log(`[quality-probe] ${results.length} 项全部按预期：每层拦得住，正常配置不被误判`)

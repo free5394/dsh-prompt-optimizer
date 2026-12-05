@@ -37,3 +37,7 @@ jobs:
           HUSKY: 0
       - name: verify
         run: pnpm run verify
+
+      # 门禁自检：造违规夹具证明每一层都拦得住，避免「配置看着对、实际不生效」
+      - name: 门禁自检
+        run: pnpm run probe:quality

@@ -23,7 +23,11 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const configPath = join(repoRoot, '.oxlintrc.json')
+const configArgIndex = process.argv.indexOf('--config')
+const configPath =
+  configArgIndex > -1 && process.argv[configArgIndex + 1]
+    ? resolve(process.cwd(), process.argv[configArgIndex + 1])
+    : join(repoRoot, '.oxlintrc.json')
 
 /** 声明 `plugins` 时仍然生效的插件：eslint 的内建 js 规则。实测见文件头。 */
 const IMPLICIT_PLUGINS = new Set(['eslint'])
