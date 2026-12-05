@@ -45,11 +45,13 @@ export interface LocalizedSlotProps extends SessionSlotProps {
   readonly config?: () => RuntimeConfig
 }
 
-/** 客户端需要的配置子集。 */
+/** 客户端需要的配置子集；倒计时相关字段驱动卡片首次打开时的自动开始。 */
 export interface RuntimeConfig {
   readonly maxInputChars: number
   readonly defaultTemplateId: string
   readonly stream: boolean
+  readonly countdownSeconds: number
+  readonly autoStart: boolean
 }
 
 /** 槽位注册选项；只声明本插件用到的字段。 */

@@ -83,6 +83,30 @@ describe('parseDraft', () => {
     assert.equal(result.ok, false)
   })
 
+  it('倒计时秒数 0–60 合法，越界与小数报 invalidNumber', () => {
+    const ok0 = parseDraft({ ...draftFromConfig(config()), countdownSeconds: '0' })
+    assert.equal(ok0.ok, true)
+    if (ok0.ok) assert.equal(ok0.value.countdownSeconds, 0)
+
+    const ok60 = parseDraft({ ...draftFromConfig(config()), countdownSeconds: '60' })
+    assert.equal(ok60.ok, true)
+
+    const over = parseDraft({ ...draftFromConfig(config()), countdownSeconds: '61' })
+    assert.equal(over.ok, false)
+    if (over.ok) return
+    assert.equal(over.issue.key, 'config.invalidNumber')
+    if (over.issue.key !== 'config.invalidNumber') return
+    assert.equal(over.issue.field, 'countdownSeconds')
+    assert.equal(over.issue.min, 0)
+    assert.equal(over.issue.max, 60)
+
+    assert.equal(parseDraft({ ...draftFromConfig(config()), countdownSeconds: '5.5' }).ok, false)
+    assert.deepEqual(
+      parseDraft({ ...draftFromConfig(config()), countdownSeconds: '' }).ok ? {} : { ok: false },
+      { ok: false },
+    )
+  })
+
   it('模型格式非法报 invalidModel', () => {
     const result = parseDraft({ ...draftFromConfig(config()), modelOverride: 'deepseek-chat' })
     assert.equal(result.ok, false)

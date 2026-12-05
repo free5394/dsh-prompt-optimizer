@@ -351,4 +351,28 @@ export const STYLES = `
   font-size: 12px;
   text-decoration: underline;
 }
+.dsh-po-countdown {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  text-align: center;
+}
+.dsh-po-countdown__number {
+  font-size: 32px;
+  line-height: 1;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-primary);
+  transition: color 150ms ease;
+}
+.dsh-po-countdown__number--urgent {
+  color: var(--dsw-alias-state-error-primary);
+}
+.dsh-po-countdown__hint {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
 `

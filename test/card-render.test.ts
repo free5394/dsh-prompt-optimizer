@@ -106,6 +106,8 @@ async function mount(draft: string) {
         initialTemplateId: 'user-basic',
         maxInputChars: 20_000,
         streaming: true,
+        countdownSeconds: 0,
+        autoStart: false,
         onClose: () => undefined,
       }),
     )
