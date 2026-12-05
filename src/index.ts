@@ -337,7 +337,7 @@ export function apply(ctx: HostContext, config?: unknown): void {
  */
 function registerTool(ctx: HostContext, deps: RouteDeps): void {
   ctx.inject(['tools'], (scope) => {
-    const tools = scope.get?.('tools') as ToolsLike | undefined
+    const tools = readService(scope, 'tools') as ToolsLike | undefined
     if (tools === undefined) return
     scope.effect(
       () => tools.register(createOptimizeTool(deps)),

@@ -49,7 +49,7 @@
 ## §3 工具注册
 
 - 注册 API：`ctx.tools.register(definition, options?)`，返回卸载函数。
-- **注册时机**：`tools` 服务可能晚于插件就绪。用 `ctx.inject(['tools'], (scope) => …)` 等它就绪（`cordis/lib/types/registry.d.ts:101-109`，是 `ctx.plugin({ inject, apply })` 的简写），在回调里 `scope.effect(() => scope.get('tools').register(def))`：服务变化时 Cordis 卸载并重跑，注销由 effect 接管。不要放进 `export const inject`——那样服务缺失会让整插件不加载，连带 HTTP 路由一起没有。
+- **注册时机**：`tools` 服务可能晚于插件就绪。用 `ctx.inject(['tools'], (scope) => …)` 等它就绪（`cordis/lib/types/registry.d.ts:101-109`，是 `ctx.plugin({ inject, apply })` 的简写），在回调里 `scope.effect(() => scope.get('tools').register(def))`：服务变化时 Cordis 卸载并重跑，注销由 effect 接管。不要放进 `export const inject`——那样服务缺失会让整插件不加载，连带 HTTP 路由一起没有。取服务统一走本仓库的 `readService(scope, name)`（`src/index.ts`，就是 `scope.get?.(name)` 的薄包装，缺失返回 `undefined`），别在每处直接 `scope.get?.()`。
 - `parameters` 与 `output.schema` 使用 **JSON Schema 风格**（非 zod）；`execute(args, exec)` 返回 `unknown`；`output.render(args, value)` 返回 `ContentBlock[]`。
 - 推荐用 `defineTool()` 获得类型推导：`DSH/dsh-tools/lib/types/schema.d.ts:248`。
 - 完整样例：`DSH/dsh-tool-todo/src/index.ts:136-189`（含参数、输出、渲染）。

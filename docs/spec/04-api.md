@@ -217,16 +217,15 @@ X-Accel-Buffering: no
 
 ### 7.1 定义
 
-| 项            | 内容                                                                                                                                                      |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`        | `optimize_prompt`                                                                                                                                         |
-| `description` | 优化一段提示词，返回改写后的完整文本。适用于用户明确要求「优化/改写提示词」的场景；不要用它改写普通对话内容。                                             |
-| 注册方式      | `ctx.inject(['tools'], (scope) => scope.effect(() => scope.get('tools').register(definition)))`：`tools` 是惰性依赖，服务就绪后才注册，卸载由 effect 接管 |
-| 执行语义      | 与 HTTP `/optimize` 共用模板解析与模型调用；内部固定 `stream=false`，用 `collectCompletion` 聚合完整文本后一次返回                                        |
-| 聚合边界      | 聚合逻辑在 `pipeline.ts` 的 `applyChunk(state, chunk)`：一次性响应走 `collectCompletion`，流式响应逐帧转发但累积同样走它                                  |
-| 失败表达      | 抛 `HarnessError(message, code)`，`code` 取 §6 码表；意外异常兜成 `E_INTERNAL`                                                                            |
-| 并发与取消    | 声明 `isConcurrencySafe`，并把 `exec.signal` 转发给模型调用；取消抛 `E_ABORTED`                                                                           |
-| 副作用        | 无文件写入、无网络（除模型调用）、不修改会话草稿                                                                                                          |
+| 项            | 内容                                                                                                                                                                                                       |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`        | `optimize_prompt`                                                                                                                                                                                          |
+| `description` | 优化一段提示词，返回改写后的完整文本。适用于用户明确要求「优化/改写提示词」的场景；不要用它改写普通对话内容。                                                                                              |
+| 注册方式      | `ctx.inject(['tools'], (scope) => …)`：`tools` 是惰性依赖，服务就绪后经 `readService(scope, 'tools')` 取到再 `effect` 注册，卸载由 effect 接管                                                             |
+| 执行语义      | 与 HTTP `/optimize` 共用模板解析与模型调用；内部固定 `stream=false`，用 `collectCompletion` 聚合完整文本后一次返回；聚合逻辑在 `pipeline.ts` 的 `applyChunk(state, chunk)`，流式响应逐帧转发但累积同样走它 |
+| 失败表达      | 抛 `HarnessError(message, code)`，`code` 取 §6 码表；意外异常兜成 `E_INTERNAL`                                                                                                                             |
+| 并发与取消    | 声明 `isConcurrencySafe`，并把 `exec.signal` 转发给模型调用；取消抛 `E_ABORTED`                                                                                                                            |
+| 副作用        | 无文件写入、无网络（除模型调用）、不修改会话草稿                                                                                                                                                           |
 
 ### 7.2 参数（JSON Schema 风格，仅用于说明，不用于实现）
 
@@ -268,7 +267,6 @@ X-Accel-Buffering: no
 | 项                            | HTTP `/optimize`                | 工具 `optimize_prompt`                       |
 | ----------------------------- | ------------------------------- | -------------------------------------------- |
 | 流式                          | 默认 SSE                        | 不支持，内部聚合                             |
-| 聚合实现                      | 逐帧转发，累积走 `applyChunk`   | `collectCompletion`，同样基于 `applyChunk`   |
 | 超长判定                      | `E_TOO_LONG`（413）             | 抛 `E_TOO_LONG`，文案同 HTTP                 |
 | 默认模板                      | 配置 `defaultTemplateId`        | 同左；`mode` 不匹配时按 §4.1 回退            |
 | 模板语言                      | 按 `Accept-Language` 协商（§1） | 没有该头，按正文是否含汉字选 `zh`，否则 `en` |

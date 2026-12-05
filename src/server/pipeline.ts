@@ -121,12 +121,16 @@ export interface CompletionState {
   failure?: OptimizeError
 }
 
-/** 把单个分块并入累积状态；未知类型忽略。 */
-export function applyChunk(state: CompletionState, chunk: LlmStreamChunk): CompletionState {
+/** 判断分块是否携带文本增量；聚合与写帧都要用，避免各写一份谓词。 */
+export function isTextDelta(chunk: LlmStreamChunk): chunk is LlmStreamChunk & { text: string } {
+  return chunk.type === 'text-delta' && typeof chunk.text === 'string'
+}
+
+/** 把单个分块并入累积状态（原地修改）；未知类型忽略。 */
+export function applyChunk(state: CompletionState, chunk: LlmStreamChunk): void {
   if (chunk.type === 'text-delta' && typeof chunk.text === 'string') state.text += chunk.text
   else if (chunk.type === 'usage' && chunk.usage !== undefined) state.usage = chunk.usage
   else if (chunk.type === 'finish') state.failure = failureOf(chunk)
-  return state
 }
 
 /**

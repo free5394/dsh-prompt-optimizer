@@ -24,7 +24,13 @@ import { ERROR_RETRYABLE, ERROR_STATUS, messageOf } from '../shared/errors.ts'
 import type { AgentDefaultModelLike, LlmLike, LlmStreamChunk } from './host.ts'
 import { canRespond, sendJson } from './http.ts'
 import { checkOptimizeBody } from './optimize.ts'
-import { applyChunk, collectCompletion, prepareOptimize, type CompletionState } from './pipeline.ts'
+import {
+  applyChunk,
+  collectCompletion,
+  isTextDelta,
+  prepareOptimize,
+  type CompletionState,
+} from './pipeline.ts'
 import type { TemplateLibrary } from './template-library.ts'
 import { pickLanguage } from './templates.ts'
 
@@ -340,11 +346,7 @@ function streamResponse(input: {
     try {
       for await (const chunk of chunks) {
         if (controller.signal.aborted || res.writableEnded) break
-        if (
-          chunk.type === 'text-delta' &&
-          typeof chunk.text === 'string' &&
-          chunk.text.length > 0
-        ) {
+        if (isTextDelta(chunk) && chunk.text.length > 0) {
           await writeFrame(res, frame('delta', { requestId, text: chunk.text }))
         }
         applyChunk(state, chunk)
