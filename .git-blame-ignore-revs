@@ -1,0 +1,6 @@
+# 让 git blame 跳过只改格式的提交。
+# 用法：git config blame.ignoreRevsFile .git-blame-ignore-revs
+# 新增记录时追加完整 SHA，不删除历史条目。
+
+# Prettier 基线格式化：24 个代码文件，仅空白/引号/尾逗号
+bd206e721fb87efc0a81cd1e0b24ce23eb719a8e10d73212b114341130377972
