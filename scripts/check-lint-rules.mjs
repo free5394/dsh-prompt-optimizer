@@ -11,7 +11,7 @@
  * 反推「应该有哪些插件」，因此这里不假装能校验它。
  */
 
-import { execFileSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
@@ -96,15 +96,48 @@ function resolveOxlintBin() {
  * 表格边框在 Windows 上是 `|`、在 Linux 上是 `│`，列位置也可能随版本增减，所以按表头定位列。
  */
 function readRuleTable() {
-  const stdout = execFileSync(process.execPath, [resolveOxlintBin(), '--rules'], {
+  const attempts = []
+  const runViaNode = spawnSync(process.execPath, [resolveOxlintBin(), '--rules'], {
     cwd: repoRoot,
     encoding: 'utf8',
     maxBuffer: 32 * 1024 * 1024,
   })
+  attempts.push({ how: 'node bin/oxlint', result: runViaNode })
+  const output = combine(runViaNode)
+  const rows = parseRows(output)
+  if (rows.length > 0) return rows
+
+  // 有的平台/构建把 --rules 打到 stderr，或者干脆不出表格；直接执行二进制再试一次。
+  const direct = spawnSync(resolveOxlintBin(), ['--rules'], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    maxBuffer: 32 * 1024 * 1024,
+  })
+  attempts.push({ how: 'bin/oxlint', result: direct })
+  const directRows = parseRows(combine(direct))
+  if (directRows.length > 0) return directRows
+
+  const detail = attempts
+    .map(({ how, result }) => {
+      const out = combine(result)
+      const head = out.split(/\r?\n/).slice(0, 6).join('\n')
+      return `- ${how}: status=${result.status} signal=${result.signal ?? '-'} bytes=${out.length}\n${head}`
+    })
+    .join('\n')
+  throw new Error(`--rules 没吐出可解析的规则表\n${detail}`)
+}
+
+/** 把 stdout 与 stderr 合起来：不同平台的 oxlint 往哪个流打不一定。 */
+function combine(result) {
+  return `${result.stdout ?? ''}${result.stderr ?? ''}`
+}
+
+/** 解析 `--rules` 的表格。边框可能是 `|` 或 `│`，列位置按表头定位。 */
+function parseRows(output) {
   const rows = []
   let pluginIdx = 2
   let enabledIdx = 4
-  for (const line of stdout.split(/\r?\n/)) {
+  for (const line of output.split(/\r?\n/)) {
     if (!/[|│]/.test(line)) continue
     const cells = line.split(/[|│]/).map((cell) => cell.trim())
     const name = cells[1] ?? ''
@@ -121,10 +154,6 @@ function readRuleTable() {
       plugin: cells[pluginIdx] ?? '',
       enabled: (cells[enabledIdx] ?? '') !== '',
     })
-  }
-  if (rows.length === 0) {
-    const sample = stdout.split(/\r?\n/).slice(0, 8).join('\n')
-    throw new Error(`--rules 的输出里没有解析出任何规则，前 8 行：\n${sample}`)
   }
   return rows
 }
