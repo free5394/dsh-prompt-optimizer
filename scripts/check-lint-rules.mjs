@@ -91,7 +91,10 @@ function resolveOxlintBin() {
   return join(dirname(pkgPath), 'bin', 'oxlint')
 }
 
-/** 读 `oxlint --rules` 的表格。表里规则用不带前缀的裸名，同名可能分属多个插件。 */
+/**
+ * 读 `oxlint --rules` 的表格。表里规则用不带前缀的裸名，同名可能分属多个插件。
+ * 表格边框在 Windows 上是 `|`、在 Linux 上是 `│`，列位置也可能随版本增减，所以按表头定位列。
+ */
 function readRuleTable() {
   const stdout = execFileSync(process.execPath, [resolveOxlintBin(), '--rules'], {
     cwd: repoRoot,
@@ -99,12 +102,29 @@ function readRuleTable() {
     maxBuffer: 32 * 1024 * 1024,
   })
   const rows = []
+  let pluginIdx = 2
+  let enabledIdx = 4
   for (const line of stdout.split(/\r?\n/)) {
-    if (!line.startsWith('|')) continue
-    const cells = line.split('|').map((cell) => cell.trim())
-    const name = cells[1]
-    if (!name || name.startsWith('-') || name === 'Rule' || name === '规则') continue
-    rows.push({ name, plugin: cells[2] ?? '', enabled: (cells[4] ?? '') !== '' })
+    if (!/[|│]/.test(line)) continue
+    const cells = line.split(/[|│]/).map((cell) => cell.trim())
+    const name = cells[1] ?? ''
+    if (!name || /^[-—]+$/.test(name)) continue
+    if (/^rule(\s+name)?$/i.test(name) || name === '规则') {
+      const source = cells.findIndex((cell) => /^source$/i.test(cell))
+      const enabled = cells.findIndex((cell) => /^enabled/i.test(cell))
+      if (source > 0) pluginIdx = source
+      if (enabled > 0) enabledIdx = enabled
+      continue
+    }
+    rows.push({
+      name,
+      plugin: cells[pluginIdx] ?? '',
+      enabled: (cells[enabledIdx] ?? '') !== '',
+    })
+  }
+  if (rows.length === 0) {
+    const sample = stdout.split(/\r?\n/).slice(0, 8).join('\n')
+    throw new Error(`--rules 的输出里没有解析出任何规则，前 8 行：\n${sample}`)
   }
   return rows
 }
