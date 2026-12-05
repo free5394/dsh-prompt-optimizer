@@ -124,6 +124,33 @@ export function activeGroup(state: CardState): OptimizationGroup | undefined {
   return state.groups.find((item) => item.id === state.activeGroupId)
 }
 
+/** 当前组序号（1 起）；没有当前组时为 0。 */
+export function activeGroupNumber(state: CardState): number {
+  const index = state.groups.findIndex((item) => item.id === state.activeGroupId)
+  return index < 0 ? 0 : index + 1
+}
+
+/**
+ * 草稿相对快照是否已变化。
+ *
+ * 两侧都有 `draftRev` 时按版本号比对——宿主每次写入草稿都会递增，能覆盖「改了
+ * 又改回原文」这类文本相同但确实动过的情况。任一侧缺失时退化为文本比对，并把
+ * 空草稿归一化：Lexical 序列化空文档得到的是 `"\n"` 而不是 `""`。
+ */
+export function draftChanged(
+  snapshot: { readonly text: string; readonly rev: number | null },
+  current: { readonly text: string; readonly rev: number | null },
+): boolean {
+  if (snapshot.rev !== null && current.rev !== null) return snapshot.rev !== current.rev
+  return normalizeDraft(snapshot.text) !== normalizeDraft(current.text)
+}
+
+/** 空草稿归一化为空串；其余内容原样保留（不 trim，空白改动也算改动）。 */
+function normalizeDraft(text: string): string {
+  const unified = text.replace(/\r\n/g, '\n')
+  return unified.trim().length === 0 ? '' : unified
+}
+
 /** 只有 READY / DONE / ERROR 可以发起新请求。 */
 export function canStart(state: CardState): boolean {
   return state.phase === 'ready' || state.phase === 'done' || state.phase === 'error'

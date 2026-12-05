@@ -21,12 +21,41 @@ const TEXT = readTextTable({
   start: '开始优化',
   close: '关闭',
   done: '已完成',
+  copy: '复制',
+  copied: '已复制',
+  replace: '替换',
+  replaced: '已替换',
 })
 
 await mkdir(outDir, { recursive: true })
 
+/**
+ * 归一化空白后再比对。
+ *
+ * 两处平台差异与产品行为无关：剪贴板在 Windows 上回读为 `\r\n`；输入框
+ * 是 Lexical 富文本，`innerText` 会给每个段落之间补空行（连续换行可能有
+ * 三四个）。`collapseWhitespace` 把任意空白串压成单个空格，只用来回答
+ * 「写回去的是不是同一段文字」，不承担逐字节相等的断言。
+ */
+function normalizeText(text) {
+  return text
+    .replaceAll('\r\n', '\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{2,}/g, '\n')
+    .trim()
+}
+
+function collapseWhitespace(text) {
+  return text.replace(/\s+/g, ' ').trim()
+}
+
 const browser = await launchBrowser()
-const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
+// 复制按钮走 navigator.clipboard，需要显式授予读写权限才能回读校验。
+const context = await browser.newContext({
+  viewport: { width: 1280, height: 900 },
+  permissions: ['clipboard-read', 'clipboard-write'],
+})
+const page = await context.newPage()
 const evidence = {}
 const logs = []
 const responses = []
@@ -119,7 +148,61 @@ try {
   evidence.actions = await page.locator('.dsh-po-actions button').allTextContents()
   evidence.optimizeResponse =
     responses.filter((item) => item.url.includes('/optimize')).at(-1) ?? null
+  // 上下对照结构：原始在上、结果在下，中间一条分隔线。
+  evidence.compare = await page.evaluate(() => {
+    const card = document.querySelector('[data-dsh-po-card]')
+    if (card === null) return null
+    const original = card.querySelector('pre.dsh-po-preview--original')
+    const result = card.querySelector('pre.dsh-po-preview--result')
+    return {
+      originalText: original?.textContent?.slice(0, 80) ?? null,
+      resultText: result?.textContent?.slice(0, 80) ?? null,
+      hasDivider: card.querySelector('.dsh-po-compare__divider') !== null,
+      originalBeforeResult:
+        original !== null && result !== null
+          ? Boolean(original.compareDocumentPosition(result) & Node.DOCUMENT_POSITION_FOLLOWING)
+          : null,
+      footerButtons: [...card.querySelectorAll('.dsh-po-card__footer button')].map((button) =>
+        button.textContent?.trim(),
+      ),
+    }
+  })
   await page.screenshot({ path: resolve(outDir, 'card-done.png'), fullPage: true })
+
+  // 复制：写入剪贴板并回显「已复制」，内容等于当前选中版本全文。
+  await page.getByRole('button', { name: TEXT.copy, exact: true }).click()
+  await page.waitForTimeout(300)
+  evidence.copiedLabel = await page
+    .getByRole('button', { name: TEXT.copied, exact: true })
+    .allTextContents()
+  evidence.clipboard = await page.evaluate(async () => {
+    try {
+      return await navigator.clipboard.readText()
+    } catch (error) {
+      return `error: ${String(error)}`
+    }
+  })
+  evidence.clipboardMatchesResult =
+    normalizeText(evidence.clipboard) === normalizeText(evidence.doneText)
+
+  // 替换：把当前选中版本整段写回输入框，卡片仍停在 DONE 并回显「已替换」。
+  await page.getByRole('button', { name: TEXT.replace, exact: true }).click()
+  await page.waitForTimeout(600)
+  evidence.composerAfterReplace = (await editor.innerText()).trim()
+  evidence.composerMatchesResult =
+    normalizeText(evidence.composerAfterReplace) === normalizeText(evidence.doneText)
+  evidence.composerTextEqualsResult =
+    collapseWhitespace(evidence.composerAfterReplace) === collapseWhitespace(evidence.doneText)
+  evidence.composerContainsResult = normalizeText(evidence.composerAfterReplace).includes(
+    normalizeText(evidence.doneText),
+  )
+  evidence.footerButtonsAfterReplace = await page
+    .locator('.dsh-po-card__footer button')
+    .allTextContents()
+  evidence.replacedLabel = await page
+    .getByRole('button', { name: TEXT.replaced, exact: true })
+    .allTextContents()
+  await page.screenshot({ path: resolve(outDir, 'card-after-replace.png'), fullPage: true })
 
   // 关闭即中止：重新打开并开始，随即关闭，确认卡片消失且无错误弹层。
   await page.getByRole('button', { name: TEXT.close, exact: true }).last().click()

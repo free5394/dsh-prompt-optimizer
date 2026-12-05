@@ -6,9 +6,11 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import {
+  activeGroupNumber,
   canStart,
   countdownRemainingSeconds,
   createCardState,
+  draftChanged,
   reduceCard,
   selectedVersion,
   type CardState,
@@ -200,5 +202,42 @@ describe('reduceCard', () => {
     state = reduceCard(state, { type: 'fail', code: 'E_INTERNAL' })
     assert.equal(state.phase, 'done')
     assert.equal(state.errorCode, undefined)
+  })
+})
+
+describe('activeGroupNumber', () => {
+  it('索引是 1 起的组序号，无当前组时为 0', () => {
+    let state = reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 })
+    state = reduceCard(state, { type: 'done', text: 'v1', at: 2 })
+    assert.equal(activeGroupNumber(state), 1)
+    assert.equal(activeGroupNumber(createCardState(SNAPSHOT, CONFIG)), 0)
+  })
+
+  it('第二组完成后序号为 2', () => {
+    let state = reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 })
+    state = reduceCard(state, { type: 'done', text: 'v1', at: 2 })
+    state = reduceCard(state, { type: 'start', request: REQUEST, at: 3 })
+    state = reduceCard(state, { type: 'done', text: 'v2', at: 4 })
+    assert.equal(state.groups.length, 2)
+    assert.equal(activeGroupNumber(state), 2)
+  })
+})
+
+describe('draftChanged', () => {
+  it('两侧都有 draftRev 时按版本号判定', () => {
+    assert.equal(draftChanged(SNAPSHOT, { text: '别的文本', rev: 3 }), false)
+    assert.equal(draftChanged(SNAPSHOT, { text: SNAPSHOT.text, rev: 4 }), true)
+  })
+
+  it('draftRev 缺失时退化为文本比对', () => {
+    const snapshot = { text: '原文', rev: null }
+    assert.equal(draftChanged(snapshot, { text: '原文', rev: null }), false)
+    assert.equal(draftChanged(snapshot, { text: '原文 ', rev: null }), true)
+  })
+
+  it('空草稿的换行投影与空串等价', () => {
+    const snapshot = { text: '', rev: null }
+    assert.equal(draftChanged(snapshot, { text: '\n', rev: null }), false)
+    assert.equal(draftChanged({ text: '\n', rev: null }, { text: '', rev: null }), false)
   })
 })

@@ -10,7 +10,7 @@ import { JSDOM } from 'jsdom'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 
-import { Card } from '../src/client/Card.tsx'
+import { Card, type CardProps } from '../src/client/Card.tsx'
 import type { InputState, Translate } from '../src/client/types.ts'
 
 const dom = new JSDOM(
@@ -85,21 +85,42 @@ function findButton(label: string) {
   return [...document.querySelectorAll('button')].find((button) => button.textContent === label)
 }
 
-async function mount(draft: string) {
+/** 覆盖 window.confirm，返回收到的提示文案。 */
+function stubConfirm(answer: boolean): string[] {
+  const calls: string[] = []
+  dom.window.confirm = (message?: string) => {
+    calls.push(message ?? '')
+    return answer
+  }
+  return calls
+}
+
+interface MountOptions {
+  /** 当前草稿版本号；与 initialRev 不同即代表打开后改动过。 */
+  readonly draftRev?: number
+  /** 留空表示宿主没有提供写回能力。 */
+  readonly setDraft?: (text: string) => void
+}
+
+async function mount(draft: string, extra: MountOptions = {}) {
   const anchor = document.querySelector<HTMLElement>('[data-composer-card]')
   if (anchor === null) throw new Error('缺少 data-composer-card 锚点')
-  const state: InputState = { draft, draftRev: 1, phase: 'plain' }
+  const state: InputState = { draft, draftRev: extra.draftRev ?? 1, phase: 'plain' }
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
   roots.push(root)
   const useInput = <S>(selector: (value: InputState) => S): S => selector(state)
+  const inputActions = {
+    setDraft: 'setDraft' in extra ? extra.setDraft : () => undefined,
+    submit: () => undefined,
+  }
   await act(async () => {
     root.render(
       createElement(Card, {
         anchor,
         useInput,
-        inputActions: { setDraft: () => undefined, submit: () => undefined },
+        inputActions: inputActions as unknown as CardProps['inputActions'],
         t,
         initialDraft: draft,
         initialRev: 1,
@@ -111,6 +132,24 @@ async function mount(draft: string) {
         onClose: () => undefined,
       }),
     )
+  })
+}
+
+/** 让卡片走到 DONE：非流式请求一次性返回结果。 */
+async function mountDone(draft: string, extra: MountOptions = {}, result = '优化后的提示词') {
+  stubFetch(() =>
+    Promise.resolve(
+      new Response(JSON.stringify({ requestId: 'req_1', text: result, durationMs: 12 }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    ),
+  )
+  await mount(draft, extra)
+  const start = findButton('action.start')
+  if (start === undefined) throw new Error('缺少开始按钮')
+  await act(async () => {
+    start.click()
   })
 }
 
@@ -143,4 +182,123 @@ test('请求失败后渲染错误文案与重试按钮', async () => {
   assert.ok(document.querySelector('.dsh-po-empty[role="alert"]') !== null, '应渲染错误块')
   assert.ok(document.querySelector('.dsh-po-error-text') !== null, '应渲染错误文案')
   assert.ok(findButton('action.retry') !== undefined, '应有重试按钮')
+})
+
+test('DONE 上下对照：原始在上、结果在下、只读', async () => {
+  await mountDone('把这句话改得更礼貌')
+  const compare = document.querySelector('.dsh-po-compare')
+  assert.ok(compare !== null, '应渲染对照区')
+  const original = compare.querySelector('pre.dsh-po-preview--original')
+  const result = compare.querySelector('pre.dsh-po-preview--result')
+  assert.equal(original?.textContent, '把这句话改得更礼貌')
+  assert.equal(result?.textContent, '优化后的提示词')
+  assert.equal((original?.compareDocumentPosition(result) ?? 0) & 4, 4, '原始块应排在结果块之前')
+  assert.ok(compare.querySelector('.dsh-po-compare__divider') !== null, '两块之间应有分隔线')
+  assert.equal(result?.getAttribute('contenteditable'), null, '结果区只读')
+  assert.ok(result?.textContent?.includes('result.current') === false, '结果区只放文本')
+})
+
+test('DONE 的复制与替换在底部按钮区，主按钮是替换', async () => {
+  await mountDone('把这句话改得更礼貌')
+  const footer = document.querySelector('.dsh-po-card__footer')
+  assert.ok(footer !== null, '应有底部按钮区')
+  const copy = findButton('action.copy')
+  const replace = findButton('action.replace')
+  assert.ok(copy !== undefined, '应有复制按钮')
+  assert.ok(replace !== undefined, '应有替换按钮')
+  assert.ok(footer?.contains(copy) === true, '复制应在底部')
+  assert.ok(footer?.contains(replace) === true, '替换应在底部')
+  assert.ok(replace?.classList.contains('dsh-po-btn--primary') === true, '替换应为主按钮')
+  assert.ok(copy?.classList.contains('dsh-po-btn--primary') === false, '复制应为次按钮')
+})
+
+test('复制写入当前选中版本全文并回显已复制', async () => {
+  const writes: string[] = []
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', {
+    value: {
+      clipboard: {
+        writeText: (text: string) => {
+          writes.push(text)
+          return Promise.resolve()
+        },
+      },
+    },
+    configurable: true,
+  })
+  try {
+    await mountDone('把这句话改得更礼貌')
+    await act(async () => {
+      findButton('action.copy')?.click()
+    })
+    assert.deepEqual(writes, ['优化后的提示词'], '复制内容应是当前选中版本全文')
+    assert.ok(findButton('action.copied') !== undefined, '应回显已复制')
+  } finally {
+    if (descriptor === undefined) Reflect.deleteProperty(globalThis, 'navigator')
+    else Object.defineProperty(globalThis, 'navigator', descriptor)
+  }
+})
+
+test('草稿未变化时点替换直接写回并回显已替换', async () => {
+  const written: string[] = []
+  await mountDone('把这句话改得更礼貌', { setDraft: (text) => written.push(text) })
+  const replace = findButton('action.replace')
+  await act(async () => {
+    replace?.click()
+  })
+  assert.deepEqual(written, ['优化后的提示词'], '应整段写回当前选中版本')
+  assert.ok(findButton('action.replaced') !== undefined, '应回显已替换')
+})
+
+test('草稿已变化时先确认；取消则不写回并提示原因', async () => {
+  const written: string[] = []
+  const asked = stubConfirm(false)
+  await mountDone('把这句话改得更礼貌', {
+    draftRev: 2,
+    setDraft: (text) => written.push(text),
+  })
+  await act(async () => {
+    findButton('action.replace')?.click()
+  })
+  assert.equal(asked.length, 1, '应弹一次确认')
+  assert.deepEqual(written, [], '取消后不写回')
+  assert.ok(document.body.textContent?.includes('replace.notWritten') === true, '应说明未写回原因')
+  assert.ok(findButton('action.copy') !== undefined, '结果仍可复制')
+})
+
+test('草稿已变化但确认后整段写回', async () => {
+  const written: string[] = []
+  stubConfirm(true)
+  await mountDone('把这句话改得更礼貌', {
+    draftRev: 2,
+    setDraft: (text) => written.push(text),
+  })
+  await act(async () => {
+    findButton('action.replace')?.click()
+  })
+  assert.deepEqual(written, ['优化后的提示词'])
+  assert.ok(document.body.textContent?.includes('replace.notWritten') === false)
+})
+
+test('写回抛错时提示失败，按钮仍是替换', async () => {
+  let calls = 0
+  await mountDone('把这句话改得更礼貌', {
+    setDraft: () => {
+      calls += 1
+      throw new Error('写入失败')
+    },
+  })
+  await act(async () => {
+    findButton('action.replace')?.click()
+  })
+  assert.equal(calls, 1)
+  assert.ok(document.body.textContent?.includes('replace.failed') === true, '应提示替换未生效')
+  assert.ok(findButton('action.replace') !== undefined, '不应回显已替换')
+})
+
+test('宿主不支持写回时隐藏替换并提示手动粘贴', async () => {
+  await mountDone('把这句话改得更礼貌', { setDraft: undefined })
+  assert.ok(document.body.textContent?.includes('replace.manualPaste') === true, '应提示手动粘贴')
+  assert.ok(findButton('action.replace') === undefined, '不应渲染替换按钮')
+  assert.ok(findButton('action.copy') !== undefined, '复制仍然可用')
 })
