@@ -59,6 +59,20 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 
 CI 在 `verify` 之后单独跑这一步，所以「门禁在 CI 上也能咬住」有证据，而不是只在本地口头确认。
 
+## 宿主界面探针
+
+`scripts/ui-*.mjs` 用本机浏览器打开真实宿主页面做手工验收，不进发布产物，也不进 `verify`：
+
+```bash
+node scripts/ui-probe.mjs http://127.0.0.1:3080 .scratch/ui-probe
+node scripts/ui-config-probe.mjs http://127.0.0.1:3080 .scratch/ui-probe
+```
+
+- 浏览器路径按 `EDGE_PATH` → 常见 Edge/Chromium 安装位置解析，找不到时脚本以退出码 2 列出候选路径。
+- 宿主文案集中在脚本顶部的 `TEXT` 表；宿主改文案后用 `--text=<键>=<值>` 覆盖，`--text=<值>` 单独覆盖「继续」。
+- 证据写到 `outDir` 下的 `evidence.json`（或 `config-evidence.json`）与截图，只读操作，不改宿主数据。
+- `ui-probe` 覆盖卡片五态、原始提示词展开、错误分支、焦点陷阱与卡片/输入区重叠；`ui-config-probe` 覆盖配置表单字段、越界拒绝与保存。
+
 ## 格式边界
 
 - 机器裁决代码与配置的风格：`.prettierrc.json`（无分号、单引号、行宽 100、多行结构补尾逗号）、`.prettierignore` 定义扫描面。
