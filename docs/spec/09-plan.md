@@ -1,7 +1,7 @@
 # 09 实施计划
 
 > 状态：draft
-> 最后更新：2026-12-04
+> 最后更新：2026-12-05
 > 上游依赖：`04-api.md`、`05-templates.md`、`06-ui.md`、`07-security-nfr.md`、`08-acceptance.md`
 
 本文件把规格拆成可执行任务，给出里程碑、依赖、预估、风险与编码启动条件。**本阶段不执行任何任务**；任务只在用户明确下达「开始编写代码」后启动。
@@ -42,55 +42,57 @@
 
 ### M2 模板层
 
-| 编号 | 任务                                                                           | 依赖       | 产出                         | 预估 |
-| ---- | ------------------------------------------------------------------------------ | ---------- | ---------------------------- | ---- |
-| T-08 | 定义 `Template` / `MessageTemplate` 类型与运行时校验（手写 validator，零依赖） | T-05       | `src/templates/types.ts`     | 0.25 |
-| T-09 | 录入 7 个内置模板的中英正文（数据文件，不在运行时代码里拼字符串）              | T-08       | `src/templates/builtin/*.ts` | 1    |
-| T-10 | 变量解析与渲染：`{{var}}`、`\{{` 转义、证据块 JSON 转义、长度校验              | T-08       | `src/templates/render.ts`    | 0.5  |
-| T-11 | 用户模板加载器：目录扫描、mtime 缓存、校验、id 冲突、`errors[]`                | T-10       | `src/templates/loader.ts`    | 0.5  |
-| T-12 | 模板单测：渲染、转义、冲突、坏文件、长度边界                                   | T-10、T-11 | `test/templates.test.ts`     | 0.25 |
+| 编号 | 任务                                                                           | 依赖       | 产出                                                   | 预估 |
+| ---- | ------------------------------------------------------------------------------ | ---------- | ------------------------------------------------------ | ---- |
+| T-08 | 定义 `Template` / `MessageTemplate` 类型与运行时校验（手写 validator，零依赖） | T-05       | `src/server/templates.ts`                              | 0.25 |
+| T-09 | 录入 7 个内置模板的中英正文（数据文件，不在运行时代码里拼字符串）              | T-08       | `src/server/builtin-templates.ts`                      | 1    |
+| T-10 | 变量解析与渲染：`{{var}}`、`\{{` 转义、证据块 JSON 转义、长度校验              | T-08       | `src/server/templates.ts`                              | 0.5  |
+| T-11 | 用户模板加载器：目录扫描、mtime 缓存、校验、id 冲突、`errors[]`                | T-10       | `src/server/template-library.ts`                       | 0.5  |
+| T-12 | 模板单测：渲染、转义、冲突、坏文件、长度边界                                   | T-10、T-11 | `test/render.test.ts`、`test/template-library.test.ts` | 0.25 |
 
 ### M3 服务端
 
-| 编号 | 任务                                                                                               | 依赖             | 产出                   | 预估 |
-| ---- | -------------------------------------------------------------------------------------------------- | ---------------- | ---------------------- | ---- |
-| T-13 | 路由注册与鉴权中间层：`webServer.register` × 3 + `requestRejection`                                | T-05             | `src/server/routes.ts` | 0.5  |
-| T-14 | `GET /templates`：返回 `TemplateSummary[]` + `errors[]`                                            | T-13、T-11       | 路由实现               | 0.25 |
-| T-15 | `POST /reload`：幂等重扫                                                                           | T-13、T-11       | 路由实现               | 0.25 |
-| T-16 | 模型解析：`modelOverride` 优先，否则 `agentDefaultModel.currentSelection()`；不可用抛 `E_NO_MODEL` | T-05             | `src/server/model.ts`  | 0.25 |
-| T-17 | SSE 编码器：四类事件、keep-alive、`req.on('close')` abort、帧大小限制                              | T-13             | `src/server/sse.ts`    | 0.5  |
-| T-18 | `POST /optimize` 主流程：校验 → 模板 → 模型 → 流式转发 → 聚合                                      | T-14、T-16、T-17 | 路由实现               | 0.5  |
-| T-19 | 错误映射：六类错误 + `E_INTERNAL`，HTTP 状态与文案                                                 | T-18             | `src/server/errors.ts` | 0.25 |
-| T-20 | 接口测试：mock `ctx.llm.stream`，覆盖正常/超长/无模型/中止                                         | T-18、T-19       | `test/server.test.ts`  | 0.5  |
+| 编号 | 任务                                                                                               | 依赖             | 产出                     | 预估 |
+| ---- | -------------------------------------------------------------------------------------------------- | ---------------- | ------------------------ | ---- |
+| T-13 | 路由注册与鉴权中间层：`webServer.register` × 3 + `requestRejection`                                | T-05             | `src/server/routes.ts`   | 0.5  |
+| T-14 | `GET /templates`：返回 `TemplateSummary[]` + `errors[]`                                            | T-13、T-11       | 路由实现                 | 0.25 |
+| T-15 | `POST /reload`：幂等重扫                                                                           | T-13、T-11       | 路由实现                 | 0.25 |
+| T-16 | 模型解析：`modelOverride` 优先，否则 `agentDefaultModel.currentSelection()`；不可用抛 `E_NO_MODEL` | T-05             | `src/server/pipeline.ts` | 0.25 |
+| T-17 | SSE 编码器：四类事件、keep-alive、`req.on('close')` abort、帧大小限制                              | T-13             | `src/shared/sse.ts`      | 0.5  |
+| T-18 | `POST /optimize` 主流程：校验 → 模板 → 模型 → 流式转发 → 聚合                                      | T-14、T-16、T-17 | 路由实现                 | 0.5  |
+| T-19 | 错误映射：六类错误 + `E_INTERNAL`，HTTP 状态与文案                                                 | T-18             | `src/shared/errors.ts`   | 0.25 |
+| T-20 | 接口测试：mock `ctx.llm.stream`，覆盖正常/超长/无模型/中止                                         | T-18、T-19       | `test/routes.test.ts`    | 0.5  |
 
 ### M4 工具
 
-| 编号 | 任务                                                               | 依赖       | 产出                    | 预估 |
-| ---- | ------------------------------------------------------------------ | ---------- | ----------------------- | ---- |
-| T-21 | `optimize_prompt` 工具定义：JSON Schema、`output.render`、错误抛出 | T-18       | `src/tools/optimize.ts` | 0.5  |
-| T-22 | 抽取共用管线 `optimizeOnce()`，HTTP 与工具复用                     | T-18、T-21 | `src/core/optimize.ts`  | 0.25 |
-| T-23 | 工具测试：正常、超长、模式不匹配                                   | T-22       | `test/tool.test.ts`     | 0.25 |
+| 编号 | 任务                                                                      | 依赖       | 产出                                            | 预估 |
+| ---- | ------------------------------------------------------------------------- | ---------- | ----------------------------------------------- | ---- |
+| T-21 | `optimize_prompt` 工具定义：schema、`output.render`、错误抛出             | T-18       | `src/server/tool.ts`、`src/server/tool-host.ts` | 0.5  |
+| T-22 | 抽取共用管线 `prepareOptimize()` + `collectCompletion()`，HTTP 与工具复用 | T-18、T-21 | `src/server/pipeline.ts`                        | 0.25 |
+| T-23 | 工具测试：正常、超长、模式不匹配、与 HTTP 结果一致                        | T-22       | `test/tool.test.ts`、`test/tool-host.test.ts`   | 0.25 |
 
 ### M5 客户端
 
-| 编号 | 任务                                                                             | 依赖                 | 产出                                        | 预估 |
-| ---- | -------------------------------------------------------------------------------- | -------------------- | ------------------------------------------- | ---- |
-| T-24 | Client 入口：注册 `conversation.input.left` 槽位组件，确认 bundle 由宿主注入     | T-05                 | `src/client/index.tsx`                      | 0.5  |
-| T-25 | 入口按钮：图标、`aria-label`、Tooltip、`phase !== 'plain'` 禁用                  | T-24                 | `EntryButton.tsx`                           | 0.25 |
-| T-26 | 卡片容器：portal、定位、遮罩、焦点管理                                           | T-25                 | `Card.tsx`                                  | 0.5  |
-| T-27 | 状态机：8 态迁移、`draftRev` 快照、优化组/版本链/`pendingRun` 不变量、清理副作用 | T-26                 | `useCardMachine.ts`                         | 0.75 |
-| T-28 | 倒计时：时间戳计算、立即开始、停止、后台节流                                     | T-27                 | `useCountdown.ts`                           | 0.25 |
-| T-29 | SSE 客户端：`fetch` + `ReadableStream` 解析、AbortController                     | T-27                 | `useOptimize.ts`                            | 0.5  |
-| T-30 | 上下结果区（原始可折叠 + 当前选中版本）+ 版本条 + 复制                           | T-29                 | `CompareView.tsx`                           | 0.75 |
-| T-31 | 替换：`setDraft`、`draftRev` 校验、确认弹窗、已替换回显                          | T-30                 | `ReplaceAction.tsx`                         | 0.25 |
-| T-32 | 模板选择器 + 优化方向输入                                                        | T-26                 | `TemplatePicker.tsx`、`DirectionInput.tsx`  | 0.5  |
-| T-33 | i18n：locale 加载、键校验、语言切换                                              | T-24                 | `i18n.ts`                                   | 0.25 |
-| T-34 | 错误边界与降级：组件级 ErrorBoundary、HTTP 失败重试、非流式回退                  | T-29                 | `ErrorBoundary.tsx`                         | 0.25 |
-| T-35 | 客户端测试：状态机、倒计时、SSE 解析、替换确认、版本/历史/继续优化               | T-27–T-31、T-42–T-44 | `test/client/*.test.tsx`                    | 1    |
-| T-42 | 优化组与版本链：新建组、组内追加版本、版本切换、历史恢复、关闭清理               | T-27                 | `useGroups.ts`、`GroupHistory.tsx` 状态部分 | 0.5  |
-| T-43 | 继续优化模态框：portal、基于版本预览、方向校验、iterate 模板条件显示、焦点与键盘 | T-26、T-42           | `ContinueDialog.tsx`                        | 0.5  |
-| T-44 | 历史优化区：默认折叠、历史组只读查看/复制、恢复为当前、当前组换入历史            | T-42                 | `GroupHistory.tsx`                          | 0.5  |
-| T-45 | 补充测试：继续优化、版本切换、历史恢复/只读、有组失败保留、DONE 控件只影响下次   | T-42–T-44            | `test/client/*.test.tsx`                    | 0.5  |
+> 实现落位说明：状态机、优化组与版本链并入了 `src/shared/card.ts`，界面组件（卡片、模板选择器、方向输入、替换、复制、结果区）并入了 `src/client/Card.tsx`，i18n 在 `src/client/locale.ts`，SSE 解析在 `src/shared/sse.ts`。倒计时、组件级错误边界、继续优化模态框、历史优化区尚未实现，对应产出标「（未创建）」。另：规格的 8 态状态机（`docs/spec/03-data-model.md` 的相位定义、`docs/spec/02-flows.md` 的 TM-15–TM-17）当前只实现 6 态，`COUNTDOWN` 与 `STOPPING`（含停止后 2s 强制清理）尚无对应任务行，同属未创建。
+
+| 编号 | 任务                                                                             | 依赖                 | 产出                                                                       | 预估 |
+| ---- | -------------------------------------------------------------------------------- | -------------------- | -------------------------------------------------------------------------- | ---- |
+| T-24 | Client 入口：注册 `conversation.input.left` 槽位组件，确认 bundle 由宿主注入     | T-05                 | `src/client/index.tsx`                                                     | 0.5  |
+| T-25 | 入口按钮：图标、`aria-label`、Tooltip、`phase !== 'plain'` 禁用                  | T-24                 | `src/client/EntryButton.tsx`                                               | 0.25 |
+| T-26 | 卡片容器：portal、定位、遮罩、焦点管理                                           | T-25                 | `src/client/Card.tsx`                                                      | 0.5  |
+| T-27 | 状态机：8 态迁移、`draftRev` 快照、优化组/版本链/`pendingRun` 不变量、清理副作用 | T-26                 | `src/shared/card.ts`                                                       | 0.75 |
+| T-28 | 倒计时：时间戳计算、立即开始、停止、后台节流                                     | T-27                 | `src/client/useCountdown.ts`（未创建）                                     | 0.25 |
+| T-29 | SSE 客户端：`fetch` + `ReadableStream` 解析、AbortController                     | T-27                 | `src/shared/sse.ts`、`src/client/api.ts`                                   | 0.5  |
+| T-30 | 上下结果区（原始可折叠 + 当前选中版本）+ 版本条 + 复制                           | T-29                 | `src/client/Card.tsx`                                                      | 0.75 |
+| T-31 | 替换：`setDraft`、`draftRev` 校验、已替换回显                                    | T-30                 | `src/client/Card.tsx`                                                      | 0.25 |
+| T-32 | 模板选择器 + 优化方向输入                                                        | T-26                 | `src/client/Card.tsx`                                                      | 0.5  |
+| T-33 | i18n：locale 加载、键校验、语言切换                                              | T-24                 | `src/client/locale.ts`                                                     | 0.25 |
+| T-34 | 错误边界与降级：组件级 ErrorBoundary、HTTP 失败重试、非流式回退                  | T-29                 | `src/client/ErrorBoundary.tsx`（未创建）                                   | 0.25 |
+| T-35 | 客户端测试：状态机、倒计时、SSE 解析、替换确认、版本/历史/继续优化               | T-27–T-31、T-42–T-44 | `test/card.test.ts`、`test/card-render.test.ts`、`test/client-api.test.ts` | 1    |
+| T-42 | 优化组与版本链：新建组、组内追加版本、版本切换、关闭清理                         | T-27                 | `src/shared/card.ts`                                                       | 0.5  |
+| T-43 | 继续优化模态框：portal、基于版本预览、方向校验、iterate 模板条件显示、焦点与键盘 | T-26、T-42           | `src/client/ContinueDialog.tsx`（未创建）                                  | 0.5  |
+| T-44 | 历史优化区：默认折叠、历史组只读查看/复制、恢复为当前、当前组换入历史            | T-42                 | `src/client/GroupHistory.tsx`（未创建）                                    | 0.5  |
+| T-45 | 补充测试：继续优化、版本切换、历史恢复/只读、有组失败保留、DONE 控件只影响下次   | T-42–T-44            | `test/card.test.ts`                                                        | 0.5  |
 
 ### M6 集成验收
 

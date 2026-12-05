@@ -1,11 +1,12 @@
 /**
  * 服务端插件入口。
  *
- * 承担四件事：
+ * 承担五件事：
  * 1. 提供 7 项配置的 schemastery 描述，让宿主设置页能渲染并持久化默认值；
  * 2. 注册 `GET /templates`、`POST /reload`、`POST /optimize` 三条业务路由；
  * 3. 保留 issue #1 的两条只读契约探针路由；
- * 4. 把宿主的 `llm` / `agentDefaultModel` / `connection` 服务适配成路由层依赖。
+ * 4. 注册模型工具 `optimize_prompt`，与 `/optimize` 共用一条优化管线；
+ * 5. 把宿主的 `llm` / `agentDefaultModel` / `connection` 服务适配成依赖。
  */
 
 import { readFileSync } from 'node:fs'
@@ -17,15 +18,16 @@ import { CONFIG_DEFAULTS, CONFIG_KEYS, type PromptOptimizerConfig } from './shar
 import type { ProbeResult } from './shared/probes.ts'
 import { runServerProbes } from './server/probes.ts'
 import { sendJson } from './server/http.ts'
+import type { AgentDefaultModelLike, LlmLike } from './server/host.ts'
 import {
   optimizeHandler,
   reloadHandler,
   templatesHandler,
-  type AgentDefaultModelLike,
-  type LlmLike,
   type RouteDeps,
 } from './server/routes.ts'
 import { createTemplateProvider } from './server/template-provider.ts'
+import { OPTIMIZE_TOOL_NAME } from './server/tool.ts'
+import { createOptimizeTool, type ToolsLike } from './server/tool-host.ts'
 
 /** 插件版本；`dist/index.js` 与 `src/index.ts` 到 package.json 都是上一级。 */
 const PACKAGE_VERSION = ((): string => {
@@ -47,6 +49,13 @@ const PACKAGE_VERSION = ((): string => {
 export interface HostContext {
   effect(callback: () => (() => void) | void, label?: string): () => void
   get?(serviceName: string): unknown
+  /**
+   * Cordis 的惰性依赖：服务就绪后执行回调，服务变化时卸载并重跑。
+   *
+   * 用于不能放进 `export const inject` 的依赖——放进 `inject` 会让整个插件在
+   * 服务缺失时不加载，而工具只应「等到服务出现再注册」，不该拖住 HTTP 路由。
+   */
+  inject(deps: readonly string[], callback: (scope: HostContext) => void): unknown
   /** Cordis 日志器；宿主未提供时静默跳过。 */
   readonly logger?: { readonly warn?: (message: string) => void }
 }
@@ -281,14 +290,8 @@ interface WebServerLike {
   }) => () => void
 }
 
-/** 插件主体：注册配置与业务/探针路由。 */
+/** 插件主体：注册配置、模型工具与业务/探针路由。 */
 export function apply(ctx: HostContext, config?: unknown): void {
-  const webServer = readService(ctx, 'webServer') as WebServerLike | undefined
-  if (webServer === undefined) {
-    ctx.logger?.warn?.('dsh-prompt-optimizer: 宿主没有 webServer，HTTP 路由未注册')
-    return
-  }
-
   const templates = createTemplateProvider(() => readConfig(config).templateDir, ctx.logger)
 
   const deps: RouteDeps = {
@@ -298,6 +301,15 @@ export function apply(ctx: HostContext, config?: unknown): void {
     llm: () => readService(ctx, 'llm') as LlmLike | undefined,
     defaultModel: () => readService(ctx, 'agentDefaultModel') as AgentDefaultModelLike | undefined,
     reject: (req) => rejectRequest(ctx, req),
+  }
+
+  // 工具与 HTTP 路由解耦：没有 webServer 时工具照旧注册，反之亦然。
+  registerTool(ctx, deps)
+
+  const webServer = readService(ctx, 'webServer') as WebServerLike | undefined
+  if (webServer === undefined) {
+    ctx.logger?.warn?.('dsh-prompt-optimizer: 宿主没有 webServer，HTTP 路由未注册')
+    return
   }
 
   const routes: { path: string; handler: (req: IncomingMessage, res: ServerResponse) => void }[] = [
@@ -314,4 +326,23 @@ export function apply(ctx: HostContext, config?: unknown): void {
       `prompt-optimizer: ${route.path}`,
     )
   }
+}
+
+/**
+ * 注册模型工具 `optimize_prompt`。
+ *
+ * `tools` 用惰性 `inject` 等待，而不是在 `apply` 时读一次：宿主 `tools` 服务
+ * 可能晚于本插件就绪，读一次会让工具静默丢失。`inject` 在服务就绪后执行回调，
+ * 服务变化时卸载并重跑，注销由 `scope.effect` 接管；服务始终缺失时回调不执行，
+ * 但 HTTP 路由照常可用。
+ */
+function registerTool(ctx: HostContext, deps: RouteDeps): void {
+  ctx.inject(['tools'], (scope) => {
+    const tools = readService(scope, 'tools') as ToolsLike | undefined
+    if (tools === undefined) return
+    scope.effect(
+      () => tools.register(createOptimizeTool(deps)),
+      `prompt-optimizer: ${OPTIMIZE_TOOL_NAME}`,
+    )
+  })
 }

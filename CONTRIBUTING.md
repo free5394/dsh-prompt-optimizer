@@ -10,23 +10,35 @@
 | pnpm | `12.26.0`（见 `packageManager`，建议用 corepack 对齐）           |
 | 系统 | Windows 需 Git for Windows 提供的 `sh.exe`（husky 钩子靠它执行） |
 
+**为什么 devDependencies 里有宿主包**：`@deepseek-ai/dsh-tools` 运行时需要一组宿主 peer（`dsh-llm`、`dsh-agent`、`dsh-session`、`dsh-scope`、`dsh-system-prompt`、`dsh-user-approval`、`cordis`）。这些包由宿主在运行时解析，插件本身不打包它们；但测试要 `import` 插件入口（如 `test/probe-routes.test.ts`）时，Node 没有宿主 loader，只能靠 devDependencies 把它们装齐。它们是**测试用依赖**，不改变插件的 peer 声明。宿主侧的解析链路（为什么 profile 的 `node_modules` 里没有这些包、插件却 import 得到）见 `docs/analysis/dsh-plugin-api.md` §1.1。
+
+### 在 worktree 里开工前先装依赖
+
+`git worktree add` 只复制被跟踪的文件，**不带 `node_modules`**。新开的 worktree 里直接跑 `pnpm run verify` 会从 `format:check` 一路报缺包，或者更糟——`oxlint`、`tsc` 通过 `npx` 临时下载了别的版本，报出一堆与仓库无关的错。第一步永远是：
+
+```sh
+pnpm install
+```
+
+装完再跑门禁。同理，worktree 里也不共享 `.scratch/`、`dist/`、`.husky/_`（钩子由 `pnpm install` 的 `prepare` 重新生成）。
+
 ## 常用命令
 
-| 命令                       | 作用                                            | 量级     |
-| -------------------------- | ----------------------------------------------- | -------- |
-| `pnpm run verify`          | 一次跑完全部门禁（五步，定义见 `package.json`） | 约 5 s   |
-| `pnpm run format`          | 全量格式化（按 `.prettierignore` 限定范围）     | 约 1 s   |
-| `pnpm run format:check`    | 只检查不修改，CI 与 `verify` 用的就是它         | 约 1.5 s |
-| `pnpm run format:md`       | 显式排版 Markdown（`proseWrap: preserve`）      | 约 1 s   |
-| `pnpm run format:md:check` | 只读校验 Markdown 排版，不进 `verify`           | 约 1 s   |
-| `pnpm run lint`            | 三条配置自检 + oxlint（`src`、`test`、`scripts`） | 约 1 s |
-| `pnpm run probe:quality`   | 门禁自检：造违规夹具逐层验证「拦得住」          | 约 3 s   |
-| `pnpm run typecheck`       | `tsc --noEmit`                                  | 约 1 s   |
-| `pnpm test`                | `node --test` 跑 `test/*.test.ts`，逐条列用例    | 约 0.8 s |
-| `pnpm run test:dot`        | 同上，只打进度点；失败仍打印完整断言与位置      | 约 0.8 s |
-| `pnpm run build`           | `dist/index.js` 与 `dist/client.js`             | 约 1.9 s |
+| 命令                       | 作用                                                                                     | 量级     |
+| -------------------------- | ---------------------------------------------------------------------------------------- | -------- |
+| `pnpm run verify`          | 一次跑完全部门禁（六步，定义见 `package.json`）                                          | 约 6 s   |
+| `pnpm run format`          | 全量格式化（按 `.prettierignore` 限定范围）                                              | 约 1 s   |
+| `pnpm run format:check`    | 只检查不修改，CI 与 `verify` 用的就是它                                                  | 约 1.5 s |
+| `pnpm run format:md`       | 排版 Markdown；给路径只排这些文件，不给则全仓                                            | 约 1 s   |
+| `pnpm run format:md:check` | 只读校验 Markdown 排版，已并入 `verify`                                                  | 约 1 s   |
+| `pnpm run lint`            | 五条自检（规则、宿主包、规格路径、样式缩进、文案键）+ oxlint（`src`、`test`、`scripts`） | 约 1 s   |
+| `pnpm run probe:quality`   | 门禁自检：造违规夹具逐层验证「拦得住」                                                   | 约 3 s   |
+| `pnpm run typecheck`       | `tsc --noEmit`                                                                           | 约 1 s   |
+| `pnpm test`                | `node --test` 跑 `test/*.test.ts`，逐条列用例                                            | 约 0.8 s |
+| `pnpm run test:dot`        | 同上，只打进度点；失败仍打印完整断言与位置                                               | 约 0.8 s |
+| `pnpm run build`           | `dist/index.js` 与 `dist/client.js`                                                      | 约 1.9 s |
 
-`pnpm run verify` 是唯一需要记住的命令：本地钩子、CI 与人工验收跑的都是它。五步的顺序以 `package.json` 里 `verify` 的定义为准（本文与 `AGENTS.md` 只做摘要，改顺序请只改 `package.json`，避免多处漂移）。
+`pnpm run verify` 是唯一需要记住的命令：本地钩子、CI 与人工验收跑的都是它。六步的顺序以 `package.json` 里 `verify` 的定义为准（本文与 `AGENTS.md` 只做摘要，改顺序请只改 `package.json`，避免多处漂移）。
 
 `verify` 里的测试用 `test:dot`：通过时只输出进度点，失败时仍打印完整断言与位置。想看每条用例名就单独跑 `pnpm test`。
 
@@ -58,7 +70,7 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 
 ## 门禁自检
 
-`pnpm run probe:quality` 在 `.scratch/quality-probe/<pid>/` 里造夹具，逐层确认门禁真的拦得住，十二项里任何一项不合预期就退出码 1：已格式化文件放行、未格式化文件被拦、`a == b` 被 `eqeqeq` 拦、`let` 被自动改成 `const`、正确类型被放行、类型错误被项目 `tsconfig` 拦、插件没加载的规则被自检拦、真实配置不被误判、`STYLES` 的 2 空格缩进放行、4 空格缩进被拦、文案键登记齐全时放行、未登记的新键被拦。夹具跑的是仓库自己的 `.prettierrc.json`、`.oxlintrc.json` 和继承根 `tsconfig.json` 的临时配置——验的是「配置能不能拦住问题」，不是工具自身的正确性。
+`pnpm run probe:quality` 在 `.scratch/quality-probe/<pid>/` 里造夹具，逐层确认门禁真的拦得住，二十项里任何一项不合预期就退出码 1：已格式化文件放行、未格式化文件被拦、`a == b` 被 `eqeqeq` 拦、`let` 被自动改成 `const`、正确类型被放行、类型错误被项目 `tsconfig` 拦、插件没加载的规则被自检拦、真实配置不被误判、`STYLES` 的 2 空格缩进放行、4 空格缩进被拦、文案键登记齐全时放行、未登记的新键被拦、漏进 `SERVER_EXTERNALS` 的宿主包被拦、值导入却标 optional peer 的宿主包被拦、一致声明被放行、真实仓库被放行、值再导出漏进 `SERVER_EXTERNALS` 被拦、仅类型再导出被放行、规格点名的源码路径不存在被拦、真实规格不被误判。夹具跑的是仓库自己的 `.prettierrc.json`、`.oxlintrc.json` 和继承根 `tsconfig.json` 的临时配置——验的是「配置能不能拦住问题」，不是工具自身的正确性。
 
 三项仍无自动证据：`test` 与 `build`（输入是本仓库的测试与源码，造必失败的断言只能证明 `node --test` 自己会红）、`pre-commit` 只改暂存文件、CI 命令序列——后两条要真跑 git 提交，属集成行为，靠流程与 CI 现场保证。夹具全在 `.scratch/` 下（不入库；`.prettierignore` 忽略该目录，脚本用空的 `--ignore-path` 绕开），跑完自删。
 
@@ -81,9 +93,10 @@ node scripts/ui-config-probe.mjs http://127.0.0.1:3080 .scratch/ui-probe
 ## 格式边界
 
 - 机器裁决代码与配置的风格：`.prettierrc.json`（无分号、单引号、行宽 100、多行结构补尾逗号）、`.prettierignore` 定义扫描面。
-- **Markdown 有独立的显式命令，不并入自动门禁。** `pnpm run format:md` 写入、`pnpm run format:md:check` 只读校验；两者都不出现在 `verify`、`pre-commit` 与 CI 里。参数固定两个：`--prose-wrap preserve`（段落内换行一字不动）、`--embedded-language-formatting off`（围栏内示例代码不改），忽略清单是自包含的 `.prettierignore.md`，其中排除 `docs/spec/templates/`（模板正文与 `src/server/templates.ts` 手工同步）。规格 D7 于 2026-12-05 据此收窄为「不进自动门禁、不重排段落」，不再写作「Markdown 完全不碰 Prettier」。
+- **Markdown 走同一条门禁，但只处理改到的文件。** `pnpm run format:md` 写入、`pnpm run format:md:check` 只读校验，`format:md:check` 已并入 `verify`，所以 `pre-push` 与 CI 都会跑。参数固定两个：`--prose-wrap preserve`（段落内换行一字不动）、`--embedded-language-formatting off`（围栏内示例代码不改），忽略清单是自包含的 `.prettierignore.md`，其中排除 `docs/spec/templates/`（模板正文与 `src/server/templates.ts` 手工同步）。
+- **`format:md` 默认全仓，给路径就只排这些文件**（`pnpm run format:md -- docs/spec/04-api.md`）。全仓重排是显式动作，不该是「排一下我改的文档」的副作用——2026-12-05 就因为写死的两个 glob 误改了两份无关文档。`pre-commit` 里由 `lint-staged` 直接调 `scripts/format-md.mjs`（暂存文件作为参数传入），参数只在 `FIXED_ARGS` 一处维护，两处排出同一种结果。
 - 没装格式化插件的编辑器靠 `.editorconfig` 对齐（缩进、换行、去尾随空白）。
-- 改格式规则的正确姿势：改 `.prettierrc.json`（Markdown 改 `package.json` 里的两个 `format:md*` 参数）→ `pnpm run format` 或 `pnpm run format:md` → 单独的 `style:` 提交 → 把该提交在 `main` 上的 SHA 追加到 `.git-blame-ignore-revs`。
+- 改格式规则的正确姿势：改 `.prettierrc.json`（Markdown 改 `scripts/format-md.mjs` 的 `FIXED_ARGS`——`format:md` 与 pre-commit 的 `lint-staged` 都从这里取参数，只有这一处）→ `pnpm run format` 或 `pnpm run format:md` → 单独的 `style:` 提交 → 把该提交在 `main` 上的 SHA 追加到 `.git-blame-ignore-revs`。
 - **`.git-blame-ignore-revs` 只写 `main` 上真实存在的提交。** 本仓库 PR 只允许 squash 合并，原提交 SHA 不会进 `main`；全量格式化合并后，另开一个小 PR 把 squash SHA 写进去。
 - 为什么这是一条 `CONTRIBUTING.md` 加规格、而不是 ADR：它是工具链配置的口径说明，不构成需要长期权衡的架构决定；`docs/adr/` 留给真正的架构选择（见规格 D25）。
 
@@ -101,14 +114,13 @@ node scripts/ui-config-probe.mjs http://127.0.0.1:3080 .scratch/ui-probe
 
 ## 目录结构
 
-| 路径                            | 内容                                                                        |
-| ------------------------------- | --------------------------------------------------------------------------- |
-| `src/server`                    | 服务端：HTTP 路由、优化流程、探针                                           |
-| `src/client`                    | 浏览器端：卡片、配置表单、API 封装                                          |
-| `src/shared`                    | 两端共享：事件、渲染、配置、错误                                            |
-| `test`                          | `node:test` 测试，`*.test.ts`                                               |
-| `scripts`                       | 构建脚本、门禁自检（`check-lint-rules.mjs`、`check-styles-indent.mjs`、`check-locale-keys.mjs`、`quality-probe.mjs`）、宿主探针 |
-| `docs/specs`、`docs/plans`      | 为什么、怎么改                                                              |
-| `docs/spec`                     | 编号体系的产品规格归档                                                      |
-| `docs/reviews`、`docs/analysis` | 审核记录与勘察结论                                                          |
-
+| 路径                            | 内容                                                                                                                                                                                            |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/server`                    | 服务端：HTTP 路由、优化流程、探针                                                                                                                                                               |
+| `src/client`                    | 浏览器端：卡片、配置表单、API 封装                                                                                                                                                              |
+| `src/shared`                    | 两端共享：事件、渲染、配置、错误                                                                                                                                                                |
+| `test`                          | `node:test` 测试，`*.test.ts`                                                                                                                                                                   |
+| `scripts`                       | 构建脚本、门禁自检（`check-lint-rules.mjs`、`check-host-deps.mjs`、`check-spec-paths.mjs`、`check-styles-indent.mjs`、`check-locale-keys.mjs`、`format-md.mjs`、`quality-probe.mjs`）、宿主探针 |
+| `docs/specs`、`docs/plans`      | 为什么、怎么改                                                                                                                                                                                  |
+| `docs/spec`                     | 编号体系的产品规格归档                                                                                                                                                                          |
+| `docs/reviews`、`docs/analysis` | 审核记录与勘察结论                                                                                                                                                                              |

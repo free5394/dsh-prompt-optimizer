@@ -217,13 +217,15 @@ X-Accel-Buffering: no
 
 ### 7.1 定义
 
-| 项            | 内容                                                                                                          |
-| ------------- | ------------------------------------------------------------------------------------------------------------- |
-| `name`        | `optimize_prompt`                                                                                             |
-| `description` | 优化一段提示词，返回改写后的完整文本。适用于用户明确要求「优化/改写提示词」的场景；不要用它改写普通对话内容。 |
-| 注册方式      | `ctx.tools.register(definition)`，返回卸载函数，在 `ctx.on('dispose')` 时调用                                 |
-| 执行语义      | 与 HTTP `/optimize` 共用模板解析与模型调用；内部固定 `stream=false`，聚合完整文本后一次返回                   |
-| 副作用        | 无文件写入、无网络（除模型调用）、不修改会话草稿                                                              |
+| 项            | 内容                                                                                                                                                                                                       |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`        | `optimize_prompt`                                                                                                                                                                                          |
+| `description` | 优化一段提示词，返回改写后的完整文本。适用于用户明确要求「优化/改写提示词」的场景；不要用它改写普通对话内容。                                                                                              |
+| 注册方式      | `ctx.inject(['tools'], (scope) => …)`：`tools` 是惰性依赖，服务就绪后经 `readService(scope, 'tools')` 取到再 `effect` 注册，卸载由 effect 接管                                                             |
+| 执行语义      | 与 HTTP `/optimize` 共用模板解析与模型调用；内部固定 `stream=false`，用 `collectCompletion` 聚合完整文本后一次返回；聚合逻辑在 `pipeline.ts` 的 `applyChunk(state, chunk)`，流式响应逐帧转发但累积同样走它 |
+| 失败表达      | 抛 `HarnessError(message, code)`，`code` 取 §6 码表；意外异常兜成 `E_INTERNAL`                                                                                                                             |
+| 并发与取消    | 声明 `isConcurrencySafe`，并把 `exec.signal` 转发给模型调用；取消抛 `E_ABORTED`                                                                                                                            |
+| 副作用        | 无文件写入、无网络（除模型调用）、不修改会话草稿                                                                                                                                                           |
 
 ### 7.2 参数（JSON Schema 风格，仅用于说明，不用于实现）
 
@@ -240,6 +242,8 @@ X-Accel-Buffering: no
   "additionalProperties": false
 }
 ```
+
+实现用宿主 `defineTool` 的 schema DSL 声明同一组字段。该 DSL 不表达 `minLength` / `maxLength`，参数根是隐式开放对象、也不表达 `additionalProperties: false`：长度与必填由 `checkOptimizeBody` 在执行期兜住（与 HTTP 同一份判断），多余字段按 HTTP 的处理方式忽略。上面这段 JSON 只描述语义，不作为 schema 源。
 
 ### 7.3 输出
 
@@ -260,13 +264,15 @@ X-Accel-Buffering: no
 
 ### 7.4 与 HTTP 的差异
 
-| 项                            | HTTP `/optimize`           | 工具 `optimize_prompt`            |
-| ----------------------------- | -------------------------- | --------------------------------- |
-| 流式                          | 默认 SSE                   | 不支持，内部聚合                  |
-| 超长判定                      | `E_TOO_LONG`（413）        | 抛 `E_TOO_LONG`，文案同 HTTP      |
-| 默认模板                      | 配置 `defaultTemplateId`   | 同左；`mode` 不匹配时按 §4.1 回退 |
-| 结果用途                      | 卡片展示、复制、替换       | 直接回给模型；不进入卡片          |
-| `mode=iterate` 的 `direction` | 必填，空则 `E_BAD_REQUEST` | 同左                              |
+| 项                            | HTTP `/optimize`                | 工具 `optimize_prompt`                       |
+| ----------------------------- | ------------------------------- | -------------------------------------------- |
+| 流式                          | 默认 SSE                        | 不支持，内部聚合                             |
+| 超长判定                      | `E_TOO_LONG`（413）             | 抛 `E_TOO_LONG`，文案同 HTTP                 |
+| 默认模板                      | 配置 `defaultTemplateId`        | 同左；`mode` 不匹配时按 §4.1 回退            |
+| 模板语言                      | 按 `Accept-Language` 协商（§1） | 没有该头，按正文是否含汉字选 `zh`，否则 `en` |
+| 取消                          | 客户端断开即中止                | 转发宿主 `exec.signal`，取消抛 `E_ABORTED`   |
+| 结果用途                      | 卡片展示、复制、替换            | 直接回给模型；不进入卡片                     |
+| `mode=iterate` 的 `direction` | 必填，空则 `E_BAD_REQUEST`      | 同左                                         |
 
 ## 8. Config 结构
 
@@ -302,7 +308,9 @@ X-Accel-Buffering: no
   "engines": { "node": ">=24.9.0" },
   "peerDependencies": {
     "@deepseek-ai/dsh": ">=0.2.2-rc.5",
-    "@deepseek-ai/cordis": ">=4.1.0 <5"
+    "@deepseek-ai/cordis": ">=4.1.0 <5",
+    "@deepseek-ai/dsh-tools": ">=0.2.2-rc.5",
+    "@deepseek-ai/dsh-error": ">=0.2.2-rc.5"
   },
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },

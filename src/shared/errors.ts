@@ -45,6 +45,12 @@ export function isErrorCode(value: unknown): value is ErrorCode {
   return typeof value === 'string' && (ERROR_CODES as readonly string[]).includes(value)
 }
 
+/** 从任意异常里取可读信息；HTTP 错误体与工具错误共用同一份取法。 */
+export function messageOf(error: unknown): string {
+  if (error instanceof Error) return error.message
+  return String(error)
+}
+
 /** 是否允许用户直接重试。 */
 export const ERROR_RETRYABLE: Record<ErrorCode, boolean> = {
   E_BAD_REQUEST: false,

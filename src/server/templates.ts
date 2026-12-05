@@ -62,6 +62,17 @@ export function pickLanguage(acceptLanguage: string | undefined): TemplateLangua
 }
 
 /**
+ * 按待优化文本判断模板语言，供没有 `Accept-Language` 的调用方使用。
+ *
+ * 模型工具 `optimize_prompt` 拿不到请求头，只能从调用方给的内容判断：出现
+ * 汉字即用中文模板，否则按 `04-api.md` §1 的兜底规则回退英文。判定只看
+ * 有没有汉字，不做语言识别——两种模板的差别是正文语言，不是翻译质量。
+ */
+export function pickLanguageForPrompt(text: string): TemplateLanguage {
+  return /[\u3400-\u4dbf\u4e00-\u9fff]/.test(text) ? 'zh' : 'en'
+}
+
+/**
  * 从正文解析变量名：去重保序，两种语言的正文一起看。
  *
  * 规格要求 `variables` 由正文解析得出而不是手写，避免正文与清单不一致。

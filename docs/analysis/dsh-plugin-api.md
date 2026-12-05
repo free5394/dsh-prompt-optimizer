@@ -1,17 +1,38 @@
 # DSH 0.2.2-rc.5 插件接口勘察
 
 > 状态：draft
-> 最后更新：2026-12-04
+> 最后更新：2026-12-05
 > 输入材料：`.research/dsh-plugin-report.md`（714 行源码勘察）
 > 约定：下文 `DSH/` 指宿主安装目录 `.../node_modules/@deepseek-ai/dsh/`；行号以 0.2.2-rc.5 为准。
 
-本文件记录本插件依赖的宿主接口、可用扩展点与已知限制，是 `docs/spec/04-api.md`、`06-ui.md`、`07-security-nfr.md` 的事实依据。所有结论来自源码阅读，**未经运行时验证**，验证项见 §10。
+本文件记录本插件依赖的宿主接口、可用扩展点与已知限制，是 `docs/spec/04-api.md`、`06-ui.md`、`07-security-nfr.md` 的事实依据。§1.1 的解析链路已用本机 0.2.2-rc.5 安装目录逐文件核对（`dsh-app-boot/lib/index.js` 与 `lib/types/profile.d.ts`）；其余结论来自源码阅读，未经运行时验证，验证项见 §10。
 
 ## §1 宿主版本与包结构
 
 - 宿主包：`@deepseek-ai/dsh`，本插件基线 `0.2.2-rc.5`；`engines.node >= 24.9.0`。
-- 宿主按功能拆成多个子包（`dsh-agent`、`dsh-llm`、`dsh-tools`、`dsh-host-webserver`、`dsh-client-ui-conversation`、`dsh-client-ui-renderer` 等），插件通过 Cordis 服务容器按名字取用，不直接 import 宿主实现包。
+- 宿主按功能拆成多个子包（`dsh-agent`、`dsh-llm`、`dsh-tools`、`dsh-host-webserver`、`dsh-client-ui-conversation`、`dsh-client-ui-renderer` 等）。**服务**通过 Cordis 容器按名字取用；**值**（`defineTool`、`HarnessError`、`schemastery`）可以直接 import，靠宿主的运行时解析表找到，见 §1.1。
 - 客户端代码运行在受限沙箱，只能 `require` 白名单模块（见 §5.4），不得 import 宿主 Client 包。
+
+### §1.1 宿主如何解析 `@deepseek-ai/*`
+
+结论：**profile 的 `node_modules` 里没有 `@deepseek-ai/dsh-tools`，但插件代码 import 它能成功**——宿主在进程内替换了 Node 的模块解析器，把「安装目录的依赖闭包」直接映射给所有插件。
+
+链路（`dsh-app-boot`，0.2.2-rc.5）：
+
+1. `profile-boot` 启动时调 `createRuntimeResolution({ installAnchor, profile, home })`，产出不可变的 `RuntimeResolution`（`DSH/node_modules/@deepseek-ai/dsh-app-boot/lib/types/profile.d.ts`）。
+2. `collectInstallationScopePackages()` 从 dsh 安装目录自己的 `package.json` 出发做 BFS，沿 `dependencies` / `peerDependencies` / `optionalDependencies` 收集整棵依赖树，记下每个包的 `packageDir`、`declarer`（选中它的那条边的声明者）、`version`，`scope` 记为 `installation`。`@deepseek-ai/dsh` 声明了 `dsh-base`，而 `dsh-base` 又把 `dsh-tools`、`dsh-llm` 等约 100 个 `@deepseek-ai/dsh-*` 全部声明为依赖（`dsh-error` 经 `dsh-llm`、`dsh-jobs-*`、`dsh-terminal` 等间接进来，`dsh-base` 并不直接声明它）——这就是它们出现在解析表里的原因，与 profile 装了什么无关。
+3. `collectProfileScopePackages()` 再把 profile 自己声明的包加进来，`scope` 记为 `profile`。最终 `entries` 是「installation 条目在前、profile 条目在后」的优先级序列。
+4. `installRuntimeInterception(resolution)` 同时接管 ESM 与 CJS 两条路径：ESM 侧按特性探测分流（源码判据是 `"getOrCreateModuleJob" in esm`，当前 Node 24 命中现代分支）——现代分支只替换 `loader.resolveSync`，legacy 分支才同时替换 `loader.resolve` 与 `loader.resolveSync`；CJS 侧替换 `Module._resolveFilename`。拿内部接口的方式是 `createRequire(import.meta.url)('node-addon-require-builtin')` 再 `requireBuiltin('internal/modules/esm/loader')` 等——即依赖一个原生 addon 取 Node 内部模块。`registerWorkerResolution()` 把同一张表注入 Harness 自己创建的 Worker。
+5. 被改写后的解析会把「请求方」当成 `declarer` 的锚点，因此报错栈里的路径会还原成调用方的真实位置（`throwWithImporter` / `throwWithoutCjsAnchor`）。
+6. Cordis 侧对应服务是 `PluginPackages`（`ctx.pluginPackages`），暴露 `resolution`、`packageOf(specifier, parentURL)`、`metaOf()`，供插件市场与元数据读取使用。
+
+对本插件的三条直接约束：
+
+- **不能把值导入的宿主包标成 optional peer**。optional 的含义是「缺了也能跑」，但运行时解析表是按安装版本算的：宿主版本不带这个包，`import` 在插件加载阶段就抛 `ERR_MODULE_NOT_FOUND`，整个插件不加载。故 `dsh-tools`、`dsh-error` 必须是普通 peerDependency。`scripts/check-host-deps.mjs` 把这条规则机器化。
+- **构建期必须 external**。解析表指向的是宿主那份实体；打进 bundle 会得到第二份定义，`instanceof HarnessError` 之类的判断失效。`SERVER_EXTERNALS` 因此必须与 peer 清单同源。
+- **脱离宿主跑不起来**。仓库外的 Node 进程没有这张解析表，`test/` 里 import 插件入口会直接失败。这是 devDependencies 里那批宿主包存在的原因（见 `CONTRIBUTING.md`），也是 `src/server/tool.ts` 只用 `import type`、把 `defineTool` 的调用推到 `tool-host.ts` 的分层动机——纯逻辑单测不必加载宿主运行时图。
+
+另注：`dsh-tools` 自身有 7 个 peer（`cordis`、`dsh-agent`、`dsh-llm`、`dsh-scope`、`dsh-session`、`dsh-system-prompt`、`dsh-user-approval`）。宿主里这些包都在同一张解析表内，所以插件不用管；但在仓库里直接 import 时需要它们全部装在 devDependencies，否则 `dsh-tools` 的 `lib/shared-*.js` 会连环报缺包。
 
 ## §2 插件入口、bundle patch 与安装
 
@@ -28,6 +49,7 @@
 ## §3 工具注册
 
 - 注册 API：`ctx.tools.register(definition, options?)`，返回卸载函数。
+- **注册时机**：`tools` 服务可能晚于插件就绪。用 `ctx.inject(['tools'], (scope) => …)` 等它就绪（`cordis/lib/types/registry.d.ts:101-109`，是 `ctx.plugin({ inject, apply })` 的简写），在回调里 `scope.effect(() => scope.get('tools').register(def))`：服务变化时 Cordis 卸载并重跑，注销由 effect 接管。不要放进 `export const inject`——那样服务缺失会让整插件不加载，连带 HTTP 路由一起没有。取服务统一走本仓库的 `readService(scope, name)`（`src/index.ts`，就是 `scope.get?.(name)` 的薄包装，缺失返回 `undefined`），别在每处直接 `scope.get?.()`。
 - `parameters` 与 `output.schema` 使用 **JSON Schema 风格**（非 zod）；`execute(args, exec)` 返回 `unknown`；`output.render(args, value)` 返回 `ContentBlock[]`。
 - 推荐用 `defineTool()` 获得类型推导：`DSH/dsh-tools/lib/types/schema.d.ts:248`。
 - 完整样例：`DSH/dsh-tool-todo/src/index.ts:136-189`（含参数、输出、渲染）。
@@ -116,6 +138,7 @@
 7. 命令结果进入对话流，噪音大，不适合传输大文本。
 8. `agent/pre-step` 只能改消息，不能阻止客户端已发出的请求。
 9. 插件与宿主版本强绑定；跨 rc 版本升级需重新验证槽位与类型。
+10. 宿主解析 `@deepseek-ai/*` 靠原生 addon 取 Node 内部模块（`node-addon-require-builtin`）并改写 `Module._resolveFilename` 与 ESM loader（现代分支只改 `resolveSync`，legacy 分支另改 `resolve`）。Node 内部结构一变就可能整个启动失败（源码里对 `getOrCreateModuleJob` / `getModuleJobForImport` 做了双分支适配，说明这层已经在跟版本走了）。插件侧无需处理，但别把这份解析表当成稳定 API。
 
 ## §10 待运行时验证清单
 
@@ -129,3 +152,5 @@
 8. SSE 在宿主开发服务器（Vite）下是否被缓冲；必要时加 `X-Accel-Buffering: no`。
 9. `ctx.llm.stream` 的中止语义与错误类型（是否抛 `AbortError`）。
 10. 插件 bundle 的客户端产物是否被宿主正确加载（`dsh.client.immediately` 的时序）。
+11. `PluginPackages.refresh()` 在插件热重载后是否真的替换掉旧映射（源码注释说「不卸载模块、不清 Node 缓存」，升级插件需自行卸载）。
+12. 安装目录里 `dsh-tools` 的 7 个 peer 在解析表中是否始终可见——若某个 profile 的 bundles 触发了 `skippedBundles`，那条依赖边会被跳过。

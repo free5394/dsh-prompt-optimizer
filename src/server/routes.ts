@@ -20,43 +20,19 @@ import type {
 } from '../shared/api.ts'
 import { MAX_BODY_BYTES } from '../shared/api.ts'
 import type { PromptOptimizerConfig } from '../shared/config.ts'
-import { ERROR_RETRYABLE, ERROR_STATUS } from '../shared/errors.ts'
+import { ERROR_RETRYABLE, ERROR_STATUS, messageOf } from '../shared/errors.ts'
+import type { AgentDefaultModelLike, LlmLike, LlmStreamChunk } from './host.ts'
 import { canRespond, sendJson } from './http.ts'
-import { buildPrompt, checkOptimizeBody, createRequestId, resolveModelRoute } from './optimize.ts'
+import { checkOptimizeBody } from './optimize.ts'
+import {
+  applyChunk,
+  collectCompletion,
+  isTextDelta,
+  prepareOptimize,
+  type CompletionState,
+} from './pipeline.ts'
 import type { TemplateLibrary } from './template-library.ts'
 import { pickLanguage } from './templates.ts'
-
-/** 宿主 `llm.stream` 的最小形状。 */
-export interface LlmStreamOptions {
-  readonly provider: string
-  readonly model: string
-  readonly messages: readonly {
-    readonly role: 'user' | 'assistant'
-    readonly content: readonly { readonly type: 'text'; readonly text: string }[]
-  }[]
-  readonly system: string
-  readonly signal: AbortSignal
-}
-
-/** 宿主流式分块的最小形状；未知类型忽略。 */
-export interface LlmStreamChunk {
-  readonly type: string
-  readonly text?: string
-  readonly usage?: { readonly inputTokens?: number; readonly outputTokens?: number }
-  readonly reason?: { readonly kind?: string; readonly failure?: { readonly message?: string } }
-}
-
-/** 宿主 `llm` 服务。 */
-export interface LlmLike {
-  stream(options: LlmStreamOptions): AsyncIterable<LlmStreamChunk>
-  /** 解析模型元数据；不可用时抛错。用于校验配置覆盖指向的模型。 */
-  resolveModelInfo?(provider: string, model: string): Promise<unknown>
-}
-
-/** 宿主 `agentDefaultModel` 服务。 */
-export interface AgentDefaultModelLike {
-  currentSelection(): ModelRoute | undefined
-}
 
 /** 路由依赖；由插件入口注入。 */
 export interface RouteDeps {
@@ -221,6 +197,7 @@ async function handleOptimize(
     return
   }
 
+  // 一次请求固定一份配置快照：长度判定与模板解析不能落在两次读取上。
   const config = deps.config()
   const checked = checkOptimizeBody(parsed, config.maxInputChars)
   if (!checked.ok) {
@@ -228,34 +205,20 @@ async function handleOptimize(
     return
   }
   const request = checked.value
-  const language = pickLanguage(req.headers['accept-language'])
-  const prompt = buildPrompt(request, config, language, deps.templates())
-  if (!prompt.ok) {
-    sendError(res, prompt.code, prompt.message)
-    return
-  }
 
-  const llm = deps.llm()
-  if (llm === undefined) {
-    sendError(res, 'E_NO_MODEL', '宿主没有可用的 llm 服务')
+  // 模板解析、模型解析、覆盖校验都在共用管线里：工具走的是同一段代码。
+  const prepared = await prepareOptimize(
+    deps,
+    config,
+    request,
+    pickLanguage(req.headers['accept-language']),
+  )
+  if (!prepared.ok) {
+    sendError(res, prepared.code, prepared.message)
     return
   }
-  const route = resolveModelRoute(config, deps.defaultModel()?.currentSelection())
-  if (route === undefined) {
-    sendError(res, 'E_NO_MODEL', '未配置可用模型')
-    return
-  }
-  if (config.modelOverride !== null && llm.resolveModelInfo !== undefined) {
-    try {
-      await llm.resolveModelInfo(route.provider, route.model)
-    } catch {
-      sendError(res, 'E_NO_MODEL', '配置的模型不可用')
-      return
-    }
-  }
+  const { requestId, templateId, route, llm } = prepared
 
-  const requestId = createRequestId()
-  const templateId = prompt.templateId
   const controller = new AbortController()
   let finished = false
   // 监听响应关闭而不是请求关闭：Node 在请求体读完时就触发 req 'close'，
@@ -270,8 +233,8 @@ async function handleOptimize(
     chunks = llm.stream({
       provider: route.provider,
       model: route.model,
-      messages: prompt.messages,
-      system: prompt.system,
+      messages: prepared.messages,
+      system: prepared.system,
       signal: controller.signal,
     })
   } catch (error) {
@@ -296,32 +259,21 @@ async function handleOptimize(
     return
   }
 
-  let text = ''
-  let usage: SseDone['usage']
-  let failure: { code: string; message: string } | undefined
-  try {
-    for await (const chunk of chunks) {
-      if (chunk.type === 'text-delta' && typeof chunk.text === 'string') text += chunk.text
-      else if (chunk.type === 'usage' && chunk.usage !== undefined) usage = chunk.usage
-      else if (chunk.type === 'finish') failure = failureOf(chunk)
-    }
-  } catch (error) {
-    failure = { code: 'E_MODEL_FAILED', message: messageOf(error) }
-  }
+  const collected = await collectCompletion(chunks)
   finished = true
-  if (failure !== undefined) {
+  if (collected.failure !== undefined) {
     if (controller.signal.aborted) return
-    sendError(res, failure.code === 'E_ABORTED' ? 'E_ABORTED' : 'E_MODEL_FAILED', failure.message)
+    sendError(res, collected.failure.code, collected.failure.message)
     return
   }
   const body = {
     requestId,
     templateId,
     mode: request.mode,
-    text,
+    text: collected.text,
     durationMs: Date.now() - startedAt,
     model: route,
-    ...(usage === undefined ? {} : { usage }),
+    ...(collected.usage === undefined ? {} : { usage: collected.usage }),
   }
   sendJson(res, 200, body)
 }
@@ -388,36 +340,30 @@ function streamResponse(input: {
   }
 
   void (async () => {
-    let text = ''
-    let usage: SseDone['usage']
-    let failure: { code: string; message: string } | undefined
+    // 累积走共用的 applyChunk；这里只额外负责「text-delta 写帧」。
+    const state: CompletionState = { text: '' }
     await writeFrame(res, frame('start', start))
     try {
       for await (const chunk of chunks) {
         if (controller.signal.aborted || res.writableEnded) break
-        if (
-          chunk.type === 'text-delta' &&
-          typeof chunk.text === 'string' &&
-          chunk.text.length > 0
-        ) {
-          text += chunk.text
+        if (isTextDelta(chunk) && chunk.text.length > 0) {
           await writeFrame(res, frame('delta', { requestId, text: chunk.text }))
-        } else if (chunk.type === 'usage' && chunk.usage !== undefined) usage = chunk.usage
-        else if (chunk.type === 'finish') failure = failureOf(chunk)
+        }
+        applyChunk(state, chunk)
       }
     } catch (error) {
-      failure = { code: 'E_MODEL_FAILED', message: messageOf(error) }
+      state.failure = { code: 'E_MODEL_FAILED', message: messageOf(error) }
     }
     if (controller.signal.aborted) {
       cleanup()
       return
     }
-    if (failure !== undefined) {
-      const code: ErrorCode = failure.code === 'E_ABORTED' ? 'E_ABORTED' : 'E_MODEL_FAILED'
+    if (state.failure !== undefined) {
+      const code: ErrorCode = state.failure.code
       const error: SseError = {
         requestId,
         code,
-        message: failure.message,
+        message: state.failure.message,
         retryable: ERROR_RETRYABLE[code],
       }
       await writeFrame(res, frame('error', error))
@@ -426,27 +372,11 @@ function streamResponse(input: {
     }
     const done: SseDone = {
       requestId,
-      text,
+      text: state.text,
       durationMs: Date.now() - startedAt,
-      ...(usage === undefined ? {} : { usage }),
+      ...(state.usage === undefined ? {} : { usage: state.usage }),
     }
     await writeFrame(res, frame('done', done))
     cleanup()
   })()
-}
-
-/** 把宿主 `finish` 分块解释成失败信息；正常结束返回 undefined。 */
-function failureOf(chunk: LlmStreamChunk): { code: string; message: string } | undefined {
-  const kind = chunk.reason?.kind
-  if (kind !== 'error' && kind !== 'aborted') return undefined
-  return {
-    code: kind === 'aborted' ? 'E_ABORTED' : 'E_MODEL_FAILED',
-    message: chunk.reason?.failure?.message ?? '模型调用失败',
-  }
-}
-
-/** 从任意异常里取可读信息。 */
-function messageOf(error: unknown): string {
-  if (error instanceof Error) return error.message
-  return String(error)
 }
