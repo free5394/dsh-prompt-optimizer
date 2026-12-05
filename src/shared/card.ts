@@ -81,6 +81,8 @@ export interface CardState {
   readonly replacedAt?: number
   /** COUNTDOWN 相位下的截止时间戳（毫秒）；仅用于驱动倒计时展示与触发。 */
   readonly countdownEndsAt?: number
+  /** 上一次运行是被用户停止（而非失败）：用于 DONE 后显示「已停止，已回滚」横幅。 */
+  readonly stopped?: boolean
 }
 
 /** 状态机事件。 */
@@ -94,6 +96,8 @@ export type CardEvent =
   | { readonly type: 'iterate'; readonly request: OptimizeRequestBody; readonly at: number }
   /** DONE 切换当前组的选中版本，不重发请求。 */
   | { readonly type: 'version'; readonly versionId: string }
+  /** DONE 历史区「恢复为当前」：切回历史组（保留历史，不清空）；可同时指定该组选中版本。 */
+  | { readonly type: 'restoreGroup'; readonly groupId: string; readonly versionId?: string }
   | { readonly type: 'accepted'; readonly requestId: string }
   | { readonly type: 'delta'; readonly text: string }
   | {
@@ -202,13 +206,6 @@ function blankToEmpty(text: string): string {
   return unified.trim().length === 0 ? '' : unified
 }
 
-/** 组序号（1 起）；用于界面「优化组 N」。找不到返回 undefined。 */
-export function groupOrdinal(state: CardState, groupId: string | undefined): number | undefined {
-  if (groupId === undefined) return undefined
-  const index = state.groups.findIndex((item) => item.id === groupId)
-  return index < 0 ? undefined : index + 1
-}
-
 /** 只有 READY / DONE / ERROR 可以发起新请求。 */
 export function canStart(state: CardState): boolean {
   return state.phase === 'ready' || state.phase === 'done' || state.phase === 'error'
@@ -247,6 +244,7 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
         requestId: undefined,
         replacedAt: undefined,
         countdownEndsAt: undefined,
+        stopped: undefined,
         // 新组进行中旧当前组让位给历史，由 rollback 记录以便失败/停止恢复。
         activeGroupId: undefined,
         pendingRun: {
@@ -271,6 +269,7 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
         errorCode: undefined,
         requestId: undefined,
         replacedAt: undefined,
+        stopped: undefined,
         pendingRun: {
           kind: 'iterate',
           groupId: current.id,
@@ -291,6 +290,25 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
         groups: state.groups.map((group) =>
           group.id === current.id ? { ...group, selectedVersionId: event.versionId } : group,
         ),
+      }
+    }
+    case 'restoreGroup': {
+      if (state.phase !== 'done') return state
+      const target = state.groups.find((group) => group.id === event.groupId)
+      if (target === undefined) return state
+      const versionId = event.versionId
+      if (versionId !== undefined && !target.versions.some((item) => item.id === versionId)) {
+        return state
+      }
+      return {
+        ...state,
+        activeGroupId: target.id,
+        groups:
+          versionId === undefined
+            ? state.groups
+            : state.groups.map((group) =>
+                group.id === target.id ? { ...group, selectedVersionId: versionId } : group,
+              ),
       }
     }
     case 'armCountdown':
@@ -343,6 +361,7 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
         pendingRun: undefined,
         requestId: undefined,
         countdownEndsAt: undefined,
+        stopped: undefined,
       }
     default:
       return state
@@ -388,7 +407,9 @@ function rollbackPending(
     pendingRun: undefined,
     requestId: undefined,
     countdownEndsAt: undefined,
-    ...(errorCode === undefined ? {} : { errorCode }),
+    ...(errorCode === undefined
+      ? { stopped: state.groups.length > 0 }
+      : { stopped: undefined, errorCode }),
   }
 
   if (pending?.kind === 'iterate' && pending.groupId !== undefined) {
@@ -419,6 +440,7 @@ function finishRun(state: CardState, pending: PendingRun, text: string, at: numb
     pendingRun: undefined,
     requestId: undefined,
     errorCode: undefined,
+    stopped: undefined,
   }
 
   if (pending.kind === 'iterate') {

@@ -432,6 +432,15 @@ export const STYLES = `
   background: var(--dsw-alias-button-primary-fill);
   color: var(--dsw-alias-label-primary-foreground);
 }
+.dsh-po-history {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 200px;
+  overflow-y: auto;
+  padding: 6px 0;
+  border-top: 1px solid var(--dsw-alias-border-l2);
+}
 .dsh-po-modal {
   position: fixed;
   inset: 0;
