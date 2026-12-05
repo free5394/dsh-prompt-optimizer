@@ -5,7 +5,7 @@
  * 把它们接到 state 与事件上。
  */
 
-import type { PromptOptimizerConfig } from '../shared/config.ts'
+import { CONFIG_DEFAULTS, type PromptOptimizerConfig } from '../shared/config.ts'
 
 /** 一个字段的渲染方式与校验范围。 */
 export interface FieldSpec {
@@ -70,6 +70,38 @@ export function draftFromConfig(value: PromptOptimizerConfig): Draft {
     draft[field.key] = field.kind === 'toggle' ? current === true : (current ?? '').toString()
   }
   return draft
+}
+
+/**
+ * 把「完整字段值」投影成配置对象。
+ *
+ * `parseDraft` 输出的是弱类型记录，这里逐字段取值并回落基准值，替代把整份
+ * 快照断言成 `PromptOptimizerConfig`——字段新增或类型变化时由编译器提醒。
+ */
+export function configFromValues(
+  base: PromptOptimizerConfig | undefined,
+  values: Record<string, unknown>,
+): PromptOptimizerConfig {
+  const fallback = base ?? CONFIG_DEFAULTS
+  const text = (key: 'defaultTemplateId' | 'templateDir'): string => {
+    const raw = values[key]
+    return typeof raw === 'string' ? raw : fallback[key]
+  }
+  const count = (key: 'maxInputChars' | 'countdownSeconds'): number => {
+    const raw = values[key]
+    return typeof raw === 'number' && Number.isFinite(raw) ? raw : fallback[key]
+  }
+  const model = values.modelOverride
+  return {
+    defaultTemplateId: text('defaultTemplateId'),
+    templateDir: text('templateDir'),
+    maxInputChars: count('maxInputChars'),
+    stream: typeof values.stream === 'boolean' ? values.stream : fallback.stream,
+    modelOverride:
+      model === null ? null : typeof model === 'string' ? model : fallback.modelOverride,
+    countdownSeconds: count('countdownSeconds'),
+    autoStart: typeof values.autoStart === 'boolean' ? values.autoStart : fallback.autoStart,
+  }
 }
 
 /**

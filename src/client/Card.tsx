@@ -23,6 +23,7 @@ import {
 import { ERROR_I18N_KEY } from '../shared/errors.ts'
 import { charCount } from '../shared/text.ts'
 import { ApiFailure, fetchTemplates, runOptimize } from './api.ts'
+import { SETTINGS_PATH } from './constants.ts'
 import type { InputActions, InputState, SnapshotSelectorHook, Translate } from './types.ts'
 
 /** 卡片属性。 */
@@ -108,12 +109,16 @@ export function Card(props: CardProps) {
       { templateId: initialTemplateId, mode: 'user' },
     ),
   )
-  const [layout, setLayout] = useState<CardLayout>(() => computeLayout(anchor))
+  // 首帧不量 DOM：尺寸在 useLayoutEffect 里按锚点算好再绘制，避免渲染期副作用。
+  const [layout, setLayout] = useState<CardLayout>({ left: 0, width: 0, maxHeight: 0 })
   const [templatesError, setTemplatesError] = useState(false)
   const [copied, setCopied] = useState(false)
   const [stillGenerating, setStillGenerating] = useState(false)
   const [clock, setClock] = useState(() => Date.now())
+  const [language] = useState<'zh' | 'en'>(uiLanguage)
   const cardRef = useRef<HTMLDivElement>(null)
+  const detailsRef = useRef<HTMLDetailsElement>(null)
+  const copyTimerRef = useRef<number | undefined>(undefined)
   const abortRef = useRef<AbortController | null>(null)
   const latest = useRef({ draft, draftRev })
   latest.current = { draft, draftRev }
@@ -211,8 +216,19 @@ export function Card(props: CardProps) {
     }
   }, [anchor])
 
-  /** 组件卸载时中止在途请求，覆盖所有关闭路径。 */
-  useEffect(() => () => abortRef.current?.abort(), [])
+  /** 组件卸载时中止在途请求并清掉复制计时，覆盖所有关闭路径。 */
+  useEffect(
+    () => () => {
+      abortRef.current?.abort()
+      if (copyTimerRef.current !== undefined) window.clearTimeout(copyTimerRef.current)
+    },
+    [],
+  )
+
+  /** 运行中收起「原始提示词」，结束后重新展开；展开态由浏览器维护。 */
+  useLayoutEffect(() => {
+    if (detailsRef.current !== null) detailsRef.current.open = state.phase !== 'running'
+  }, [state.phase])
 
   /** RUNNING 超过 8 秒提示「仍在生成…」。 */
   useEffect(() => {
@@ -295,7 +311,8 @@ export function Card(props: CardProps) {
     void navigator.clipboard?.writeText(version.text).then(
       () => {
         setCopied(true)
-        window.setTimeout(() => setCopied(false), 2000)
+        if (copyTimerRef.current !== undefined) window.clearTimeout(copyTimerRef.current)
+        copyTimerRef.current = window.setTimeout(() => setCopied(false), 2000)
       },
       () => setCopied(false),
     )
@@ -318,7 +335,6 @@ export function Card(props: CardProps) {
     () => state.templates.find((item) => item.id === state.templateId),
     [state.templateId, state.templates],
   )
-  const language = uiLanguage()
   const grouped = useMemo(() => {
     const user = state.templates.filter((item) => item.mode === 'user')
     const system = state.templates.filter((item) => item.mode === 'system')
@@ -425,7 +441,7 @@ export function Card(props: CardProps) {
           </div>
 
           <div className="dsh-po-card__section">
-            <details className="dsh-po-details" open={state.phase !== 'running'}>
+            <details ref={detailsRef} className="dsh-po-details">
               <summary className="dsh-po-card__label">{t('result.original')}</summary>
               <pre className="dsh-po-preview dsh-po-preview--original">{state.snapshot.text}</pre>
             </details>
@@ -489,7 +505,7 @@ export function Card(props: CardProps) {
                 {t(ERROR_I18N_KEY[state.errorCode ?? 'E_INTERNAL'], { max: maxInputChars })}
               </p>
               {state.errorCode === 'E_NO_MODEL' ? (
-                <a className="dsh-po-link" href="/settings" target="_blank" rel="noreferrer">
+                <a className="dsh-po-link" href={SETTINGS_PATH} target="_blank" rel="noreferrer">
                   {t('action.openSettings')}
                 </a>
               ) : null}
