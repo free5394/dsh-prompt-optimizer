@@ -16,6 +16,9 @@
  * 不覆盖三层，理由写在 CONTRIBUTING.md：test 与 build（输入是本仓库的测试与源码，
  * 造必失败的断言只能证明 `node --test` 自己会红）、以及 pre-commit「只改暂存文件」
  * 与 CI 命令序列——那两条要真跑 git 提交，属于集成行为，仍靠流程与 CI 现场保证。
+ *
+ * 第 9–12 项验样式缩进与文案键两条配置自检；第 13–18 项验 `scripts/check-host-deps.mjs`
+ * 本身（造坏夹具证明拦得住、好夹具证明不误判）；第 19–20 项验 `scripts/check-spec-paths.mjs`。
  */
 
 import { spawnSync } from 'node:child_process'
@@ -43,6 +46,10 @@ const bins = {
   oxlint: resolveBin('oxlint', 'bin/oxlint'),
   tsc: resolveBin('typescript', 'bin/tsc'),
   rulesGate: join(repoRoot, 'scripts', 'check-lint-rules.mjs'),
+  stylesGate: join(repoRoot, 'scripts', 'check-styles-indent.mjs'),
+  localeGate: join(repoRoot, 'scripts', 'check-locale-keys.mjs'),
+  hostDepsGate: join(repoRoot, 'scripts', 'check-host-deps.mjs'),
+  specPathsGate: join(repoRoot, 'scripts', 'check-spec-paths.mjs'),
 }
 
 function run(bin, args) {
@@ -136,7 +143,7 @@ function main() {
   const tscRun = run(bins.tsc, ['-p', join(workDir, 'tsconfig.bad.json'), '--noEmit'])
   check('typecheck 层拦下类型错误', tscRun.status !== 0, `exit=${tscRun.status}`)
 
-  // 6. 规则自检: 插件没加载时报错
+  // 7. 规则自检: 插件没加载时报错
   const blindConfig = join(workDir, 'blind.oxlintrc.json')
   writeFileSync(
     blindConfig,
@@ -153,9 +160,153 @@ function main() {
     `exit=${blindRun.status}`,
   )
 
-  // 7. 规则自检: 真实配置通过（回归，别把正常配置判红）
+  // 8. 规则自检: 真实配置通过（回归，别把正常配置判红）
   const realRun = run(bins.rulesGate, [])
   check('规则自检放行真实配置', realRun.status === 0, `exit=${realRun.status}`)
+
+  // 9. 样式缩进: 2 空格放行
+  const stylesGood = fixture(
+    'styles-good.ts',
+    'export const STYLES = `\n.a {\n  color: red;\n}\n`\n',
+  )
+  const stylesGoodRun = run(bins.stylesGate, ['--file', stylesGood])
+  check('样式缩进层放行 2 空格缩进', stylesGoodRun.status === 0, `exit=${stylesGoodRun.status}`)
+
+  // 10. 样式缩进: 4 空格被拦（模板字符串逃过 prettier 与 .editorconfig 的那类）
+  const stylesBad = fixture(
+    'styles-bad.ts',
+    'export const STYLES = `\n.a {\n    color: red;\n}\n`\n',
+  )
+  const stylesBadRun = run(bins.stylesGate, ['--file', stylesBad])
+  check(
+    '样式缩进层拦下 4 空格缩进',
+    stylesBadRun.status !== 0 && /第 3 行/.test(stylesBadRun.output),
+    `exit=${stylesBadRun.status}`,
+  )
+
+  // 11+12. 文案键: 与文档对得上就放行，有未登记的新键就拦下
+  const docOk = fixture('docs-ok.md', '| `a.b` | 中文 | English |\n')
+  const localeZhOk = fixture('zh-ok.json', '{"a.b":"中文"}')
+  const localeEnOk = fixture('en-ok.json', '{"a.b":"English"}')
+  const localeArgs = ['--zh', localeZhOk, '--en', localeEnOk, '--doc', docOk]
+  const localeOkRun = run(bins.localeGate, localeArgs)
+  check('文案键层放行已登记键', localeOkRun.status === 0, `exit=${localeOkRun.status}`)
+
+  const localeZhNew = fixture('zh-new.json', '{"a.b":"中文","a.new":"新文案"}')
+  const localeNewRun = run(bins.localeGate, [
+    '--zh',
+    localeZhNew,
+    '--en',
+    localeEnOk,
+    '--doc',
+    docOk,
+  ])
+  check(
+    '文案键层拦下未登记的新键',
+    localeNewRun.status !== 0 && /a\.new/.test(localeNewRun.output),
+    `exit=${localeNewRun.status}`,
+  )
+
+  // 13–18. 宿主包一致性：optional peer、漏 external、值再导出、仅类型再导出，各造一次
+  const hostDepsFixture = (name, { peerOptional = false, externals = true, entry } = {}) => {
+    const dir = join(workDir, name)
+    mkdirSync(join(dir, 'src'), { recursive: true })
+    mkdirSync(join(dir, 'scripts'), { recursive: true })
+    writeFileSync(
+      join(dir, 'package.json'),
+      JSON.stringify({
+        name: 'fixture',
+        peerDependencies: { '@deepseek-ai/dsh-tools': '>=0.2.2-rc.5' },
+        ...(peerOptional
+          ? { peerDependenciesMeta: { '@deepseek-ai/dsh-tools': { optional: true } } }
+          : {}),
+        devDependencies: { '@deepseek-ai/dsh-tools': '0.2.2-rc.5' },
+      }),
+      'utf8',
+    )
+    writeFileSync(
+      join(dir, 'scripts', 'build.mjs'),
+      `const SERVER_EXTERNALS = [${externals ? "'@deepseek-ai/dsh-tools'" : ''}]\nexport { SERVER_EXTERNALS }\n`,
+      'utf8',
+    )
+    writeFileSync(
+      join(dir, 'src', 'entry.ts'),
+      entry ??
+        "import { defineTool } from '@deepseek-ai/dsh-tools'\nexport const tool = defineTool\n",
+      'utf8',
+    )
+    return dir
+  }
+
+  const missingExternal = hostDepsFixture('host-deps-missing-external', { externals: false })
+  const externalRun = run(bins.hostDepsGate, ['--root', missingExternal])
+  check(
+    '宿主包一致性拦下「漏进 SERVER_EXTERNALS」',
+    externalRun.status !== 0 && /SERVER_EXTERNALS/.test(externalRun.output),
+    `exit=${externalRun.status}`,
+  )
+
+  const optionalPeer = hostDepsFixture('host-deps-optional-peer', { peerOptional: true })
+  const optionalRun = run(bins.hostDepsGate, ['--root', optionalPeer])
+  check(
+    '宿主包一致性拦下「值导入却标 optional peer」',
+    optionalRun.status !== 0 && /optional/.test(optionalRun.output),
+    `exit=${optionalRun.status}`,
+  )
+
+  const consistent = hostDepsFixture('host-deps-ok')
+  const consistentRun = run(bins.hostDepsGate, ['--root', consistent])
+  check('宿主包一致性放行一致声明', consistentRun.status === 0, `exit=${consistentRun.status}`)
+
+  const hostDepsReal = run(bins.hostDepsGate, [])
+  check('宿主包一致性放行真实仓库', hostDepsReal.status === 0, `exit=${hostDepsReal.status}`)
+
+  // 17–18. 再导出也算值依赖：漏 external 时值再导出被拦，`export type … from` 放行
+  const reexport = hostDepsFixture('host-deps-reexport', {
+    externals: false,
+    entry: "export { defineTool } from '@deepseek-ai/dsh-tools'\n",
+  })
+  const reexportRun = run(bins.hostDepsGate, ['--root', reexport])
+  check(
+    '宿主包一致性拦下「值再导出漏进 SERVER_EXTERNALS」',
+    reexportRun.status !== 0 && /SERVER_EXTERNALS/.test(reexportRun.output),
+    `exit=${reexportRun.status}`,
+  )
+
+  const reexportType = hostDepsFixture('host-deps-reexport-type', {
+    externals: false,
+    entry: "export type { ToolDefinition } from '@deepseek-ai/dsh-tools'\n",
+  })
+  const reexportTypeRun = run(bins.hostDepsGate, ['--root', reexportType])
+  check(
+    '宿主包一致性放行「仅类型再导出」',
+    reexportTypeRun.status === 0,
+    `exit=${reexportTypeRun.status}`,
+  )
+
+  // 19–20. 规格路径漂移：规格点名的源码路径必须真实存在
+  const specPathsFixture = (name, { broken }) => {
+    const dir = join(workDir, name)
+    mkdirSync(join(dir, 'src'), { recursive: true })
+    mkdirSync(join(dir, 'docs', 'spec'), { recursive: true })
+    writeFileSync(join(dir, 'src', 'real.ts'), 'export const real = 1\n', 'utf8')
+    const table = broken
+      ? '| T-01 | 任务 | — | `src/ghost.ts` | 1 |\n'
+      : '| T-01 | 任务 | — | `src/real.ts` | 1 |\n'
+    writeFileSync(join(dir, 'docs', 'spec', '09-plan.md'), `# 计划\n\n${table}`, 'utf8')
+    return dir
+  }
+
+  const drifted = specPathsFixture('spec-paths-drifted', { broken: true })
+  const driftRun = run(bins.specPathsGate, ['--root', drifted])
+  check(
+    '规格路径检查拦下「点名的文件不存在」',
+    driftRun.status !== 0 && /src\/ghost\.ts/.test(driftRun.output),
+    `exit=${driftRun.status}`,
+  )
+
+  const specPathsReal = run(bins.specPathsGate, [])
+  check('规格路径检查放行真实仓库', specPathsReal.status === 0, `exit=${specPathsReal.status}`)
 }
 
 let crashed = null

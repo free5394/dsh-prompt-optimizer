@@ -8,6 +8,7 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
+import { normalizeDraftText } from '../src/shared/text.ts'
 import { launchBrowser, readTextTable, requireBaseUrl } from './browser.mjs'
 
 const baseUrl = requireBaseUrl()
@@ -21,12 +22,32 @@ const TEXT = readTextTable({
   start: '开始优化',
   close: '关闭',
   done: '已完成',
+  copy: '复制',
+  copied: '已复制',
+  replace: '替换',
+  replaced: '已替换',
 })
 
 await mkdir(outDir, { recursive: true })
 
+/**
+ * 比对用的文本归一化统一走 `src/shared/text.ts` 的 `normalizeDraftText`：剪贴板在
+ * Windows 上回读为 `\r\n`，输入框是 Lexical 富文本、`innerText` 会给每个段落补空行
+ * （连续换行可能有三四个），这份口径与产品侧「草稿是否变化」的判定必须一致。
+ * `collapseWhitespace` 只服务本探针的一条断言：把任意空白压成单个空格，回答
+ * 「写回去的是不是同一段文字」，不承担逐字节相等的断言。
+ */
+function collapseWhitespace(text) {
+  return text.replace(/\s+/g, ' ').trim()
+}
+
 const browser = await launchBrowser()
-const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
+// 复制按钮走 navigator.clipboard，需要显式授予读写权限才能回读校验。
+const context = await browser.newContext({
+  viewport: { width: 1280, height: 900 },
+  permissions: ['clipboard-read', 'clipboard-write'],
+})
+const page = await context.newPage()
 const evidence = {}
 const logs = []
 const responses = []
@@ -119,7 +140,65 @@ try {
   evidence.actions = await page.locator('.dsh-po-actions button').allTextContents()
   evidence.optimizeResponse =
     responses.filter((item) => item.url.includes('/optimize')).at(-1) ?? null
+  // 上下对照结构：原始在上、结果在下，中间一条分隔线。
+  evidence.compare = await page.evaluate(() => {
+    const card = document.querySelector('[data-dsh-po-card]')
+    if (card === null) return null
+    const original = card.querySelector('pre.dsh-po-preview--original')
+    const result = card.querySelector('pre.dsh-po-preview--result')
+    return {
+      originalText: original?.textContent?.slice(0, 80) ?? null,
+      resultText: result?.textContent?.slice(0, 80) ?? null,
+      hasDivider: card.querySelector('.dsh-po-compare__divider') !== null,
+      originalBeforeResult:
+        original !== null && result !== null
+          ? Boolean(original.compareDocumentPosition(result) & Node.DOCUMENT_POSITION_FOLLOWING)
+          : null,
+      footerButtons: [...card.querySelectorAll('.dsh-po-card__footer button')].map((button) =>
+        button.textContent?.trim(),
+      ),
+    }
+  })
   await page.screenshot({ path: resolve(outDir, 'card-done.png'), fullPage: true })
+
+  // 复制：写入剪贴板并回显「已复制」，内容等于当前选中版本全文。
+  await page.getByRole('button', { name: TEXT.copy, exact: true }).click()
+  await page.waitForTimeout(300)
+  evidence.copiedLabel = await page
+    .getByRole('button', { name: TEXT.copied, exact: true })
+    .allTextContents()
+  evidence.clipboard = await page.evaluate(async () => {
+    try {
+      return await navigator.clipboard.readText()
+    } catch (error) {
+      return `error: ${String(error)}`
+    }
+  })
+  evidence.clipboardMatchesResult =
+    normalizeDraftText(evidence.clipboard) === normalizeDraftText(evidence.doneText)
+
+  // 替换：把当前选中版本整段写回输入框，卡片仍停在 DONE 并回显「已替换」。
+  await page.getByRole('button', { name: TEXT.replace, exact: true }).click()
+  await page.waitForTimeout(600)
+  // 三条断言强度不同，保留是为了区分失败原因：MatchesResult 按探针自身的换行
+  // 归一化算严格相等；TextEqualsResult 连行内空白一起压平，回答「内容是否一致
+  // 但排版不同」；ContainsResult 只要求写回文本包含结果全文，回答「是否整段写
+  // 回而非截断」。
+  evidence.composerAfterReplace = (await editor.innerText()).trim()
+  evidence.composerMatchesResult =
+    normalizeDraftText(evidence.composerAfterReplace) === normalizeDraftText(evidence.doneText)
+  evidence.composerTextEqualsResult =
+    collapseWhitespace(evidence.composerAfterReplace) === collapseWhitespace(evidence.doneText)
+  evidence.composerContainsResult = normalizeDraftText(evidence.composerAfterReplace).includes(
+    normalizeDraftText(evidence.doneText),
+  )
+  evidence.footerButtonsAfterReplace = await page
+    .locator('.dsh-po-card__footer button')
+    .allTextContents()
+  evidence.replacedLabel = await page
+    .getByRole('button', { name: TEXT.replaced, exact: true })
+    .allTextContents()
+  await page.screenshot({ path: resolve(outDir, 'card-after-replace.png'), fullPage: true })
 
   // 关闭即中止：重新打开并开始，随即关闭，确认卡片消失且无错误弹层。
   await page.getByRole('button', { name: TEXT.close, exact: true }).last().click()

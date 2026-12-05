@@ -131,16 +131,75 @@ export function createCardState(
   }
 }
 
+/** 当前组；没有当前组时为 undefined。 */
+export function activeGroup(state: CardState): OptimizationGroup | undefined {
+  return state.groups.find((item) => item.id === state.activeGroupId)
+}
+
 /** 当前组的当前版本。 */
 export function selectedVersion(state: CardState): ResultVersion | undefined {
-  const group = state.groups.find((item) => item.id === state.activeGroupId)
+  const group = activeGroup(state)
   if (group === undefined) return undefined
   return group.versions.find((item) => item.id === group.selectedVersionId)
 }
 
-/** 当前组。 */
-export function activeGroup(state: CardState): OptimizationGroup | undefined {
-  return state.groups.find((item) => item.id === state.activeGroupId)
+/** 当前组序号（1 起）；没有当前组时为 0。 */
+export function activeGroupNumber(state: CardState): number {
+  const index = state.groups.findIndex((item) => item.id === state.activeGroupId)
+  return index < 0 ? 0 : index + 1
+}
+
+/**
+ * 即将创建的组序号（1 起）。
+ *
+ * RUNNING 时新组尚未落盘（`done` 才建组），`groups` 里只有已完成的组，因此
+ * 生成中标题显示的组号 = 已完成组数 + 1；与完成后 `activeGroupNumber` 的值吻合。
+ */
+export function pendingGroupNumber(state: CardState): number {
+  return state.groups.length + 1
+}
+
+/**
+ * 草稿比较基准。
+ *
+ * `rev` 可以为 `null`：替换成功后基准变成「草稿应等于这版结果文本」，此时没有
+ * 可比对的版本号，只能按文本比对。宿主本身总是给得出整数 `draftRev`。
+ */
+export interface DraftBaseline {
+  readonly text: string
+  readonly rev: number | null
+}
+
+/**
+ * 草稿相对基准是否已变化。
+ *
+ * 两侧都有可用的 `draftRev` 时按版本号比对——宿主每次写入草稿都会递增，能覆盖
+ * 「改了又改回原文」这类文本相同但确实动过的情况。任一侧缺失时退化为文本比对，
+ * 并把空草稿归一化：Lexical 序列化空文档得到的是 `"\n"` 而不是 `""`。
+ *
+ * 空草稿一律算已变化：DONE 时草稿被清空属于用户改动，替换前应当确认
+ * （`02-flows.md` §9 E-16）。
+ */
+export function draftChanged(baseline: DraftBaseline, current: DraftBaseline): boolean {
+  const baselineText = blankToEmpty(baseline.text)
+  const currentText = blankToEmpty(current.text)
+  if (currentText.length === 0 && baselineText.length > 0) return true
+
+  const baselineRev = typeof baseline.rev === 'number' ? baseline.rev : null
+  const currentRev = typeof current.rev === 'number' ? current.rev : null
+  if (baselineRev !== null && currentRev !== null) return baselineRev !== currentRev
+  return baselineText !== currentText
+}
+
+/**
+ * 空草稿归一化为空串；其余内容原样保留（不 trim，空白改动也算改动）。
+ *
+ * 不复用 `text.ts` 的 `normalizeDraftText`：那个会把连续空行压平，用来比对渲染差异
+ * 是对的，用来判断「用户是否改过草稿」会把换行调整误判成没变。
+ */
+function blankToEmpty(text: string): string {
+  const unified = text.replace(/\r\n/g, '\n')
+  return unified.trim().length === 0 ? '' : unified
 }
 
 /** 组序号（1 起）；用于界面「优化组 N」。找不到返回 undefined。 */

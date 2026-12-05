@@ -16,13 +16,14 @@ import { MAX_BODY_BYTES } from '../src/shared/api.ts'
 import { sendJson } from '../src/server/http.ts'
 import { BUILTIN_TEMPLATES } from '../src/server/builtin-templates.ts'
 import { createTemplateLibrary } from '../src/server/template-library.ts'
+import type { LlmLike, LlmStreamChunk } from '../src/server/host.ts'
 import {
   optimizeHandler,
   reloadHandler,
   templatesHandler,
-  type LlmStreamChunk,
   type RouteDeps,
 } from '../src/server/routes.ts'
+import { runOptimizeTool } from '../src/server/tool.ts'
 
 const CONFIG: PromptOptimizerConfig = { ...CONFIG_DEFAULTS }
 
@@ -482,5 +483,43 @@ describe('响应守卫', () => {
     assert.equal(res.statusCode, 0)
     assert.equal(res.chunks.length, 0)
     assert.equal(res.writableEnded, false)
+  })
+})
+
+describe('工具与卡片一致', () => {
+  it('同一输入下 text/templateId/mode 与 HTTP 响应相同', async () => {
+    const llm = (): LlmLike => ({
+      stream: () =>
+        streamOf([
+          { type: 'text-delta', text: '统一' },
+          { type: 'text-delta', text: '结果' },
+          { type: 'finish', reason: { kind: 'stop' } },
+        ]),
+    })
+    // 工具没有 Accept-Language，按正文判语言；这里用中文正文，与 accept-language: zh-CN 同一条模板。
+    const res = await post(optimizeHandler(deps({ llm })), {
+      prompt: '写清楚',
+      mode: 'user',
+      stream: false,
+    })
+    assert.equal(res.statusCode, 200)
+    const body = JSON.parse(res.body()) as { text: string; templateId: string; mode: string }
+
+    const value = await runOptimizeTool(
+      {
+        config: () => CONFIG,
+        templates: () => TEMPLATES,
+        llm,
+        defaultModel: () => ({
+          currentSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-flash' }),
+        }),
+      },
+      { prompt: '写清楚', mode: 'user' },
+      new AbortController().signal,
+    )
+
+    assert.equal(value.text, body.text)
+    assert.equal(value.templateId, body.templateId)
+    assert.equal(value.mode, body.mode)
   })
 })

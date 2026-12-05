@@ -6,9 +6,12 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import {
+  activeGroupNumber,
   canStart,
   countdownRemainingSeconds,
   createCardState,
+  draftChanged,
+  pendingGroupNumber,
   reduceCard,
   selectedVersion,
   type CardState,
@@ -326,5 +329,72 @@ describe('优化组与版本链', () => {
       reduceCard(ready(), { type: 'iterate', request: ITERATE_REQUEST, at: 1 }).phase,
       'ready',
     )
+  })
+})
+
+describe('activeGroupNumber', () => {
+  it('索引是 1 起的组序号，无当前组时为 0', () => {
+    let state = reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 })
+    state = reduceCard(state, { type: 'done', text: 'v1', at: 2 })
+    assert.equal(activeGroupNumber(state), 1)
+    assert.equal(activeGroupNumber(createCardState(SNAPSHOT, CONFIG)), 0)
+  })
+
+  it('第二组完成后序号为 2', () => {
+    let state = reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 })
+    state = reduceCard(state, { type: 'done', text: 'v1', at: 2 })
+    state = reduceCard(state, { type: 'start', request: REQUEST, at: 3 })
+    state = reduceCard(state, { type: 'done', text: 'v2', at: 4 })
+    assert.equal(state.groups.length, 2)
+    assert.equal(activeGroupNumber(state), 2)
+  })
+})
+
+describe('pendingGroupNumber', () => {
+  it('没有已完成组时指向第 1 组（生成中标题的组号）', () => {
+    const state = reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 })
+    assert.equal(state.groups.length, 0)
+    assert.equal(pendingGroupNumber(state), 1)
+  })
+
+  it('完成后与新组的 activeGroupNumber 一致', () => {
+    let state = reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 })
+    state = reduceCard(state, { type: 'done', text: 'v1', at: 2 })
+    assert.equal(pendingGroupNumber(state), 2)
+    state = reduceCard(state, { type: 'start', request: REQUEST, at: 3 })
+    state = reduceCard(state, { type: 'done', text: 'v2', at: 4 })
+    assert.equal(pendingGroupNumber(state), 3)
+    assert.equal(activeGroupNumber(state), 2)
+    assert.equal(pendingGroupNumber(state), activeGroupNumber(state) + 1)
+  })
+})
+
+describe('draftChanged', () => {
+  it('两侧都有 draftRev 时按版本号判定', () => {
+    assert.equal(draftChanged(SNAPSHOT, { text: '别的文本', rev: 3 }), false)
+    assert.equal(draftChanged(SNAPSHOT, { text: SNAPSHOT.text, rev: 4 }), true)
+  })
+
+  it('draftRev 缺失时退化为文本比对', () => {
+    const snapshot = { text: '原文', rev: null }
+    assert.equal(draftChanged(snapshot, { text: '原文', rev: null }), false)
+    assert.equal(draftChanged(snapshot, { text: '原文 ', rev: null }), true)
+  })
+
+  it('空草稿的换行投影与空串等价', () => {
+    const snapshot = { text: '', rev: null }
+    assert.equal(draftChanged(snapshot, { text: '\n', rev: null }), false)
+    assert.equal(draftChanged({ text: '\n', rev: null }, { text: '', rev: null }), false)
+  })
+
+  it('快照非空而草稿被清空时算已变化（E-16）', () => {
+    assert.equal(draftChanged({ text: '原文', rev: 3 }, { text: '\n', rev: 3 }), true)
+    assert.equal(draftChanged({ text: '原文', rev: 3 }, { text: '', rev: 3 }), true)
+  })
+
+  it('draftRev 缺失（undefined）时退化为文本比对', () => {
+    const missing = undefined as unknown as number
+    assert.equal(draftChanged({ text: '原文', rev: missing }, { text: '原文', rev: 9 }), false)
+    assert.equal(draftChanged({ text: '原文', rev: missing }, { text: '原文 ', rev: 9 }), true)
   })
 })

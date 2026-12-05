@@ -83,6 +83,11 @@ function fakeCtx(services: Record<string, unknown>): { ctx: HostContext; handler
     get(name: string) {
       return table[name]
     },
+    // fake 环境里服务视作「立即就绪」：直接同步执行惰性回调。
+    inject(_deps: readonly string[], callback: (scope: HostContext) => void) {
+      callback(ctx)
+      return undefined
+    },
   }
   return { ctx, handlers }
 }
