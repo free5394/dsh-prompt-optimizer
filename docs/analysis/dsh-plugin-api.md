@@ -15,15 +15,15 @@
 
 ## §2 插件入口、bundle patch 与安装
 
-| 项 | 结论 |
-|---|---|
-| 插件形态 | npm 包 + `cordis.patch.yml` 插入行；`package.json` 需 `dsh.bundle.patch` 指向该文件 |
-| 入口 | `src/index.ts` 导出 `name`、`Config`、`apply(ctx)`；卸载逻辑挂在 `ctx.on('dispose')` |
-| 安装 | 只能通过 `plugin_manager install_bundle(target=<包目录绝对路径>)` 装进 profile；不支持直接改宿主源码 |
+| 项         | 结论                                                                                                                                            |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| 插件形态   | npm 包 + `cordis.patch.yml` 插入行；`package.json` 需 `dsh.bundle.patch` 指向该文件                                                             |
+| 入口       | `src/index.ts` 导出 `name`、`Config`、`apply(ctx)`；卸载逻辑挂在 `ctx.on('dispose')`                                                            |
+| 安装       | 只能通过 `plugin_manager install_bundle(target=<包目录绝对路径>)` 装进 profile；不支持直接改宿主源码                                            |
 | 客户端声明 | `package.json` 的 `dsh.client = { platform: 'web', immediately: true, inject: ['@deepseek-ai/dsh-client-ui-conversation'] }`，并导出 `./client` |
-| 静态资源 | `./locale/*.json`（中英文案）、`./icon`（≤ 256 KiB） |
-| 元数据 | 插件名与简介取自 locale 的 `meta.title` / `meta.description` |
-| 版本 pin | 发布须 pin `@deepseek-ai/dsh-*@0.2.2-rc.5` 与 `@deepseek-ai/cordis@~4.1.0`（peerDependencies） |
+| 静态资源   | `./locale/*.json`（中英文案）、`./icon`（≤ 256 KiB）                                                                                            |
+| 元数据     | 插件名与简介取自 locale 的 `meta.title` / `meta.description`                                                                                    |
+| 版本 pin   | 发布须 pin `@deepseek-ai/dsh-*@0.2.2-rc.5` 与 `@deepseek-ai/cordis@~4.1.0`（peerDependencies）                                                  |
 
 ## §3 工具注册
 
@@ -44,11 +44,11 @@
 
 ### 5.1 可用槽位
 
-| 槽位 | 用途 | 关键事实 |
-|---|---|---|
-| `conversation.input.left` | 输入框左侧工具区，放优化按钮 | `standardProps` 含 `inputActions: InputActions`（`DSH/dsh-cordis-client-runner/src/client/slot-catalog.ts:1479-1533`，`1520` 行） |
-| `shell.overlay` | 根级浮层，放卡片 | `DSH/dsh-client-ui-layout/src/client/index.ts:107`；顶层渲染，`z-index: 20`，容器 `pointer-events: none`、子元素 `auto`；官方 15+ 处使用 |
-| `conversation.composer` | 整体接管输入区 | 选举式替换（`dsh-client-ui-renderer/src/client/registry.ts:93-96`），`owner` props 仅 `{sessionId, session, pendingInteraction}`（`dsh-client-ui-conversation/src/client/contract/slots.ts:651-659`），**读不到也写不了居民草稿**；官方 4 个用例全是模态场景 |
+| 槽位                      | 用途                         | 关键事实                                                                                                                                                                                                                                                     |
+| ------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `conversation.input.left` | 输入框左侧工具区，放优化按钮 | `standardProps` 含 `inputActions: InputActions`（`DSH/dsh-cordis-client-runner/src/client/slot-catalog.ts:1479-1533`，`1520` 行）                                                                                                                            |
+| `shell.overlay`           | 根级浮层，放卡片             | `DSH/dsh-client-ui-layout/src/client/index.ts:107`；顶层渲染，`z-index: 20`，容器 `pointer-events: none`、子元素 `auto`；官方 15+ 处使用                                                                                                                     |
+| `conversation.composer`   | 整体接管输入区               | 选举式替换（`dsh-client-ui-renderer/src/client/registry.ts:93-96`），`owner` props 仅 `{sessionId, session, pendingInteraction}`（`dsh-client-ui-conversation/src/client/contract/slots.ts:651-659`），**读不到也写不了居民草稿**；官方 4 个用例全是模态场景 |
 
 **槽位选举语义**（`dsh-client-ui-renderer/src/client/scoped-slots.tsx:1451-1479`）：同一 `kind: 'single'` 槽位的 entries 按 `priority` 升序、同优先级保注册序，依次调用 `entry.select(ownerProps)`，第一个返回非 `null` 的渲染，其余不挂载；`select` 抛错被捕获后视为弃权（`chain selector crashed ... treating as declined`），继续下一个。
 
@@ -56,12 +56,12 @@
 
 ### 5.2 草稿读写
 
-| 能力 | API | 位置 |
-|---|---|---|
-| 读草稿 | `useInput(s => s.draft)` | `slot-catalog.ts:1519`；`InputState` 见 `contract/input.ts:306-326`（`draft` 308、`draftRev` 312、`phase` 319） |
-| 写草稿 | `inputActions.setDraft(text)` | 声明 `contract/input.ts:282`，实现 `input/facade.ts:229-237`：整段替换、合并 undo、光标落结尾、**清除引用 chip** |
-| 插入文本 | `inputActions.insertText(text)` | `contract/input.ts:280`；`adjudicating/submitting/sending` 阶段被拒（`input/facade.ts:151-154`） |
-| 其它 | `insertQuote`、`captureInsertion`、`persistDraft`、`addAttachments`、`removeAttachment`、`pruneAttachments`、`submit` | `contract/input.ts:264-293`；**没有 `getDraft`** |
+| 能力     | API                                                                                                                   | 位置                                                                                                             |
+| -------- | --------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| 读草稿   | `useInput(s => s.draft)`                                                                                              | `slot-catalog.ts:1519`；`InputState` 见 `contract/input.ts:306-326`（`draft` 308、`draftRev` 312、`phase` 319）  |
+| 写草稿   | `inputActions.setDraft(text)`                                                                                         | 声明 `contract/input.ts:282`，实现 `input/facade.ts:229-237`：整段替换、合并 undo、光标落结尾、**清除引用 chip** |
+| 插入文本 | `inputActions.insertText(text)`                                                                                       | `contract/input.ts:280`；`adjudicating/submitting/sending` 阶段被拒（`input/facade.ts:151-154`）                 |
+| 其它     | `insertQuote`、`captureInsertion`、`persistDraft`、`addAttachments`、`removeAttachment`、`pruneAttachments`、`submit` | `contract/input.ts:264-293`；**没有 `getDraft`**                                                                 |
 
 ### 5.3 渲染与交互约束
 
@@ -76,11 +76,11 @@
 
 ## §6 模型调用
 
-| 能力 | API | 位置 |
-|---|---|---|
-| 流式生成 | `ctx.llm.stream(GenerateOptions)` | `DSH/dsh-llm/lib/types/types.d.ts:538` |
-| 默认模型 | `ctx.agentDefaultModel.currentSelection()` → `{ provider, model, reasoningEffort? }` | 由宿主解析，插件不接触 API key |
-| system 段 | `ctx.systemPrompt.section({ name, order, text })` | 用于给 agent 注入说明，不适合放优化结果 |
+| 能力       | API                                                                                                                                                              | 位置                                                                                                     |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| 流式生成   | `ctx.llm.stream(GenerateOptions)`                                                                                                                                | `DSH/dsh-llm/lib/types/types.d.ts:538`                                                                   |
+| 默认模型   | `ctx.agentDefaultModel.currentSelection()` → `{ provider, model, reasoningEffort? }`                                                                             | 由宿主解析，插件不接触 API key                                                                           |
+| system 段  | `ctx.systemPrompt.section({ name, order, text })`                                                                                                                | 用于给 agent 注入说明，不适合放优化结果                                                                  |
 | 发送前钩子 | Host waterfall `agent/pre-step`，payload `{ agent, messages, turn, step, signal, modelSelection }`，可返回 `{ kind: 'reject' }` 或 `{ kind: 'enter', messages }` | `DSH/dsh-agent/lib/types/runtime-types.d.ts:340`；可整体替换用户消息，但**没有客户端「按下发送」拦截点** |
 
 **结论**：优化调用直接走 `ctx.llm.stream`，与卡片展示解耦；不使用 `agent/pre-step` 自动改写。
@@ -96,12 +96,12 @@
 
 ## §8 命令通道与 Remote/Typert 限制
 
-| 通道 | 可用性 | 说明 |
-|---|---|---|
-| Typert Remote | 第三方基本不可用 | `@Remote` 只是标记，需 `dsh-typert-generator` 生成 `./typert` 与 `./remote`；npm 仅 `0.0.1-rc.1`，与 0.2.2 版本线不同 |
-| 命令 | 可用 | 客户端 `ctx.remote.commands.execute(agentId, '/x args', [], signal)` ↔ Host `ctx.commands.register(def)`（`DSH/dsh-commands/src/index.ts:285`）；不经模型，返回 `RemoteResult<CommandExecution>` |
-| 自建 HTTP | 可用，推荐 | 见 §7；不受 Remote 生成管线限制 |
-| 工具调用 | 无 `ctx.tools.invoke` | 客户端不能直接调工具 |
+| 通道          | 可用性                | 说明                                                                                                                                                                                             |
+| ------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Typert Remote | 第三方基本不可用      | `@Remote` 只是标记，需 `dsh-typert-generator` 生成 `./typert` 与 `./remote`；npm 仅 `0.0.1-rc.1`，与 0.2.2 版本线不同                                                                            |
+| 命令          | 可用                  | 客户端 `ctx.remote.commands.execute(agentId, '/x args', [], signal)` ↔ Host `ctx.commands.register(def)`（`DSH/dsh-commands/src/index.ts:285`）；不经模型，返回 `RemoteResult<CommandExecution>` |
+| 自建 HTTP     | 可用，推荐            | 见 §7；不受 Remote 生成管线限制                                                                                                                                                                  |
+| 工具调用      | 无 `ctx.tools.invoke` | 客户端不能直接调工具                                                                                                                                                                             |
 
 **命令通道的代价**：结果会渲染成对话流里的命令节点（`CommandNode.outcome{kind,text}`，`client-ui-chat/.../command.ts:50-71`），用户需滚动才看见；`recordInput: true` 还会把参数与结果写入会话记录。故仅作兜底。
 

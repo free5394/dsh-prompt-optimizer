@@ -27,45 +27,45 @@ interface MessageTemplate {
 }
 ```
 
-| 字段 | 约束 |
-|---|---|
-| `id` | `^[a-z0-9][a-z0-9-]{1,63}$`，全局唯一；内置 id 以 `user-` / `system-` / `iterate-` 开头 |
-| `name` | 中英各 1–64 字符，均非空 |
-| `description` | 中英各 1–200 字符，均非空 |
-| `mode` | 三枚举之一；决定卡片分组与请求校验 |
-| `content` | 字符串或消息数组；数组长度 1–8；每条 `content` 1–32 KiB；整模板 ≤ 64 KiB |
-| `variables` | 从正文 `{{name}}` 解析，去重保序；最多 10 个；未知变量在加载时报错 |
-| `version` | 内置模板随插件版本；用户模板可选，缺省 `"1.0.0"` |
+| 字段          | 约束                                                                                    |
+| ------------- | --------------------------------------------------------------------------------------- |
+| `id`          | `^[a-z0-9][a-z0-9-]{1,63}$`，全局唯一；内置 id 以 `user-` / `system-` / `iterate-` 开头 |
+| `name`        | 中英各 1–64 字符，均非空                                                                |
+| `description` | 中英各 1–200 字符，均非空                                                               |
+| `mode`        | 三枚举之一；决定卡片分组与请求校验                                                      |
+| `content`     | 字符串或消息数组；数组长度 1–8；每条 `content` 1–32 KiB；整模板 ≤ 64 KiB                |
+| `variables`   | 从正文 `{{name}}` 解析，去重保序；最多 10 个；未知变量在加载时报错                      |
+| `version`     | 内置模板随插件版本；用户模板可选，缺省 `"1.0.0"`                                        |
 
 **为什么允许两种 content 形态**：字符串型适合「单条 system 指令 + 原文单独作为 user 消息」的简单模板；消息数组型适合需要多轮结构、证据块与变量插值的模板。两种形态并存是上游项目的成熟做法，本插件沿用同一划分（`docs/analysis/prompt-optimizer.md` §4）。
 
 ## 2. 内置模板清单
 
-| id | 名称（中 / 英） | mode | 变量 | 用途 |
-|---|---|---|---|---|
-| `user-basic` | 基础优化 / Basic optimization | `user` | `originalPrompt`、`direction?` | 通用兜底：保留原意，补全必要要素，去冗余 |
-| `user-pro` | 专业优化 / Professional optimization | `user` | `originalPrompt`、`direction?` | 按角色、任务、上下文、约束、输出、质量六维重写 |
-| `user-plan` | 步骤化规划 / Step-by-step planning | `user` | `originalPrompt`、`direction?` | 把模糊需求改写为含前置条件、步骤、验收、回退的执行说明 |
-| `system-basic` | 基础结构优化 / Basic system prompt | `system` | `originalPrompt`、`direction?` | 把原文改写为「角色 / 能力 / 规则 / 工作流程 / 初始化」结构 |
-| `system-format` | 通用优化（带输出格式要求） / Optimization with output format | `system` | `originalPrompt`、`direction?` | 在基础结构上强制定义输出格式、字段与长度 |
-| `system-analytical` | 分析式结构优化 / Analytical structuring | `system` | `originalPrompt`、`direction?` | 11 段式深度结构化，适合复杂系统提示词 |
-| `iterate-general` | 通用迭代 / General iteration | `iterate` | `lastOptimizedPrompt`、`iterateInput`（必填）、`direction`（同源） | 仅在「继续优化」中使用：以当前选中版本为上一版，按修改要求增量更新，输出完整新版 |
+| id                  | 名称（中 / 英）                                              | mode      | 变量                                                               | 用途                                                                             |
+| ------------------- | ------------------------------------------------------------ | --------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| `user-basic`        | 基础优化 / Basic optimization                                | `user`    | `originalPrompt`、`direction?`                                     | 通用兜底：保留原意，补全必要要素，去冗余                                         |
+| `user-pro`          | 专业优化 / Professional optimization                         | `user`    | `originalPrompt`、`direction?`                                     | 按角色、任务、上下文、约束、输出、质量六维重写                                   |
+| `user-plan`         | 步骤化规划 / Step-by-step planning                           | `user`    | `originalPrompt`、`direction?`                                     | 把模糊需求改写为含前置条件、步骤、验收、回退的执行说明                           |
+| `system-basic`      | 基础结构优化 / Basic system prompt                           | `system`  | `originalPrompt`、`direction?`                                     | 把原文改写为「角色 / 能力 / 规则 / 工作流程 / 初始化」结构                       |
+| `system-format`     | 通用优化（带输出格式要求） / Optimization with output format | `system`  | `originalPrompt`、`direction?`                                     | 在基础结构上强制定义输出格式、字段与长度                                         |
+| `system-analytical` | 分析式结构优化 / Analytical structuring                      | `system`  | `originalPrompt`、`direction?`                                     | 11 段式深度结构化，适合复杂系统提示词                                            |
+| `iterate-general`   | 通用迭代 / General iteration                                 | `iterate` | `lastOptimizedPrompt`、`iterateInput`（必填）、`direction`（同源） | 仅在「继续优化」中使用：以当前选中版本为上一版，按修改要求增量更新，输出完整新版 |
 
 ## 3. 变量与渲染
 
-| 变量 | 出现模板 | 含义 | 缺失时 |
-|---|---|---|---|
-| `originalPrompt` | 全部 `user-*`、`system-*` | 待优化原文 | 必填；缺失则请求 `E_BAD_REQUEST` |
-| `lastOptimizedPrompt` | `iterate-general` | 上一版提示词 | 必填；取自请求体 `prompt`（继续优化时客户端传当前选中版本全文） |
-| `iterateInput` | `iterate-general` | 本次修改要求 | 必填；取自请求体 `direction`（继续优化模态框输入），为空则 `E_BAD_REQUEST` |
-| `direction` | 全部 | 可选优化方向 | 渲染为空字符串；`iterate-general` 中由 `iterateInput` 取值且必填 |
+| 变量                  | 出现模板                  | 含义         | 缺失时                                                                     |
+| --------------------- | ------------------------- | ------------ | -------------------------------------------------------------------------- |
+| `originalPrompt`      | 全部 `user-*`、`system-*` | 待优化原文   | 必填；缺失则请求 `E_BAD_REQUEST`                                           |
+| `lastOptimizedPrompt` | `iterate-general`         | 上一版提示词 | 必填；取自请求体 `prompt`（继续优化时客户端传当前选中版本全文）            |
+| `iterateInput`        | `iterate-general`         | 本次修改要求 | 必填；取自请求体 `direction`（继续优化模态框输入），为空则 `E_BAD_REQUEST` |
+| `direction`           | 全部                      | 可选优化方向 | 渲染为空字符串；`iterate-general` 中由 `iterateInput` 取值且必填           |
 
 **变量到请求体的映射**（服务端渲染时按此取值，接口只有一套字段）：
 
-| 模板 `mode` | `prompt` | `direction` |
-|---|---|---|
-| `user` / `system` | `originalPrompt` | `direction` |
-| `iterate` | `lastOptimizedPrompt` | `iterateInput`（必填，同时作为 `direction` 渲染） |
+| 模板 `mode`       | `prompt`              | `direction`                                       |
+| ----------------- | --------------------- | ------------------------------------------------- |
+| `user` / `system` | `originalPrompt`      | `direction`                                       |
+| `iterate`         | `lastOptimizedPrompt` | `iterateInput`（必填，同时作为 `direction` 渲染） |
 
 `iterate` 模式没有独立的「原文」概念：继续优化时，客户端把**当前选中版本全文**作为 `prompt`，把模态框里的「本次修改要求」作为 `direction`（`06-ui.md` §10、§14）。主下拉不展示 `iterate` 模板；`mode=iterate` 只由继续优化发起。
 
@@ -109,13 +109,13 @@ messages = [
 
 ## 5. 双语策略
 
-| 项 | 规则 |
-|---|---|
-| 内置模板 | 每份模板同时提供 `zh` 与 `en` 两套正文，结构一一对应，规则条目数量一致 |
+| 项       | 规则                                                                                                                                       |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| 内置模板 | 每份模板同时提供 `zh` 与 `en` 两套正文，结构一一对应，规则条目数量一致                                                                     |
 | 选择依据 | 客户端在 `Accept-Language` 中携带界面语言，服务端据此选正文（`zh*` → 中文，其余 → 英文）；用户可在设置中强制指定（本期不提供，登记 OQ-10） |
-| 用户模板 | `name` / `description` 必须双语；`content` 只存一份，语言由作者决定，不做机器翻译 |
-| 变量名 | 两种语言共用同一套变量名，不本地化 |
-| 验收 | NFR-05：7 个模板 × 2 种语言，缺一即验收失败 |
+| 用户模板 | `name` / `description` 必须双语；`content` 只存一份，语言由作者决定，不做机器翻译                                                          |
+| 变量名   | 两种语言共用同一套变量名，不本地化                                                                                                         |
+| 验收     | NFR-05：7 个模板 × 2 种语言，缺一即验收失败                                                                                                |
 
 ## 6. 用户模板
 
@@ -139,27 +139,27 @@ messages = [
 
 ### 6.2 加载与合并
 
-| 项 | 规则 |
-|---|---|
-| 扫描时机 | 插件启动时；每次 `GET /templates` 前按目录 `mtime` 判断是否需要重扫；`POST /reload` 强制重扫 |
-| 文件匹配 | 仅顶层 `*.json`，不递归子目录 |
-| 解析失败 | 跳过该文件，记录 `{file, message}`，在 `GET /templates` 的 `errors[]` 返回 |
-| id 冲突 | 内置优先；用户同名模板整份忽略，日志告警一次（同一 id 只告警一次） |
-| 用户之间冲突 | 按文件名字典序，先加载者生效，后者跳过并记入 `errors[]` |
-| 删除文件 | 下次重扫后从列表消失；不影响已打开卡片（卡片持有模板快照） |
+| 项           | 规则                                                                                         |
+| ------------ | -------------------------------------------------------------------------------------------- |
+| 扫描时机     | 插件启动时；每次 `GET /templates` 前按目录 `mtime` 判断是否需要重扫；`POST /reload` 强制重扫 |
+| 文件匹配     | 仅顶层 `*.json`，不递归子目录                                                                |
+| 解析失败     | 跳过该文件，记录 `{file, message}`，在 `GET /templates` 的 `errors[]` 返回                   |
+| id 冲突      | 内置优先；用户同名模板整份忽略，日志告警一次（同一 id 只告警一次）                           |
+| 用户之间冲突 | 按文件名字典序，先加载者生效，后者跳过并记入 `errors[]`                                      |
+| 删除文件     | 下次重扫后从列表消失；不影响已打开卡片（卡片持有模板快照）                                   |
 
 ### 6.3 校验规则
 
-| 检查项 | 失败处理 |
-|---|---|
-| JSON 可解析 | 跳过 |
-| `id` 匹配正则且非内置 id | 跳过 |
-| `name` / `description` 双语非空 | 跳过 |
-| `mode` 为三枚举之一 | 跳过 |
-| `content` 非空且结构合法 | 跳过 |
-| 变量名在允许集合内（`originalPrompt` / `lastOptimizedPrompt` / `iterateInput` / `direction`） | 跳过 |
-| 模板总长度 ≤ 64 KiB | 跳过 |
-| `mode=iterate` 必须包含 `lastOptimizedPrompt` 与 `iterateInput` | 跳过 |
+| 检查项                                                                                        | 失败处理 |
+| --------------------------------------------------------------------------------------------- | -------- |
+| JSON 可解析                                                                                   | 跳过     |
+| `id` 匹配正则且非内置 id                                                                      | 跳过     |
+| `name` / `description` 双语非空                                                               | 跳过     |
+| `mode` 为三枚举之一                                                                           | 跳过     |
+| `content` 非空且结构合法                                                                      | 跳过     |
+| 变量名在允许集合内（`originalPrompt` / `lastOptimizedPrompt` / `iterateInput` / `direction`） | 跳过     |
+| 模板总长度 ≤ 64 KiB                                                                           | 跳过     |
+| `mode=iterate` 必须包含 `lastOptimizedPrompt` 与 `iterateInput`                               | 跳过     |
 
 ## 7. 内置模板正文规范
 
@@ -184,11 +184,11 @@ messages = [
 
 上游 `linshenkx/prompt-optimizer` 采用 **AGPL-3.0-only**。本插件的模板正文：
 
-| 允许 | 禁止 |
-|---|---|
-| 参考其模板分类方式与结构骨架（如「角色 / 技能 / 规则 / 工作流 / 初始化」五段式） | 逐字复制其模板正文、示例、变量说明 |
-| 参考其 `Template` / `MessageTemplate` 字段划分 | 复制其 TypeScript 源码或 `template/*.ts` 文件 |
-| 独立撰写中英正文，规则条目与措辞自行组织 | 以「改写」为名做同义词替换式抄袭 |
+| 允许                                                                             | 禁止                                          |
+| -------------------------------------------------------------------------------- | --------------------------------------------- |
+| 参考其模板分类方式与结构骨架（如「角色 / 技能 / 规则 / 工作流 / 初始化」五段式） | 逐字复制其模板正文、示例、变量说明            |
+| 参考其 `Template` / `MessageTemplate` 字段划分                                   | 复制其 TypeScript 源码或 `template/*.ts` 文件 |
+| 独立撰写中英正文，规则条目与措辞自行组织                                         | 以「改写」为名做同义词替换式抄袭              |
 
 `docs/analysis/prompt-optimizer.md` §6 记录了两项目的许可差异与本条边界的判定依据。任何新增模板在合并前需人工核对与上游正文的相似度。
 
