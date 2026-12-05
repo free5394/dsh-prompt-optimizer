@@ -21,6 +21,11 @@ const TEXT = readTextTable({
   pluginTitle: 'dsh-prompt-optimizer',
   start: '开始优化',
   close: '关闭',
+  continueOptimize: '继续优化',
+  iterateConfirm: '开始继续优化',
+  stop: '停止',
+  running: '仍在生成…',
+  done: '已完成',
 })
 
 const OPTIMIZE_PATH = '**/dsh-prompt-optimizer/optimize'
@@ -33,6 +38,27 @@ const evidence = {}
 const logs = []
 page.on('console', (message) => logs.push(`${message.type()}: ${message.text()}`))
 page.on('pageerror', (error) => logs.push(`pageerror: ${error.message}`))
+
+/**
+ * 卡片可能因宿主 autoStart 立即开跑（countdownSeconds=0）：只有「开始优化」按钮存在且可用时才点，
+ * 否则视为已经在跑，直接等待完成。避免了「刚打开就开始、按钮已变停止」导致的点击超时。
+ */
+async function maybeStart() {
+  const startButton = page.getByRole('button', { name: TEXT.start, exact: true })
+  const count = await startButton.count()
+  if (
+    count > 0 &&
+    (await startButton
+      .first()
+      .isEnabled()
+      .catch(() => false))
+  ) {
+    await startButton
+      .first()
+      .click()
+      .catch(() => undefined)
+  }
+}
 
 /** 关掉宿主的引导弹窗，最多尝试 6 次。 */
 async function dismissDialogs() {
@@ -141,7 +167,7 @@ try {
   )
   await entry.first().click()
   await page.waitForSelector('[data-dsh-po-card]', { timeout: 10_000 })
-  await page.getByRole('button', { name: TEXT.start, exact: true }).click()
+  await maybeStart()
   await page.waitForSelector('.dsh-po-error-text', { timeout: 10_000 }).catch(() => undefined)
   evidence.errorTextVisibleAfterStart = await page.locator('.dsh-po-error-text').count()
   evidence.errorText = await page
@@ -178,6 +204,136 @@ try {
   await page.screenshot({ path: resolve(outDir, 'card-empty.png'), fullPage: true })
   await page.keyboard.press('Escape')
   await page.waitForTimeout(200)
+
+  // 优化组 / 版本链 / 历史区 / 停止横幅（PR #46 回归，对应规格 06 §4）。
+  await editor.click()
+  await page.keyboard.press('Control+A')
+  await page.keyboard.type('请把这段产品介绍改写得更简洁有力，突出核心卖点。')
+  await page.waitForTimeout(300)
+  await entry.first().click()
+  await page.waitForSelector('[data-dsh-po-card]', { timeout: 10_000 })
+  await page.waitForTimeout(600)
+
+  const cardEl = page.locator('[data-dsh-po-card]')
+  const statusText = () =>
+    page
+      .locator('[data-dsh-po-card] .dsh-po-status')
+      .last()
+      .innerText()
+      .catch(() => '')
+  const currentGroupTitle = async () => {
+    const compare = page.locator('.dsh-po-compare .dsh-po-group-title')
+    if ((await compare.count()) > 0)
+      return compare
+        .last()
+        .innerText()
+        .catch(() => null)
+    return page
+      .locator('.dsh-po-group-title')
+      .first()
+      .innerText()
+      .catch(() => null)
+  }
+  const waitDone = () =>
+    page.waitForFunction(
+      (doneText) =>
+        document
+          .querySelector('[data-dsh-po-card] .dsh-po-status')
+          ?.textContent?.includes(doneText) === true,
+      TEXT.done,
+      { timeout: 120_000 },
+    )
+  const waitLeaveDone = () =>
+    page
+      .waitForFunction(
+        (doneText) => {
+          const status = document.querySelector('[data-dsh-po-card] .dsh-po-status')
+          return status !== null && status.textContent?.includes(doneText) !== true
+        },
+        TEXT.done,
+        { timeout: 30_000 },
+      )
+      .catch(() => undefined)
+  const selectedVersionLabel = () =>
+    page
+      .locator('.dsh-po-versions button[aria-pressed="true"]')
+      .first()
+      .innerText()
+      .catch(() => null)
+
+  // 1) 首次优化产出 v1（单版本不显示版本条）。
+  await maybeStart()
+  await waitLeaveDone()
+  await waitDone()
+  evidence.groupFirstTitle = await currentGroupTitle()
+  evidence.groupFirstVersionBar = await page.locator('.dsh-po-versions button').count()
+
+  // 2) 继续优化 → 追加 v2，版本条出现两个版本且选中 v2。
+  await page.getByRole('button', { name: TEXT.continueOptimize, exact: true }).click()
+  await page.waitForSelector('#dsh-po-iterate-direction', { timeout: 10_000 })
+  evidence.iterateModalParent = await page
+    .locator('.dsh-po-modal')
+    .evaluate((el) => el.parentElement?.tagName ?? null)
+  await page.fill('#dsh-po-iterate-direction', '更简短，控制在三句话内')
+  await page.getByRole('button', { name: TEXT.iterateConfirm, exact: true }).click()
+  await waitLeaveDone()
+  await waitDone()
+  evidence.versionLabels = await page.locator('.dsh-po-versions button').allTextContents()
+  evidence.versionBarAriaLabel = await page
+    .locator('.dsh-po-versions')
+    .first()
+    .getAttribute('aria-label')
+  evidence.selectedAfterV2 = await selectedVersionLabel()
+  await page.screenshot({ path: resolve(outDir, 'card-version-bar.png'), fullPage: true })
+
+  // 3) 切换版本：点 v1 → 选中切回 v1。
+  await page.locator('.dsh-po-versions button').first().click()
+  await page.waitForTimeout(300)
+  evidence.selectedAfterSwitch = await selectedVersionLabel()
+
+  // 4) 继续优化运行中：组号应为当前组（1）而非下一组（2）；停止后显示「已停止」横幅、版本保留。
+  await page.getByRole('button', { name: TEXT.continueOptimize, exact: true }).click()
+  await page.waitForSelector('#dsh-po-iterate-direction', { timeout: 10_000 })
+  await page.fill('#dsh-po-iterate-direction', '再压缩一版')
+  await page.getByRole('button', { name: TEXT.iterateConfirm, exact: true }).click()
+  await waitLeaveDone()
+  let runningTitle = null
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    if ((await statusText()).includes(TEXT.running)) {
+      runningTitle = await currentGroupTitle()
+      break
+    }
+    await page.waitForTimeout(100)
+  }
+  evidence.runningTitle = runningTitle
+  await page.screenshot({ path: resolve(outDir, 'card-running.png'), fullPage: true })
+  await page.getByRole('button', { name: TEXT.stop, exact: true }).click()
+  await waitDone()
+  await page.waitForTimeout(400)
+  evidence.stoppedBanner = await page
+    .locator('.dsh-po-banner')
+    .last()
+    .innerText()
+    .catch(() => null)
+  evidence.versionCountAfterStop = await page.locator('.dsh-po-versions button').count()
+  await page.screenshot({ path: resolve(outDir, 'card-stopped.png'), fullPage: true })
+
+  // 5) 新建第二组：历史区出现，组号变 2。
+  await maybeStart()
+  await waitLeaveDone()
+  await waitDone()
+  evidence.secondGroupTitle = await currentGroupTitle()
+  evidence.historyVisible = await page.locator('.dsh-po-history').count()
+  evidence.historySummary = await page
+    .locator('.dsh-po-details summary')
+    .last()
+    .innerText()
+    .catch(() => null)
+  await page.screenshot({ path: resolve(outDir, 'card-history.png'), fullPage: true })
+
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(300)
+  evidence.cardAfterGroupSequence = await cardEl.count()
 } finally {
   evidence.logs = logs.slice(-20)
   await writeFile(resolve(outDir, 'evidence.json'), JSON.stringify(evidence, null, 2), 'utf8')
