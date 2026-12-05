@@ -12,6 +12,7 @@
 - `pre-commit` 只处理暂存文件（`oxlint --fix` + `prettier --write`）；`pre-push` 跑 `verify`；CI 的 `quality` job 与 `verify` 同一条命令。
 - `lint` 先跑 `scripts/check-lint-rules.mjs`：配置里每条规则都要写插件前缀（`eslint/eqeqeq`、`typescript/ban-ts-comment`），且插件在 `plugins` 里（`eslint` 除外）——oxlint 漏列插件时规则可见但不触发，裸规则名直接报错。`categories` 展开的规则不在自检范围。
 - 机器裁决代码与配置的风格；Markdown 与 `docs/` 不进 Prettier。细节见 `CONTRIBUTING.md`。
+- 门禁自检：`pnpm run probe:quality` 造违规夹具逐层验证「拦得住」，CI 在 `verify` 之后跑它。
 
 ## 文档落位
 
