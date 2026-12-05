@@ -9,6 +9,8 @@ import { describe, it } from 'node:test'
 
 import { parseSse } from '../src/shared/sse.ts'
 import { CONFIG_DEFAULTS, type PromptOptimizerConfig } from '../src/shared/config.ts'
+import { MAX_BODY_BYTES } from '../src/shared/api.ts'
+import { sendJson } from '../src/server/http.ts'
 import {
   optimizeHandler,
   templatesHandler,
@@ -20,7 +22,11 @@ const CONFIG: PromptOptimizerConfig = { ...CONFIG_DEFAULTS }
 
 class FakeRequest extends EventEmitter {
   method = 'POST'
-  headers: Record<string, string> = { 'accept-language': 'zh-CN' }
+  headers: Record<string, string> = {
+    'accept-language': 'zh-CN',
+    'content-type': 'application/json',
+  }
+  destroyed = false
   private readonly payload: string | undefined
 
   constructor(payload?: string) {
@@ -32,6 +38,10 @@ class FakeRequest extends EventEmitter {
     if (this.payload !== undefined) this.emit('data', Buffer.from(this.payload, 'utf8'))
     this.emit('end')
   }
+
+  destroy(): void {
+    this.destroyed = true
+  }
 }
 
 class FakeResponse extends EventEmitter {
@@ -39,6 +49,7 @@ class FakeResponse extends EventEmitter {
   headers: Record<string, string> = {}
   chunks: string[] = []
   writableEnded = false
+  headersSent = false
   private resolveFinished: (() => void) | undefined
   readonly finished = new Promise<void>((resolve) => {
     this.resolveFinished = resolve
@@ -47,6 +58,7 @@ class FakeResponse extends EventEmitter {
   writeHead(status: number, headers: Record<string, string> = {}): this {
     this.statusCode = status
     this.headers = { ...headers }
+    this.headersSent = true
     return this
   }
 
@@ -60,6 +72,7 @@ class FakeResponse extends EventEmitter {
     if (!this.writableEnded) {
       this.writableEnded = true
       this.resolveFinished?.()
+      this.emit('finish')
     }
     return this
   }
@@ -229,5 +242,31 @@ describe('POST /optimize', () => {
     })
     assert.equal(res.statusCode, 413)
     assert.equal((JSON.parse(res.body()) as { code: string }).code, 'E_TOO_LONG')
+  })
+
+  it('请求体超过 256 KiB 时返回 400 并断开请求', async () => {
+    const req = new FakeRequest('x'.repeat(MAX_BODY_BYTES + 1))
+    const res = new FakeResponse()
+    optimizeHandler(deps())(req as unknown as IncomingMessage, res as unknown as ServerResponse)
+    req.start()
+    await res.finished
+
+    assert.equal(res.statusCode, 400)
+    const body = JSON.parse(res.body()) as { code: string; message: string }
+    assert.equal(body.code, 'E_BAD_REQUEST')
+    assert.match(body.message, /256 KiB/)
+    assert.equal(req.destroyed, true)
+  })
+})
+
+describe('响应守卫', () => {
+  it('headersSent 为真时不再写响应', () => {
+    const res = new FakeResponse()
+    res.headersSent = true
+    sendJson(res as unknown as ServerResponse, 200, { ok: true })
+
+    assert.equal(res.statusCode, 0)
+    assert.equal(res.chunks.length, 0)
+    assert.equal(res.writableEnded, false)
   })
 })

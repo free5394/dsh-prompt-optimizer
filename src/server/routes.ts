@@ -20,14 +20,8 @@ import type {
 import { MAX_BODY_BYTES } from '../shared/api.ts'
 import type { PromptOptimizerConfig } from '../shared/config.ts'
 import { ERROR_RETRYABLE, ERROR_STATUS } from '../shared/errors.ts'
-import { sendJson } from './http.ts'
-import {
-  buildPrompt,
-  checkOptimizeBody,
-  createRequestId,
-  resolveModelRoute,
-  templateIdFor,
-} from './optimize.ts'
+import { canRespond, sendJson } from './http.ts'
+import { buildPrompt, checkOptimizeBody, createRequestId, resolveModelRoute } from './optimize.ts'
 import { listTemplates, pickLanguage } from './templates.ts'
 
 /** 宿主 `llm.stream` 的最小形状。 */
@@ -126,6 +120,7 @@ function readBody(req: IncomingMessage): Promise<Buffer | undefined> {
       resolve(value)
     }
     req.on('data', (chunk: Buffer) => {
+      if (settled) return
       size += chunk.length
       if (size > MAX_BODY_BYTES) {
         finish(undefined)
@@ -189,7 +184,9 @@ async function handleOptimize(
     return
   }
   if (raw === undefined) {
-    sendError(res, 'E_BAD_REQUEST', '请求体超过 256 KiB')
+    // 先挂 destroy 再结束响应：客户端能收到 400，服务端随即停止收包。
+    res.once('finish', () => req.destroy())
+    sendError(res, 'E_BAD_REQUEST', `请求体超过 ${MAX_BODY_BYTES / 1024} KiB`)
     return
   }
 
@@ -235,7 +232,7 @@ async function handleOptimize(
   }
 
   const requestId = createRequestId()
-  const templateId = templateIdFor(request, config)
+  const templateId = prompt.templateId
   const controller = new AbortController()
   let finished = false
   // 监听响应关闭而不是请求关闭：Node 在请求体读完时就触发 req 'close'，
@@ -306,6 +303,25 @@ async function handleOptimize(
   sendJson(res, 200, body)
 }
 
+/** 等 `drain`；`close` 先到也返回，避免断开的连接把写侧挂死。 */
+function onceDrain(res: ServerResponse): Promise<void> {
+  return new Promise((resolve) => {
+    const done = (): void => {
+      res.off('drain', done)
+      res.off('close', done)
+      resolve()
+    }
+    res.once('drain', done)
+    res.once('close', done)
+  })
+}
+
+/** 写一帧并处理背压：慢读客户端不会把整段输出堆在内存里。 */
+async function writeFrame(res: ServerResponse, payload: string): Promise<void> {
+  if (res.write(payload)) return
+  await onceDrain(res)
+}
+
 /** 把宿主流写成 SSE；`done` 与 `error` 互斥且只发一次。 */
 function streamResponse(input: {
   res: ServerResponse
@@ -319,7 +335,7 @@ function streamResponse(input: {
   markFinished: () => void
 }): void {
   const { res, chunks, requestId, templateId, mode, route, startedAt, controller } = input
-  if (res.writableEnded) return
+  if (!canRespond(res)) return
   res.writeHead(200, {
     'content-type': 'text/event-stream; charset=utf-8',
     'cache-control': 'no-store',
@@ -327,10 +343,11 @@ function streamResponse(input: {
     'x-accel-buffering': 'no',
   })
   const start: SseStart = { requestId, templateId, mode, model: route }
-  res.write(frame('start', start))
   const keepAlive = setInterval(() => {
     if (!res.writableEnded) res.write(': keep-alive\n\n')
   }, KEEP_ALIVE_MS)
+  // 长连接不应单独撑住进程退出。
+  keepAlive.unref()
   const cleanup = (): void => {
     clearInterval(keepAlive)
     input.markFinished()
@@ -341,16 +358,17 @@ function streamResponse(input: {
     let text = ''
     let usage: SseDone['usage']
     let failure: { code: string; message: string } | undefined
+    await writeFrame(res, frame('start', start))
     try {
       for await (const chunk of chunks) {
-        if (controller.signal.aborted) break
+        if (controller.signal.aborted || res.writableEnded) break
         if (
           chunk.type === 'text-delta' &&
           typeof chunk.text === 'string' &&
           chunk.text.length > 0
         ) {
           text += chunk.text
-          res.write(frame('delta', { requestId, text: chunk.text }))
+          await writeFrame(res, frame('delta', { requestId, text: chunk.text }))
         } else if (chunk.type === 'usage' && chunk.usage !== undefined) usage = chunk.usage
         else if (chunk.type === 'finish') failure = failureOf(chunk)
       }
@@ -369,7 +387,7 @@ function streamResponse(input: {
         message: failure.message,
         retryable: ERROR_RETRYABLE[code],
       }
-      res.write(frame('error', error))
+      await writeFrame(res, frame('error', error))
       cleanup()
       return
     }
@@ -379,7 +397,7 @@ function streamResponse(input: {
       durationMs: Date.now() - startedAt,
       ...(usage === undefined ? {} : { usage }),
     }
-    res.write(frame('done', done))
+    await writeFrame(res, frame('done', done))
     cleanup()
   })()
 }

@@ -7,6 +7,7 @@ import { describe, it } from 'node:test'
 
 import { checkOptimizeBody, parseModelOverride, resolveModelRoute } from '../src/server/optimize.ts'
 import { buildPrompt } from '../src/server/optimize.ts'
+import { pickLanguage } from '../src/server/templates.ts'
 import { CONFIG_DEFAULTS, type PromptOptimizerConfig } from '../src/shared/config.ts'
 
 const CONFIG: PromptOptimizerConfig = { ...CONFIG_DEFAULTS }
@@ -141,5 +142,16 @@ describe('buildPrompt', () => {
     )
     assert.equal(outcome.ok, true)
     if (outcome.ok) assert.match(outcome.system, /prompt rewriting assistant/i)
+  })
+})
+
+describe('pickLanguage', () => {
+  it('缺省 Accept-Language 按中文', () => {
+    assert.equal(pickLanguage(undefined), 'zh')
+  })
+
+  it('识别 zh 前缀并回退英文', () => {
+    assert.equal(pickLanguage('zh-CN,zh;q=0.9'), 'zh')
+    assert.equal(pickLanguage('en-US,en;q=0.9'), 'en')
   })
 })

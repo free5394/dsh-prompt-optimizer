@@ -45,6 +45,8 @@ const PACKAGE_VERSION = ((): string => {
 export interface HostContext {
   effect(callback: () => (() => void) | void, label?: string): () => void
   get?(serviceName: string): unknown
+  /** Cordis 日志器；宿主未提供时静默跳过。 */
+  readonly logger?: { readonly warn?: (message: string) => void }
 }
 
 /**
@@ -211,7 +213,7 @@ function collectProbeInput(ctx: HostContext) {
 /** 探针路由处理器。 */
 function probeHandler(ctx: HostContext) {
   return (req: IncomingMessage, res: ServerResponse): void => {
-    if (rejectMethod(req, res)) return
+    // 与业务路由一致：先鉴权、再判方法，未认证的写方法不该拿到 405。
     const rejection = rejectRequest(ctx, req)
     if (rejection === 503) {
       sendJson(res, 503, {
@@ -225,6 +227,7 @@ function probeHandler(ctx: HostContext) {
       sendJson(res, rejection, { rejected: rejection, probes: [] satisfies ProbeResult[] })
       return
     }
+    if (rejectMethod(req, res)) return
     const probes = runServerProbes(collectProbeInput(ctx))
     sendJson(res, 200, { generatedAt: new Date().toISOString(), probes })
   }
@@ -233,7 +236,7 @@ function probeHandler(ctx: HostContext) {
 /** SSE 探针处理器：三帧、间隔 120ms，用于观察首帧到达时间。 */
 function streamHandler(ctx: HostContext) {
   return (req: IncomingMessage, res: ServerResponse): void => {
-    if (rejectMethod(req, res)) return
+    // 与探针路由一致：先鉴权、再判方法。
     const rejection = rejectRequest(ctx, req)
     if (rejection === 503) {
       sendJson(res, 503, { rejected: 503, reason: 'connection.requestRejection 不可用' })
@@ -243,6 +246,7 @@ function streamHandler(ctx: HostContext) {
       sendJson(res, rejection, { rejected: rejection })
       return
     }
+    if (rejectMethod(req, res)) return
     res.writeHead(200, {
       'content-type': 'text/event-stream; charset=utf-8',
       'cache-control': 'no-cache, no-transform',
@@ -277,7 +281,10 @@ interface WebServerLike {
 /** 插件主体：注册配置与业务/探针路由。 */
 export function apply(ctx: HostContext, config?: unknown): void {
   const webServer = readService(ctx, 'webServer') as WebServerLike | undefined
-  if (webServer === undefined) return
+  if (webServer === undefined) {
+    ctx.logger?.warn?.('dsh-prompt-optimizer: 宿主没有 webServer，HTTP 路由未注册')
+    return
+  }
 
   const deps: RouteDeps = {
     version: PACKAGE_VERSION,
