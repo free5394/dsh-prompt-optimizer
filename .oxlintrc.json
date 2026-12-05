@@ -1,7 +1,9 @@
 {
   // oxlint 支持 JSONC（allowComments），这里保留设置理由。
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react"],
+  // typescript 插件必须显式列出：不列出时 ban-ts-comment 虽然在 --rules 里可见，
+  // 但不会触发（实测 // @ts-ignore 无任何输出），等于一条空规则。
+  "plugins": ["react", "typescript"],
   "env": {
     "browser": true,
     "node": true,
