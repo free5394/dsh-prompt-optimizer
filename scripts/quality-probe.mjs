@@ -10,12 +10,16 @@
  * 判定只依赖退出码与「文件被改成什么」，不看工具版本、不比对格式化字节。
  * 不碰仓库内任何被跟踪文件；临时目录用完即删。
  *
- * 不覆盖 test 与 build 两层：那两层的输入是本仓库的测试与源码，造一个必失败的
- * 断言只能证明 `node --test` 自己会红，不表达本仓库门禁的任何信息。
+ * 验的是「仓库配置能不能拦住问题」，不是 Prettier / oxlint / tsc 自身的正确性：
+ * 跑的都是仓库里的 .prettierrc.json、.oxlintrc.json 与 tsconfig.json。
+ *
+ * 不覆盖三层，理由写在 CONTRIBUTING.md：test 与 build（输入是本仓库的测试与源码，
+ * 造必失败的断言只能证明 `node --test` 自己会红）、以及 pre-commit「只改暂存文件」
+ * 与 CI 命令序列——那两条要真跑 git 提交，属于集成行为，仍靠流程与 CI 现场保证。
  */
 
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -105,13 +109,31 @@ function main() {
   const fixedText = readFileSync(reassigned, 'utf8')
   check(
     'lint 层把 let 改成 const',
-    /const base = 10/.test(fixedText) && !/\blet sum\b/.test(fixedText),
+    /const base = 10/.test(fixedText) && !/\blet base\b/.test(fixedText),
     `exit=${fixRun.status}`,
   )
 
-  // 5. typecheck: 类型错误被拦
-  const badType = fixture('bad-type.ts', 'export const count: number = "not a number"\n')
-  const tscRun = run(bins.tsc, ['--noEmit', '--strict', '--target', 'ES2022', badType])
+  // 5+6. typecheck: 用仓库自己的 tsconfig（继承根配置、只换 include），否则验的是我临时写的编译选项
+  fixture('clean-type.ts', 'export const count: number = 42\n')
+  fixture('bad-type.ts', 'export const count: number = "not a number"\n')
+  const cleanTsconfig = join(workDir, 'tsconfig.clean.json')
+  writeFileSync(
+    cleanTsconfig,
+    JSON.stringify({ extends: '../../../tsconfig.json', include: ['clean-type.ts'] }),
+    'utf8',
+  )
+  const cleanRun = run(bins.tsc, ['-p', cleanTsconfig, '--noEmit'])
+  check('typecheck 层放行正确类型', cleanRun.status === 0, `exit=${cleanRun.status}`)
+
+  writeFileSync(
+    join(workDir, 'tsconfig.bad.json'),
+    JSON.stringify({
+      extends: '../../../tsconfig.json',
+      include: ['bad-type.ts'],
+    }),
+    'utf8',
+  )
+  const tscRun = run(bins.tsc, ['-p', join(workDir, 'tsconfig.bad.json'), '--noEmit'])
   check('typecheck 层拦下类型错误', tscRun.status !== 0, `exit=${tscRun.status}`)
 
   // 6. 规则自检: 插件没加载时报错
@@ -143,6 +165,11 @@ try {
   crashed = error
 } finally {
   rmSync(workDir, { recursive: true, force: true })
+  try {
+    rmdirSync(dirname(workDir))
+  } catch {
+    // 还有别的探针在跑，父目录非空，留着
+  }
 }
 
 const failed = results.filter((item) => !item.ok)
