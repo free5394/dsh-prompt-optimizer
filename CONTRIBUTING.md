@@ -4,24 +4,26 @@
 
 ## 环境要求
 
-| 项 | 要求 |
-| --- | --- |
-| Node | ≥ 24.9.0（见 `package.json` 的 `engines`） |
-| pnpm | `12.26.0`（见 `packageManager`，建议用 corepack 对齐） |
+| 项   | 要求                                                             |
+| ---- | ---------------------------------------------------------------- |
+| Node | ≥ 24.9.0（见 `package.json` 的 `engines`）                       |
+| pnpm | `12.26.0`（见 `packageManager`，建议用 corepack 对齐）           |
 | 系统 | Windows 需 Git for Windows 提供的 `sh.exe`（husky 钩子靠它执行） |
 
 ## 常用命令
 
-| 命令 | 作用 | 量级 |
-| --- | --- | --- |
-| `pnpm run verify` | 一次跑完全部门禁（五步，定义见 `package.json`） | 约 5 s |
-| `pnpm run format` | 全量格式化（按 `.prettierignore` 限定范围） | 约 1 s |
-| `pnpm run format:check` | 只检查不修改，CI 与 `verify` 用的就是它 | 约 1.5 s |
-| `pnpm run lint` | 规则自检 + oxlint（`src`、`test`、`scripts`） | 约 0.8 s |
-| `pnpm run probe:quality` | 门禁自检：造违规夹具逐层验证「拦得住」 | 约 3 s |
-| `pnpm run typecheck` | `tsc --noEmit` | 约 1 s |
-| `pnpm test` | `node --test` 跑 `test/*.test.ts` | 约 0.8 s |
-| `pnpm run build` | `dist/index.js` 与 `dist/client.js` | 约 1.9 s |
+| 命令                       | 作用                                            | 量级     |
+| -------------------------- | ----------------------------------------------- | -------- |
+| `pnpm run verify`          | 一次跑完全部门禁（五步，定义见 `package.json`） | 约 5 s   |
+| `pnpm run format`          | 全量格式化（按 `.prettierignore` 限定范围）     | 约 1 s   |
+| `pnpm run format:check`    | 只检查不修改，CI 与 `verify` 用的就是它         | 约 1.5 s |
+| `pnpm run format:md`       | 显式排版 Markdown（`proseWrap: preserve`）      | 约 1 s   |
+| `pnpm run format:md:check` | 只读校验 Markdown 排版，不进 `verify`           | 约 1 s   |
+| `pnpm run lint`            | 规则自检 + oxlint（`src`、`test`、`scripts`）   | 约 0.8 s |
+| `pnpm run probe:quality`   | 门禁自检：造违规夹具逐层验证「拦得住」          | 约 3 s   |
+| `pnpm run typecheck`       | `tsc --noEmit`                                  | 约 1 s   |
+| `pnpm test`                | `node --test` 跑 `test/*.test.ts`               | 约 0.8 s |
+| `pnpm run build`           | `dist/index.js` 与 `dist/client.js`             | 约 1.9 s |
 
 `pnpm run verify` 是唯一需要记住的命令：本地钩子、CI 与人工验收跑的都是它。五步的顺序以 `package.json` 里 `verify` 的定义为准（本文与 `AGENTS.md` 只做摘要，改顺序请只改 `package.json`，避免多处漂移）。
 
@@ -76,9 +78,10 @@ node scripts/ui-config-probe.mjs http://127.0.0.1:3080 .scratch/ui-probe
 ## 格式边界
 
 - 机器裁决代码与配置的风格：`.prettierrc.json`（无分号、单引号、行宽 100、多行结构补尾逗号）、`.prettierignore` 定义扫描面。
-- **Markdown 与 `docs/` 不进 Prettier**：中文文档按语义换行，硬折行会伤 diff 与阅读；这条边界由规格 D7 决定。
+- **Markdown 有独立的显式命令，不并入自动门禁。** `pnpm run format:md` 写入、`pnpm run format:md:check` 只读校验；两者都不出现在 `verify`、`pre-commit` 与 CI 里。参数固定两个：`--prose-wrap preserve`（段落内换行一字不动）、`--embedded-language-formatting off`（围栏内示例代码不改），忽略清单是自包含的 `.prettierignore.md`，其中排除 `docs/spec/templates/`（模板正文与 `src/server/templates.ts` 手工同步）。规格 D7 于 2026-12-05 据此收窄为「不进自动门禁、不重排段落」，不再写作「Markdown 完全不碰 Prettier」。
 - 没装格式化插件的编辑器靠 `.editorconfig` 对齐（缩进、换行、去尾随空白）。
-- 改格式规则的正确姿势：改 `.prettierrc.json` → `pnpm run format` → 单独的 `style:` 提交 → 把该提交 SHA 追加到 `.git-blame-ignore-revs`。
+- 改格式规则的正确姿势：改 `.prettierrc.json`（Markdown 改 `package.json` 里的两个 `format:md*` 参数）→ `pnpm run format` 或 `pnpm run format:md` → 单独的 `style:` 提交 → 把该提交在 `main` 上的 SHA 追加到 `.git-blame-ignore-revs`。
+- **`.git-blame-ignore-revs` 只写 `main` 上真实存在的提交。** 本仓库 PR 只允许 squash 合并，原提交 SHA 不会进 `main`；全量格式化合并后，另开一个小 PR 把 squash SHA 写进去。
 - 为什么这是一条 `CONTRIBUTING.md` 加规格、而不是 ADR：它是工具链配置的口径说明，不构成需要长期权衡的架构决定；`docs/adr/` 留给真正的架构选择（见规格 D25）。
 
 ## CI 与合入
@@ -95,13 +98,13 @@ node scripts/ui-config-probe.mjs http://127.0.0.1:3080 .scratch/ui-probe
 
 ## 目录结构
 
-| 路径 | 内容 |
-| --- | --- |
-| `src/server` | 服务端：HTTP 路由、优化流程、探针 |
-| `src/client` | 浏览器端：卡片、配置表单、API 封装 |
-| `src/shared` | 两端共享：事件、渲染、配置、错误 |
-| `test` | `node:test` 测试，`*.test.ts` |
-| `scripts` | 构建脚本、门禁自检（`check-lint-rules.mjs`、`quality-probe.mjs`）、宿主探针 |
-| `docs/specs`、`docs/plans` | 为什么、怎么改 |
-| `docs/spec` | 编号体系的产品规格归档 |
-| `docs/reviews`、`docs/analysis` | 审核记录与勘察结论 |
+| 路径                            | 内容                                                                        |
+| ------------------------------- | --------------------------------------------------------------------------- |
+| `src/server`                    | 服务端：HTTP 路由、优化流程、探针                                           |
+| `src/client`                    | 浏览器端：卡片、配置表单、API 封装                                          |
+| `src/shared`                    | 两端共享：事件、渲染、配置、错误                                            |
+| `test`                          | `node:test` 测试，`*.test.ts`                                               |
+| `scripts`                       | 构建脚本、门禁自检（`check-lint-rules.mjs`、`quality-probe.mjs`）、宿主探针 |
+| `docs/specs`、`docs/plans`      | 为什么、怎么改                                                              |
+| `docs/spec`                     | 编号体系的产品规格归档                                                      |
+| `docs/reviews`、`docs/analysis` | 审核记录与勘察结论                                                          |
