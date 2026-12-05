@@ -1,0 +1,68 @@
+# 贡献指南
+
+面向人类开发者的入口。规格写在 `docs/specs/`，实施计划写在 `docs/plans/`，工程规范由 `AGENTS.md` 统一约束。
+
+## 环境要求
+
+| 项 | 要求 |
+| --- | --- |
+| Node | ≥ 24.9.0（见 `package.json` 的 `engines`） |
+| pnpm | `12.26.0`（见 `packageManager`，建议用 corepack 对齐） |
+| 系统 | Windows 需 Git for Windows 提供的 `sh.exe`（husky 钩子靠它执行） |
+
+## 常用命令
+
+| 命令 | 作用 | 量级 |
+| --- | --- | --- |
+| `pnpm run verify` | 一次跑完全部门禁：format:check → lint → typecheck → test → build | 约 5 s |
+| `pnpm run format` | 全量格式化（按 `.prettierignore` 限定范围） | 约 1 s |
+| `pnpm run format:check` | 只检查不修改，CI 与 `verify` 用的就是它 | 约 1.5 s |
+| `pnpm run lint` | oxlint（`src`、`test`、`scripts`） | 约 0.1 s |
+| `pnpm run typecheck` | `tsc --noEmit` | 约 1 s |
+| `pnpm test` | `node --test` 跑 `test/*.test.ts` | 约 0.8 s |
+| `pnpm run build` | `dist/index.js` 与 `dist/client.js` | 约 1.9 s |
+
+`pnpm run verify` 是唯一需要记住的命令：本地钩子、CI 与人工验收跑的都是它。
+
+## 提交时会发生什么
+
+**pre-commit** 只处理暂存文件（`lint-staged.config.mjs`）：先 `oxlint --fix` 修可修项，再 `prettier --write` 收口格式，改好的内容会被重新暂存。
+
+- 纯格式问题：自动修好，提交继续。
+- 语义类问题（如 `eqeqeq` 的 `==`、`no-var`）：不可自动修，直接拦下并打印位置；手动改完重新 `git add` 再 `git commit`。
+- 钩子未生效（`git config --get core.hooksPath` 为空）：跑一次 `pnpm exec husky`。
+
+**pre-push** 跑 `pnpm run verify`，任一环节失败就不推送。
+
+不要用 `--no-verify` 绕过；确有必要时先在 PR 或提交说明里讲清原因。
+
+## 格式边界
+
+- 机器裁决代码与配置的风格：`.prettierrc.json`（无分号、单引号、行宽 100、多行结构补尾逗号）、`.prettierignore` 定义扫描面。
+- **Markdown 与 `docs/` 不进 Prettier**：中文文档按语义换行，硬折行会伤 diff 与阅读；这条边界由规格 D7 决定。
+- 没装格式化插件的编辑器靠 `.editorconfig` 对齐（缩进、换行、去尾随空白）。
+- 改格式规则的正确姿势：改 `.prettierrc.json` → `pnpm run format` → 单独的 `style:` 提交 → 把该提交 SHA 追加到 `.git-blame-ignore-revs`。
+
+## CI 与合入
+
+- `.github/workflows/quality.yml` 在 push 到 `main` 与所有 PR 上跑 `pnpm install --frozen-lockfile` 加 `pnpm run verify`（`HUSKY=0`，跳过钩子安装）。
+- PR 合入前以 `quality` 通过为准；`main` 只接受 squash 合并，且不直推。
+
+## 加依赖
+
+- 用 `pnpm add` / `pnpm add -D`，锁定文件一并提交；不要手改 `pnpm-lock.yaml`。
+- 运行时依赖要能进 `peerDependencies` 才算合理（本包发布产物只有 `dist/`）；纯工具链的包放 `devDependencies`。
+- 新增依赖在 PR 里说明理由与体积影响。
+
+## 目录结构
+
+| 路径 | 内容 |
+| --- | --- |
+| `src/server` | 服务端：HTTP 路由、优化流程、探针 |
+| `src/client` | 浏览器端：卡片、配置表单、API 封装 |
+| `src/shared` | 两端共享：事件、渲染、配置、错误 |
+| `test` | `node:test` 测试，`*.test.ts` |
+| `scripts` | 构建脚本与手动探针 |
+| `docs/specs`、`docs/plans` | 为什么、怎么改 |
+| `docs/spec` | 编号体系的产品规格归档 |
+| `docs/reviews`、`docs/analysis` | 审核记录与勘察结论 |
