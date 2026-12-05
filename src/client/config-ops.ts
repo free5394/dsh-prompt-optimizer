@@ -97,6 +97,9 @@ export function configFromValues(
     return typeof raw === 'number' && Number.isFinite(raw) ? raw : fallback[key]
   }
   const model = values.modelOverride
+  let normalizedModel = fallback.modelOverride
+  if (model === null) normalizedModel = null
+  else if (typeof model === 'string') normalizedModel = model
   return {
     // 没进表单的字段沿用宿主值或默认值，避免一次保存把它们悄悄重置成默认。
     ...fallback,
@@ -104,8 +107,7 @@ export function configFromValues(
     templateDir: text('templateDir'),
     maxInputChars: count('maxInputChars'),
     stream: typeof values.stream === 'boolean' ? values.stream : fallback.stream,
-    modelOverride:
-      model === null ? null : typeof model === 'string' ? model : fallback.modelOverride,
+    modelOverride: normalizedModel,
     countdownSeconds: count('countdownSeconds'),
     autoStart: typeof values.autoStart === 'boolean' ? values.autoStart : fallback.autoStart,
   }

@@ -7,7 +7,7 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from 'react'
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
 import type { OptimizeRequestBody, TemplateLoadError, TemplateSummary } from '../shared/api.ts'
@@ -521,6 +521,86 @@ export function Card(props: CardProps) {
       <pre className="dsh-po-preview dsh-po-preview--original">{state.snapshot.text}</pre>
     </details>
   )
+  const statusText = (): string => {
+    if (state.phase === 'stopping') return t('state.stopping')
+    if (stillGenerating) return t('state.stillGenerating')
+    return t('state.running')
+  }
+
+  /** 底部主操作区。用分支代替嵌套三元，相位一多才读得顺。 */
+  const footerActions = (): ReactNode => {
+    if (state.phase === 'empty') return null
+    if (state.phase === 'countdown') {
+      return (
+        <>
+          <button type="button" className="dsh-po-btn" onClick={stop}>
+            {t('action.stop')}
+          </button>
+          <button
+            type="button"
+            className="dsh-po-btn dsh-po-btn--primary"
+            onClick={() => void start()}
+          >
+            {t('action.startNow')}
+          </button>
+        </>
+      )
+    }
+    if (state.phase === 'stopping') {
+      return (
+        <button type="button" className="dsh-po-btn" disabled>
+          {t('state.stopping')}
+        </button>
+      )
+    }
+    if (running) {
+      return (
+        <button type="button" className="dsh-po-btn" onClick={stop}>
+          {t('action.stop')}
+        </button>
+      )
+    }
+    if (state.phase === 'done') {
+      return (
+        <>
+          {/* 06 §3：DONE 时替换为主按钮、复制为次、开始优化降为文本按钮。
+              宿主没有写回能力时替换缺席，复制接任唯一主按钮。 */}
+          <div className="dsh-po-actions dsh-po-actions--footer">
+            <button
+              type="button"
+              className={canSetDraft ? 'dsh-po-btn' : 'dsh-po-btn dsh-po-btn--primary'}
+              onClick={copy}
+            >
+              {copied ? t('action.copied') : t('action.copy')}
+            </button>
+            {canSetDraft ? (
+              <button type="button" className="dsh-po-btn dsh-po-btn--primary" onClick={replace}>
+                {replaced ? t('action.replaced') : t('action.replace')}
+              </button>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            className="dsh-po-btn dsh-po-btn--text"
+            onClick={() => void start()}
+          >
+            {t('action.start')}
+          </button>
+        </>
+      )
+    }
+    return (
+      <button
+        type="button"
+        className="dsh-po-btn dsh-po-btn--primary"
+        disabled={!canStart(state)}
+        onClick={() => void start()}
+      >
+        {state.phase === 'error' ? t('action.retry') : t('action.start')}
+      </button>
+    )
+  }
+
   const cardStyle: CSSProperties = {
     left: layout.left,
     width: layout.width,
@@ -661,13 +741,7 @@ export function Card(props: CardProps) {
               <div className="dsh-po-group-title">
                 {/* RUNNING 时新组尚未创建，pendingGroupNumber 即 DONE 后新组的编号。 */}
                 <span>{t('state.runningGroup', { n: pendingGroupNumber(state) })}</span>
-                <span className="dsh-po-status">
-                  {state.phase === 'stopping'
-                    ? t('state.stopping')
-                    : stillGenerating
-                      ? t('state.stillGenerating')
-                      : t('state.running')}
-                </span>
+                <span className="dsh-po-status">{statusText()}</span>
               </div>
               <pre
                 ref={resultRef}
@@ -744,67 +818,7 @@ export function Card(props: CardProps) {
           ) : null}
         </div>
         <div className="dsh-po-card__footer">
-          {state.phase === 'empty' ? null : state.phase === 'countdown' ? (
-            <>
-              <button type="button" className="dsh-po-btn" onClick={stop}>
-                {t('action.stop')}
-              </button>
-              <button
-                type="button"
-                className="dsh-po-btn dsh-po-btn--primary"
-                onClick={() => void start()}
-              >
-                {t('action.startNow')}
-              </button>
-            </>
-          ) : state.phase === 'stopping' ? (
-            <button type="button" className="dsh-po-btn" disabled>
-              {t('state.stopping')}
-            </button>
-          ) : running ? (
-            <button type="button" className="dsh-po-btn" onClick={stop}>
-              {t('action.stop')}
-            </button>
-          ) : state.phase === 'done' ? (
-            <>
-              {/* 06 §3：DONE 时替换为主按钮、复制为次、开始优化降为文本按钮。
-                  宿主没有写回能力时替换缺席，复制接任唯一主按钮。 */}
-              <div className="dsh-po-actions dsh-po-actions--footer">
-                <button
-                  type="button"
-                  className={canSetDraft ? 'dsh-po-btn' : 'dsh-po-btn dsh-po-btn--primary'}
-                  onClick={copy}
-                >
-                  {copied ? t('action.copied') : t('action.copy')}
-                </button>
-                {canSetDraft ? (
-                  <button
-                    type="button"
-                    className="dsh-po-btn dsh-po-btn--primary"
-                    onClick={replace}
-                  >
-                    {replaced ? t('action.replaced') : t('action.replace')}
-                  </button>
-                ) : null}
-              </div>
-              <button
-                type="button"
-                className="dsh-po-btn dsh-po-btn--text"
-                onClick={() => void start()}
-              >
-                {t('action.start')}
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              className="dsh-po-btn dsh-po-btn--primary"
-              disabled={!canStart(state)}
-              onClick={() => void start()}
-            >
-              {state.phase === 'error' ? t('action.retry') : t('action.start')}
-            </button>
-          )}
+          {footerActions()}
           <button type="button" className="dsh-po-btn" onClick={close}>
             {t('action.close')}
           </button>

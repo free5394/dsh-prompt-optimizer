@@ -83,7 +83,10 @@ afterEach(() => {
 
 function stubFetch(handler: () => Promise<Response>) {
   globalThis.fetch = (async (input: string | URL | Request) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    let url: string
+    if (typeof input === 'string') url = input
+    else if (input instanceof URL) url = input.href
+    else url = input.url
     if (url.endsWith('/templates')) {
       return new Response(JSON.stringify(templatesBody), {
         status: 200,
