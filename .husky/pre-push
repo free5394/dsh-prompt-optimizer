@@ -1,0 +1,2 @@
+# 推送前跑与 CI 相同的全量门禁
+pnpm run verify

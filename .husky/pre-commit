@@ -1,0 +1,2 @@
+# 只处理暂存文件：oxlint --fix 修可修项，prettier 收口格式（见 lint-staged.config.mjs）
+pnpm exec lint-staged

@@ -18,6 +18,11 @@
     "react/refs": "off",
     // 同属 Compiler 规则：Tooltip 需要在 layout effect 里测量后 setState，
     // 探针卡在挂载时同步启动一次异步探测，也属于必要的外部同步。
-    "react/set-state-in-effect": "off"
+    "react/set-state-in-effect": "off",
+    // 风格类硬判据：四者都在当前仓库 0 违规，加进来是为了拦住新增代码。
+    "eqeqeq": "error",
+    "no-var": "error",
+    "prefer-const": "error",
+    "ban-ts-comment": "error"
   }
 }
