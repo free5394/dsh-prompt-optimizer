@@ -1,11 +1,12 @@
 /**
  * 服务端插件入口。
  *
- * 承担四件事：
+ * 承担五件事：
  * 1. 提供 7 项配置的 schemastery 描述，让宿主设置页能渲染并持久化默认值；
  * 2. 注册 `GET /templates`、`POST /reload`、`POST /optimize` 三条业务路由；
  * 3. 保留 issue #1 的两条只读契约探针路由；
- * 4. 把宿主的 `llm` / `agentDefaultModel` / `connection` 服务适配成路由层依赖。
+ * 4. 注册模型工具 `optimize_prompt`，与 `/optimize` 共用一条优化管线；
+ * 5. 把宿主的 `llm` / `agentDefaultModel` / `connection` 服务适配成依赖。
  */
 
 import { readFileSync } from 'node:fs'
@@ -26,6 +27,8 @@ import {
   type RouteDeps,
 } from './server/routes.ts'
 import { createTemplateProvider } from './server/template-provider.ts'
+import { OPTIMIZE_TOOL_NAME } from './server/tool.ts'
+import { createOptimizeTool, type ToolsLike } from './server/tool-host.ts'
 
 /** 插件版本；`dist/index.js` 与 `src/index.ts` 到 package.json 都是上一级。 */
 const PACKAGE_VERSION = ((): string => {
@@ -280,14 +283,8 @@ interface WebServerLike {
   }) => () => void
 }
 
-/** 插件主体：注册配置与业务/探针路由。 */
+/** 插件主体：注册配置、模型工具与业务/探针路由。 */
 export function apply(ctx: HostContext, config?: unknown): void {
-  const webServer = readService(ctx, 'webServer') as WebServerLike | undefined
-  if (webServer === undefined) {
-    ctx.logger?.warn?.('dsh-prompt-optimizer: 宿主没有 webServer，HTTP 路由未注册')
-    return
-  }
-
   const templates = createTemplateProvider(() => readConfig(config).templateDir, ctx.logger)
 
   const deps: RouteDeps = {
@@ -297,6 +294,15 @@ export function apply(ctx: HostContext, config?: unknown): void {
     llm: () => readService(ctx, 'llm') as LlmLike | undefined,
     defaultModel: () => readService(ctx, 'agentDefaultModel') as AgentDefaultModelLike | undefined,
     reject: (req) => rejectRequest(ctx, req),
+  }
+
+  // 工具与 HTTP 路由解耦：没有 webServer 时工具照旧注册，反之亦然。
+  registerTool(ctx, deps)
+
+  const webServer = readService(ctx, 'webServer') as WebServerLike | undefined
+  if (webServer === undefined) {
+    ctx.logger?.warn?.('dsh-prompt-optimizer: 宿主没有 webServer，HTTP 路由未注册')
+    return
   }
 
   const routes: { path: string; handler: (req: IncomingMessage, res: ServerResponse) => void }[] = [
@@ -313,4 +319,22 @@ export function apply(ctx: HostContext, config?: unknown): void {
       `prompt-optimizer: ${route.path}`,
     )
   }
+}
+
+/**
+ * 注册模型工具 `optimize_prompt`。
+ *
+ * `tools` 走 `readService` 而不是加进 `inject`：宿主缺这个服务时整插件仍应
+ * 加载（HTTP 路由还能用），只在日志里说明工具没注册。
+ */
+function registerTool(ctx: HostContext, deps: RouteDeps): void {
+  const tools = readService(ctx, 'tools') as ToolsLike | undefined
+  if (tools === undefined) {
+    ctx.logger?.warn?.(`dsh-prompt-optimizer: 宿主没有 tools 服务，${OPTIMIZE_TOOL_NAME} 未注册`)
+    return
+  }
+  ctx.effect(
+    () => tools.register(createOptimizeTool(deps)),
+    `prompt-optimizer: ${OPTIMIZE_TOOL_NAME}`,
+  )
 }

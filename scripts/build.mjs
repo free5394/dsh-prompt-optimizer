@@ -29,7 +29,18 @@ const CLIENT_EXTERNALS = [
   '@deepseek-ai/dsh-client-ui-dockkit',
 ]
 
-const SERVER_EXTERNALS = ['@deepseek-ai/dsh', '@deepseek-ai/cordis', '@deepseek-ai/schemastery']
+/**
+ * 宿主提供的运行时包：必须 external，由宿主自定义 loader 解析。
+ * `dsh-tools` / `dsh-error` 与 `dsh` 同源，打进 bundle 会拿到第二份定义，
+ * `instanceof HarnessError` 之类的判断会失效。
+ */
+const SERVER_EXTERNALS = [
+  '@deepseek-ai/dsh',
+  '@deepseek-ai/cordis',
+  '@deepseek-ai/schemastery',
+  '@deepseek-ai/dsh-error',
+  '@deepseek-ai/dsh-tools',
+]
 
 async function buildServer() {
   await build({
