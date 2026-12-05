@@ -15,15 +15,18 @@ export interface FieldSpec {
   readonly max?: number
 }
 
-/** 七个配置字段；顺序同时决定表单渲染顺序与写操作顺序。 */
+/**
+ * 表单渲染的字段；顺序同时决定渲染顺序与写操作顺序。
+ *
+ * `templateDir`、`countdownSeconds`、`autoStart` 暂不进表单：服务端 schema 与默认值
+ * 保留（旧配置仍然读得到），但客户端还没有消费方，提前放进设置页只会让人以为
+ * 改了有效。等模板层与倒计时里程碑接线后再加回来。
+ */
 export const FIELDS: readonly FieldSpec[] = [
   { key: 'defaultTemplateId', kind: 'text' },
-  { key: 'templateDir', kind: 'text' },
   { key: 'maxInputChars', kind: 'number', min: 1000, max: 200_000 },
   { key: 'stream', kind: 'toggle' },
   { key: 'modelOverride', kind: 'text' },
-  { key: 'countdownSeconds', kind: 'number', min: 0, max: 60 },
-  { key: 'autoStart', kind: 'toggle' },
 ]
 
 /** 草稿：文本字段存字符串，开关存布尔。 */
@@ -83,32 +86,31 @@ export function configFromValues(
   values: Record<string, unknown>,
 ): PromptOptimizerConfig {
   const fallback = base ?? CONFIG_DEFAULTS
-  const text = (key: 'defaultTemplateId' | 'templateDir'): string => {
+  const text = (key: 'defaultTemplateId'): string => {
     const raw = values[key]
     return typeof raw === 'string' ? raw : fallback[key]
   }
-  const count = (key: 'maxInputChars' | 'countdownSeconds'): number => {
+  const count = (key: 'maxInputChars'): number => {
     const raw = values[key]
     return typeof raw === 'number' && Number.isFinite(raw) ? raw : fallback[key]
   }
   const model = values.modelOverride
   return {
+    // 没进表单的字段沿用宿主值或默认值，避免一次保存把它们悄悄重置成默认。
+    ...fallback,
     defaultTemplateId: text('defaultTemplateId'),
-    templateDir: text('templateDir'),
     maxInputChars: count('maxInputChars'),
     stream: typeof values.stream === 'boolean' ? values.stream : fallback.stream,
     modelOverride:
       model === null ? null : typeof model === 'string' ? model : fallback.modelOverride,
-    countdownSeconds: count('countdownSeconds'),
-    autoStart: typeof values.autoStart === 'boolean' ? values.autoStart : fallback.autoStart,
   }
 }
 
 /**
  * 校验草稿并转成待写入的值；`modelOverride` 的空串表示「清除」。
  *
- * 空输入一律拒绝：数字字段的 `Number('')` 是 `0`，清空倒计时会被静默保存成 0；
- * 必填文本（`defaultTemplateId`、`templateDir`）trim 后为空也没有意义。
+ * 空输入一律拒绝：数字字段的 `Number('')` 是 `0`，清空长度上限会被静默保存成 0；
+ * 必填文本（`defaultTemplateId`）trim 后为空也没有意义。
  */
 export function parseDraft(draft: Draft): ParseResult {
   const value: Record<string, unknown> = {}
@@ -194,7 +196,7 @@ export function planConfigSave(draft: Draft, current: unknown): SavePlan {
   return { ok: true, value: parsed.value, ops: buildConfigOps(current, parsed.value) }
 }
 
-/** 两份草稿在七个字段上是否等价；任一侧缺失时只有同为缺失才算等价。 */
+/** 两份草稿在表单字段上是否等价；任一侧缺失时只有同为缺失才算等价。 */
 export function draftsEqual(left: Draft | undefined, right: Draft | undefined): boolean {
   if (left === undefined || right === undefined) return left === right
   return FIELDS.every((field) => left[field.key] === right[field.key])
