@@ -303,18 +303,21 @@ function parseTemplate(input: unknown): TemplateDescriptor {
   const version = readVersion(raw.version)
   const content = readContent(raw.content)
 
-  for (const language of ['zh', 'en'] as const) {
-    for (const message of content[language]) {
+  // 单数组与字符串形态让 zh/en 共用同一份消息数组（同一引用）；按引用去重后
+  // 再计字节，64 KiB 约束的是「正文总量」，不是「两种语言各算一遍」。
+  const uniqueContents = [...new Set([content.zh, content.en])]
+
+  for (const messages of uniqueContents) {
+    for (const message of messages) {
       if (byteCount(message.text) > MAX_MESSAGE_BYTES) {
-        throw new TemplateFileError(
-          `content.${language} 单条消息不能超过 ${String(MAX_MESSAGE_BYTES)} 字节`,
-        )
+        throw new TemplateFileError(`content 单条消息不能超过 ${String(MAX_MESSAGE_BYTES)} 字节`)
       }
     }
   }
 
-  const total = [...content.zh, ...content.en].reduce(
-    (sum, message) => sum + byteCount(message.text),
+  const total = uniqueContents.reduce(
+    (sum, messages) =>
+      messages.reduce((bytes, message) => bytes + byteCount(message.text), 0) + sum,
     0,
   )
   if (total > MAX_TEMPLATE_BYTES) {
@@ -340,6 +343,14 @@ function parseTemplate(input: unknown): TemplateDescriptor {
   }
 
   return { id, mode, name, description, version, content }
+}
+
+/** 读取正文：保留首尾空白（模板正文可能有意换行），但拒绝全空白。 */
+function readBody(value: unknown, field: string): string {
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new TemplateFileError(`${field} 必须是非空字符串`)
+  }
+  return value
 }
 
 /** 读取非空字符串并去首尾空白。 */
@@ -395,7 +406,7 @@ function readMode(value: unknown): OptimizeMode {
 function readContent(value: unknown): Record<TemplateLanguage, TemplateMessage[]> {
   if (typeof value === 'string') {
     // 05 §4.1：字符串型模板 = system 正文 + 原文单独作为 user 消息。
-    const text = readString(value, 'content')
+    const text = readBody(value, 'content')
     const messages: TemplateMessage[] = [
       { role: 'system', text },
       { role: 'user', text: '{{originalPrompt}}' },
@@ -439,7 +450,7 @@ function readMessages(value: unknown, field: string): TemplateMessage[] {
     }
 
     const raw = record.content ?? record.text
-    const text = readString(raw, `${field}[${String(index)}].content`)
+    const text = readBody(raw, `${field}[${String(index)}].content`)
     return { role, text }
   })
 }

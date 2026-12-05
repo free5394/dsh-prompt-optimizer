@@ -40,9 +40,6 @@ export function checkOptimizeBody(input: unknown, maxInputChars: number): Reques
   if (prompt.trim().length === 0) {
     return { ok: false, code: 'E_BAD_REQUEST', message: 'prompt 不能为空或仅空白' }
   }
-  if (charCount(prompt) > maxInputChars) {
-    return { ok: false, code: 'E_TOO_LONG', message: `prompt 超过 ${maxInputChars} 字符上限` }
-  }
   if (typeof body.mode !== 'string' || !OPTIMIZE_MODES.includes(body.mode as OptimizeMode)) {
     return { ok: false, code: 'E_BAD_REQUEST', message: 'mode 必须是 user / system / iterate' }
   }
@@ -58,6 +55,11 @@ export function checkOptimizeBody(input: unknown, maxInputChars: number): Reques
   const directionText = typeof direction === 'string' ? direction.trim() : ''
   if (mode === 'iterate' && directionText.length === 0) {
     return { ok: false, code: 'E_BAD_REQUEST', message: 'iterate 模式的 direction 必填' }
+  }
+  // 长度放在参数校验之后（`04-api.md` §6：鉴权 > 参数 > 长度），并按 trim 后计数
+  // （`04-api.md` §4.1、`07-security-nfr.md` §3）。
+  if (charCount(prompt.trim()) > maxInputChars) {
+    return { ok: false, code: 'E_TOO_LONG', message: `prompt 超过 ${maxInputChars} 字符上限` }
   }
   if (charCount(directionText) > MAX_DIRECTION_CHARS) {
     return {

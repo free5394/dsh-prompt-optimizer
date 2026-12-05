@@ -6,8 +6,23 @@
  * `docs/spikes/host-contract-probes.md`。
  */
 
-import { CONFIG_DEFAULTS, CONFIG_KEYS, type PromptOptimizerConfig } from '../shared/config.ts'
+import { CONFIG_KEYS, type PromptOptimizerConfig } from '../shared/config.ts'
 import { probeResult, type ProbeResult } from '../shared/probes.ts'
+
+/**
+ * 探针期望的默认值快照：独立于 `CONFIG_DEFAULTS` 手写一份。
+ *
+ * 两处共用同一常量时，`expected === actual` 恒成立，默认值漂移就检不出来。
+ */
+const EXPECTED_DEFAULTS: PromptOptimizerConfig = {
+  defaultTemplateId: 'user-basic',
+  templateDir: '~/.dsh/prompt-optimizer/templates',
+  maxInputChars: 20000,
+  stream: true,
+  modelOverride: null,
+  countdownSeconds: 5,
+  autoStart: true,
+}
 
 /** 探针读取的宿主句柄；缺服务时对应项为 undefined。 */
 export interface ServerProbeInput {
@@ -110,7 +125,7 @@ export function runServerProbes(input: ServerProbeInput): ProbeResult[] {
       : probeResult('tools.register', 'fail', 'ctx.tools 或 register 不存在'),
   )
 
-  const expected = configEvidence(CONFIG_DEFAULTS)
+  const expected = configEvidence(EXPECTED_DEFAULTS)
   const actual = configEvidence(input.configDefaults)
   // schemastery 的 Schema 是可调用对象（`typeof === 'function'`），不能只按
   // 普通对象判断。

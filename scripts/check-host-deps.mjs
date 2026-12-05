@@ -101,7 +101,9 @@ function collectImports(repoRootPath) {
       pattern.lastIndex = 0
       while ((match = pattern.exec(text)) !== null) {
         if (!match[1].startsWith(HOST_SCOPE)) continue
-        addHit(value, match[1], locate(repoRootPath, file, text, match.index))
+        // 子路径导入（@deepseek-ai/dsh-tools/x）按裸包名比对，否则永远查不到依赖声明。
+        const pkg = match[1].split('/').slice(0, 2).join('/')
+        addHit(value, pkg, locate(repoRootPath, file, text, match.index))
       }
     }
   }

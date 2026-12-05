@@ -133,10 +133,15 @@ function main() {
   const off = configured.filter((rule) => rule.severity === 'off')
 
   if (!Array.isArray(config.plugins)) {
-    console.log(
-      `[check-lint-rules] 配置没有声明 plugins，插件集由 oxlint 默认值决定，本次跳过` +
-        `（显式配置 ${configured.length} 条）`,
-    )
+    // 声明了规则却没声明 plugins，是最容易漏掉插件的场景；不能当「没问题」放行。
+    if (active.length > 0) {
+      console.error(
+        `[check-lint-rules] 配置有 ${active.length} 条生效规则，却没有 plugins 数组：` +
+          '插件集不可判定，插件名写错时规则会静默不触发。补上 plugins 再提交。',
+      )
+      process.exit(1)
+    }
+    console.log('[check-lint-rules] 配置没有声明 plugins，且没有生效规则，跳过')
     return
   }
 

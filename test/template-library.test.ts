@@ -309,6 +309,52 @@ describe('createTemplateLibrary', () => {
   })
 })
 
+describe('模板体积上限', () => {
+  /** 造一段指定字节数的纯 ASCII 正文。 */
+  function text(bytes: number): string {
+    return 'a'.repeat(bytes)
+  }
+
+  it('单数组 content 只按一份正文计字节（不按双语重复累加）', () => {
+    const dir = templateDir()
+    // 3 条 × 15000 字节 = 45000 字节，低于 64 KiB；按双语累加会变成 90000 字节被误拒。
+    writeTemplate(dir, 'shared.json', {
+      id: 'shared-content',
+      name: { zh: '共享正文', en: 'Shared content' },
+      description: { zh: '单数组形态。', en: 'Single array.' },
+      mode: 'user',
+      content: [
+        { role: 'system', text: text(15000) },
+        { role: 'user', text: text(15000) },
+        { role: 'user', text: text(15000) },
+      ],
+    })
+    const library = createTemplateLibrary({ dir })
+    assert.deepEqual(library.errors(), [])
+    assert.equal(
+      library.list().some((item) => item.id === 'shared-content'),
+      true,
+    )
+  })
+
+  it('单条消息超过 32 KiB 仍按一份正文拒绝', () => {
+    const dir = templateDir()
+    writeTemplate(dir, 'long-message.json', {
+      id: 'long-message',
+      name: { zh: '超长消息', en: 'Long message' },
+      description: { zh: '单条超出上限。', en: 'Single message too long.' },
+      mode: 'user',
+      content: [{ role: 'system', text: text(33 * 1024) }],
+    })
+    const library = createTemplateLibrary({ dir })
+    assert.equal(
+      library.list().some((item) => item.id === 'long-message'),
+      false,
+    )
+    assert.match(library.errors()[0]?.message ?? '', /单条消息/)
+  })
+})
+
 describe('resolve', () => {
   it('按 id 命中用户模板', () => {
     const dir = templateDir()

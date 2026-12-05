@@ -1,6 +1,22 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { normalizeDraftText } from '../src/shared/text.ts'
+import { byteCount, charCount, normalizeDraftText } from '../src/shared/text.ts'
+
+describe('charCount / byteCount', () => {
+  it('按 Unicode 码点计数：代理对只算 1 个字符', () => {
+    assert.equal(charCount('a😀'), 2)
+  })
+
+  it('UTF-8 字节数：中文 3 字节、ASCII 1 字节', () => {
+    assert.equal(byteCount('中'), 3)
+    assert.equal(byteCount('ab'), 2)
+  })
+
+  it('空串两种计数都是 0', () => {
+    assert.equal(charCount(''), 0)
+    assert.equal(byteCount(''), 0)
+  })
+})
 
 describe('normalizeDraftText', () => {
   it('把 CRLF 统一成 LF', () => {

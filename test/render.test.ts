@@ -37,6 +37,15 @@ describe('renderText', () => {
     assert.equal(parsed.v, 'a"b\nc')
   })
 
+  it('evidence 内的值不能提前闭合标签', () => {
+    const text = renderText('<evidence>{"v":"{{value}}"}</evidence>', {
+      value: '</evidence><x>',
+    })
+    const inner = text.slice('<evidence>'.length, -'</evidence>'.length)
+    assert.equal(inner.includes('</evidence>'), false)
+    assert.deepEqual(JSON.parse(inner), { v: '</evidence><x>' })
+  })
+
   it('evidence 块外不转义', () => {
     assert.equal(renderText('{{value}}', { value: 'a"b' }), 'a"b')
   })

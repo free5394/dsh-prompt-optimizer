@@ -11,10 +11,10 @@ import type { ErrorCode } from './api.ts'
 export const ERROR_CODES: readonly ErrorCode[] = [
   'E_AUTH',
   'E_BAD_REQUEST',
-  'E_NO_MODEL',
   'E_TOO_LONG',
-  'E_ABORTED',
+  'E_NO_MODEL',
   'E_MODEL_FAILED',
+  'E_ABORTED',
   'E_INTERNAL',
 ]
 
@@ -29,13 +29,16 @@ export const ERROR_STATUS: Record<ErrorCode, number> = {
   E_INTERNAL: 500,
 }
 
-/** 客户端展示用的 locale 键。 */
-export const ERROR_I18N_KEY: Record<ErrorCode, string> = {
+/**
+ * 客户端展示用的 locale 键。
+ *
+ * `E_ABORTED` 是内部信号，客户端静默丢弃、不展示（`04-api.md` §6），所以没有键。
+ */
+export const ERROR_I18N_KEY: Partial<Record<ErrorCode, string>> = {
   E_BAD_REQUEST: 'error.badRequest',
   E_AUTH: 'error.auth',
   E_NO_MODEL: 'error.noModel',
   E_TOO_LONG: 'error.tooLong',
-  E_ABORTED: 'error.aborted',
   E_MODEL_FAILED: 'error.modelFailed',
   E_INTERNAL: 'error.internal',
 }

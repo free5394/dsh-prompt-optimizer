@@ -327,6 +327,30 @@ describe('POST /optimize', () => {
     assert.equal(body.templateId, 'user-basic')
   })
 
+  it('缺少 JSON Content-Type 时返回 400（04-api §1）', async () => {
+    const req = new FakeRequest(JSON.stringify({ prompt: '你好', mode: 'user' }))
+    delete req.headers['content-type']
+    const res = new FakeResponse()
+    optimizeHandler(deps())(req as unknown as IncomingMessage, res as unknown as ServerResponse)
+    req.start()
+    await res.finished
+
+    assert.equal(res.statusCode, 400)
+    const body = JSON.parse(res.body()) as { code: string; message: string; requestId?: string }
+    assert.equal(body.code, 'E_BAD_REQUEST')
+    assert.match(body.message, /Content-Type/)
+    assert.match(body.requestId ?? '', /^req_[a-z2-7]{26}$/)
+  })
+
+  it('参数错误优先于长度错误（04-api §6 顺序）', async () => {
+    const res = await post(optimizeHandler(deps()), {
+      prompt: 'x'.repeat(CONFIG.maxInputChars + 1),
+      mode: '不存在的模式',
+    })
+    assert.equal(res.statusCode, 400)
+    assert.equal((JSON.parse(res.body()) as { code: string }).code, 'E_BAD_REQUEST')
+  })
+
   it('超长输入在调用模型前返回 413', async () => {
     const res = await post(optimizeHandler(deps({ llm: () => ({ stream: () => streamOf([]) }) })), {
       prompt: 'x'.repeat(CONFIG.maxInputChars + 1),

@@ -78,7 +78,6 @@ const BASELINE = new Set([
   'config.title',
   'config.unavailable',
   'entry.ariaLabel',
-  'error.aborted',
   'error.code',
   'state.done',
   'state.emptyHint',

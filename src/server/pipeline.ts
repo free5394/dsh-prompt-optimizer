@@ -128,7 +128,7 @@ export function isTextDelta(chunk: LlmStreamChunk): chunk is LlmStreamChunk & { 
 
 /** 把单个分块并入累积状态（原地修改）；未知类型忽略。 */
 export function applyChunk(state: CompletionState, chunk: LlmStreamChunk): void {
-  if (chunk.type === 'text-delta' && typeof chunk.text === 'string') state.text += chunk.text
+  if (isTextDelta(chunk)) state.text += chunk.text
   else if (chunk.type === 'usage' && chunk.usage !== undefined) state.usage = chunk.usage
   else if (chunk.type === 'finish') state.failure = failureOf(chunk)
 }

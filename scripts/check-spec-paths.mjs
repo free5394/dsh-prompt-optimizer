@@ -40,8 +40,8 @@ const PLANNED_MARKERS = ['（未创建）', '（计划）']
 
 const CODE_SPAN = /`([^`\n]+)`/g
 
-/** 行号后缀（`:42`、`:42-58`）不属于文件名。 */
-const LINE_SUFFIX = /:\d+(?:-\d+)?$/
+/** 行号后缀（`:42`、`:42-58`、`#L42`、`#L42-L58`）不属于文件名。 */
+const LINE_SUFFIX = /(?::\d+(?:-\d+)?|#L\d+(?:-L?\d+)?)$/
 
 function candidatePaths(line) {
   const found = []

@@ -10,8 +10,8 @@
  * 判定：CSS 行只允许 0 或 2 空格的前导缩进。理由是本文件的样式表是平铺的
  * （没有 `@media` / `@supports` / `@container` 嵌套块），二层深度的缩进在当前
  * 结构里没有合法用途。一旦出现嵌套块，`indent_size = 2` 的正常语义会让声明落在
- * 4 空格上，本检查会误报——所以遇到 at-rule 嵌套直接跳过并说明原因，而不是假装
- * 检查过。
+ * 4 空格上，本检查会误报——所以只跳过 at-rule 块内的行，块外继续检查，绝不能让
+ * 一行 `@media` 把整份文件的缩进检查全部关掉。
  *
  * 不覆盖：含 `${...}` 的行（缩进由拼接决定，逐行跳过并计数，不让一行插值废掉整份
  * 检查）、其它文件里的内联样式。找不到 `const STYLES = \`` 锚点时直接报错——那是
@@ -77,7 +77,24 @@ function main() {
 
   const problems = []
   let interpolated = 0
+  let atRuleDepth = 0
+  let skippedAtRule = 0
   for (const { line, text } of css) {
+    // at-rule 嵌套块按 indent_size=2 的正常语义会落在 4 空格上，只跳过块内行，
+    // 不能让一行 @media 把整份文件的缩进检查全部关掉。
+    if (atRuleDepth > 0) {
+      atRuleDepth += (text.match(/\{/g) ?? []).length - (text.match(/\}/g) ?? []).length
+      atRuleDepth = Math.max(0, atRuleDepth)
+      skippedAtRule += 1
+      continue
+    }
+    if (NESTED_AT_RULE.test(text)) {
+      const opened = (text.match(/\{/g) ?? []).length
+      const closed = (text.match(/\}/g) ?? []).length
+      atRuleDepth = Math.max(0, opened - closed)
+      skippedAtRule += 1
+      continue
+    }
     // 插值行的缩进由拼接决定，静态判不了；只跳过这一行，别让一行插值废掉整份检查。
     if (text.includes('${')) {
       interpolated += 1
@@ -100,7 +117,8 @@ function main() {
 
   console.log(
     `[check-styles-indent] ${css.length} 行 CSS 缩进符合 0/${INDENT.length} 空格` +
-      (interpolated > 0 ? `（跳过 ${interpolated} 行含插值的内容）` : ''),
+      (interpolated > 0 ? `（跳过 ${interpolated} 行含插值的内容）` : '') +
+      (skippedAtRule > 0 ? `（跳过 ${skippedAtRule} 行 at-rule 嵌套块）` : ''),
   )
 }
 
