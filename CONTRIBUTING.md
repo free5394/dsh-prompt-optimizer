@@ -12,6 +12,16 @@
 
 **为什么 devDependencies 里有宿主包**：`@deepseek-ai/dsh-tools` 运行时需要一组宿主 peer（`dsh-llm`、`dsh-agent`、`dsh-session`、`dsh-scope`、`dsh-system-prompt`、`dsh-user-approval`、`cordis`）。这些包由宿主在运行时解析，插件本身不打包它们；但测试要 `import` 插件入口（如 `test/probe-routes.test.ts`）时，Node 没有宿主 loader，只能靠 devDependencies 把它们装齐。它们是**测试用依赖**，不改变插件的 peer 声明。宿主侧的解析链路（为什么 profile 的 `node_modules` 里没有这些包、插件却 import 得到）见 `docs/analysis/dsh-plugin-api.md` §1.1。
 
+### 在 worktree 里开工前先装依赖
+
+`git worktree add` 只复制被跟踪的文件，**不带 `node_modules`**。新开的 worktree 里直接跑 `pnpm run verify` 会从 `format:check` 一路报缺包，或者更糟——`oxlint`、`tsc` 通过 `npx` 临时下载了别的版本，报出一堆与仓库无关的错。第一步永远是：
+
+```sh
+pnpm install
+```
+
+装完再跑门禁。同理，worktree 里也不共享 `.scratch/`、`dist/`、`.husky/_`（钩子由 `pnpm install` 的 `prepare` 重新生成）。
+
 ## 常用命令
 
 | 命令                       | 作用                                                                      | 量级     |
