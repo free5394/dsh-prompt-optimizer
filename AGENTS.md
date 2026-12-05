@@ -4,8 +4,6 @@
 
 - `main` 受 ruleset `protect-main` 保护：禁止 force push、禁止删除、要求线性历史；普通快进推送仍允许。
 - 子代理与自动化产出的改动一律推到 `dsh-*` 或 `feat/*` 分支并开 PR，不直推 `main`；`main` 只由人类合并，且只允许 squash。
-- 合并后远端分支自动删除（`delete_branch_on_merge=true`）；本地残留用 `git worktree prune` 清理。
-- squash 合并后本地分支不再是 `main` 的祖先：`git branch -d` 会报 not fully merged，`git branch -D` 被安全网关拦。确认远端已合并后先 `git switch --detach origin/main`，再 `git update-ref -d refs/heads/<branch>`。
 - 发布标签 `v*` 受 ruleset `protect-release-tags` 保护：禁止移动、覆盖与删除。
 
 ## 质量门
@@ -15,13 +13,16 @@
 - `lint` 先跑 `scripts/check-lint-rules.mjs`：配置里每条规则都要写插件前缀（`eslint/eqeqeq`、`typescript/ban-ts-comment`），且插件在 `plugins` 里（`eslint` 除外）——oxlint 漏列插件时规则可见但不触发，裸规则名直接报错。`categories` 展开的规则不在自检范围。
 - `lint` 再跑 `scripts/check-host-deps.mjs`：`src/` 里**值导入**的 `@deepseek-ai/*` 必须同时是 peerDependency（且非 optional）、devDependency 和 `scripts/build.mjs` 的 `SERVER_EXTERNALS` 成员。漏一处就会「缺包时悄悄跑起来」或「打包带进第二份宿主代码」。`import type`、`export type … from` 不计；内联 `import { type X }` 混写会被保守地按值导入处理。
 - `lint` 再跑 `scripts/check-spec-paths.mjs`：`docs/spec/*.md` 里反引号包住的 `src/`、`test/`、`scripts/` 路径必须真实存在（含通配符与带「（未创建）」标记的行除外）。规格是活文档，实现换了分层就要回写，否则照规格找不到文件。
+- `lint` 另有两条配置自检：`check-styles-indent.mjs`（`src/client/styles.ts` 的 `STYLES` 模板字符串只允许 0/2 空格缩进——Prettier 与 `.editorconfig` 都不进模板字符串）、`check-locale-keys.mjs`（`locale/zh.json` 的每个键都要登记进 `docs/spec/06-ui.md`，且中英成对）。以上自检都靠 `pnpm run probe:quality` 的夹具证明拦得住。
 - 机器裁决代码与配置的风格；Markdown 也走同一道门（`format:md:check` 在 `verify` 里），参数是 `proseWrap: preserve` + 围栏内代码不动。`format:md` 默认全仓，给路径就只排这些文件。细节见 `CONTRIBUTING.md`。
 - 门禁自检：`pnpm run probe:quality` 造违规夹具逐层验证「拦得住」，CI 在 `verify` 之后跑它。
+- 真实宿主验证见 `docs/spikes/host-contract-probes.md`：profile 启动命令、`?token=` URL 形态、改代码后先 `pnpm run build` 再重启宿主。`scripts/ui-*-probe.mjs` 是验证前端行为的唯一入口，单测与 JSDOM 不覆盖宿主集成。
 
 ## 文档落位
 
 - 任务规格 `docs/specs/`、执行计划 `docs/plans/`、评审与勘察记录 `docs/reviews/`、`docs/analysis/`、`docs/spikes/`；文件名 `[yyyyMMdd-HHmmss-SSS]-{spec|plan|review}-<中文短名>.md`。
-- 产品规格与架构决定走编号体系 `docs/spec/`（`00`–`11`，ADR 在 `10-adr.md`）；两者互相指向，不复制正文。
+- 产品规格与架构决定走编号体系 `docs/spec/`（`00`–`11`，ADR 在 `10-adr.md`），与 `docs/specs/` 的单次任务规格只差一个字母、用途完全不同；两者互相指向，不复制正文。
+- 读产品规格前先看 `docs/spec/README.md` 的「阅读顺序」，按目的选读，不要通读 12 份。
 - 领域词汇用根目录 `GLOSSARY.md`；命名议题、提案、测试时用那里定义的词。
 
 ## Agent skills

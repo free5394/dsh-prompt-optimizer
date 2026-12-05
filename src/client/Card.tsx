@@ -7,26 +7,39 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { CSSProperties } from 'react'
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 
 import type { OptimizeRequestBody, TemplateLoadError, TemplateSummary } from '../shared/api.ts'
 import { DIRECTION_COUNTER_VISIBLE_AT, MAX_DIRECTION_CHARS } from '../shared/api.ts'
 import {
+  activeGroup,
+  activeGroupNumber,
   canStart,
+  countdownRemainingSeconds,
   createCardState,
+  draftChanged,
+  pendingGroupNumber,
   pickDefaultTemplate,
   reduceCard,
   selectedVersion,
   type CardState,
+  type DraftBaseline,
 } from '../shared/card.ts'
 import { ERROR_I18N_KEY } from '../shared/errors.ts'
 import { charCount } from '../shared/text.ts'
 import { ApiFailure, fetchTemplates, runOptimize } from './api.ts'
+import { computeLayout, type CardLayout } from './card-layout.ts'
 import type { InputActions, InputState, SnapshotSelectorHook, Translate } from './types.ts'
 
 /** 宿主设置页路径；缺少模型时从错误卡片跳转到这里。 */
 const SETTINGS_PATH = '/settings'
+
+/** 替换未写回时的提示文案键。 */
+const REPLACE_NOTICE_KEY = {
+  changed: 'replace.notWritten',
+  failed: 'replace.failed',
+} as const
 
 /** 卡片属性。 */
 export interface CardProps {
@@ -39,41 +52,11 @@ export interface CardProps {
   readonly initialTemplateId: string
   readonly maxInputChars: number
   readonly streaming: boolean
+  /** 首次打开卡片时的倒计时秒数；0 表示立即开始。 */
+  readonly countdownSeconds: number
+  /** 首次打开是否自动开始；false 时停在 READY 等待手动开始。 */
+  readonly autoStart: boolean
   readonly onClose: () => void
-}
-
-interface CardLayout {
-  readonly left: number
-  readonly width: number
-  readonly maxHeight: number
-  readonly bottom?: number
-  readonly top?: number
-}
-
-/** 计算卡片相对视口的位置；上方不足 240px 时翻到输入区下方。 */
-export function computeLayout(anchor: HTMLElement): CardLayout {
-  const composer = anchor.closest('[data-composer-card]')
-  const rect = (composer ?? anchor).getBoundingClientRect()
-  const width = Math.min(480, window.innerWidth - 32)
-  const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))
-  const spaceAbove = rect.top - 16
-  const maxHeight = Math.min(560, window.innerHeight * 0.6)
-
-  if (spaceAbove >= 240) {
-    return {
-      left,
-      width,
-      bottom: window.innerHeight - rect.top + 8,
-      maxHeight: Math.min(maxHeight, spaceAbove),
-    }
-  }
-  const top = rect.bottom + 8
-  return {
-    left,
-    width,
-    top,
-    maxHeight: Math.max(120, Math.min(maxHeight, window.innerHeight - top - 8)),
-  }
 }
 
 /** 模板显示名。 */
@@ -101,6 +84,8 @@ export function Card(props: CardProps) {
     initialTemplateId,
     maxInputChars,
     streaming,
+    countdownSeconds,
+    autoStart,
     onClose,
   } = props
   const draft = props.useInput((state) => state.draft)
@@ -117,6 +102,8 @@ export function Card(props: CardProps) {
   const [templatesErrors, setTemplatesErrors] = useState<readonly TemplateLoadError[]>([])
   const [templateDirMissing, setTemplateDirMissing] = useState(false)
   const [copied, setCopied] = useState(false)
+  // 替换未能写回时给出的原因：草稿已变化（用户取消确认）或写入本身失败。
+  const [replaceNotice, setReplaceNotice] = useState<'changed' | 'failed' | null>(null)
   const [stillGenerating, setStillGenerating] = useState(false)
   const [clock, setClock] = useState(() => Date.now())
   const [language] = useState<'zh' | 'en'>(uiLanguage)
@@ -126,6 +113,16 @@ export function Card(props: CardProps) {
   const abortRef = useRef<AbortController | null>(null)
   const latest = useRef({ draft, draftRev })
   latest.current = { draft, draftRev }
+  // 替换的比对基准。初始是打开卡片时的快照；替换成功后改写成结果文本，避免
+  // 写回自身引起的 draftRev 递增被当成「用户改过草稿」再弹一次确认。
+  const baselineRef = useRef<DraftBaseline>({ text: initialDraft, rev: initialRev })
+  // start / 相位 / 布防的 ref 副本：供 effect、计时器与事件回调读取最新值。
+  const startRef = useRef<() => void>(() => {})
+  const phaseRef = useRef<CardState['phase']>(state.phase)
+  phaseRef.current = state.phase
+  const armedRef = useRef(false)
+  // 倒计时渲染用的「当前时间」，由计时器每秒推进，触发剩余整秒重算。
+  const [now, setNow] = useState(() => Date.now())
 
   const dispatch = useCallback((event: Parameters<typeof reduceCard>[1]) => {
     setState((current) => reduceCard(current, event))
@@ -233,7 +230,8 @@ export function Card(props: CardProps) {
 
   /** 运行中收起「原始提示词」，结束后重新展开；展开态由浏览器维护。 */
   useLayoutEffect(() => {
-    if (detailsRef.current !== null) detailsRef.current.open = state.phase !== 'running'
+    const generating = state.phase === 'running' || state.phase === 'stopping'
+    if (detailsRef.current !== null) detailsRef.current.open = !generating
   }, [state.phase])
 
   /** RUNNING 超过 8 秒提示「仍在生成…」。 */
@@ -255,6 +253,9 @@ export function Card(props: CardProps) {
 
   /** 发起一次优化。 */
   const start = useCallback(async () => {
+    // 单请求互斥：已在运行/停止过渡或在途请求时忽略重复触发。
+    if (phaseRef.current === 'running' || phaseRef.current === 'stopping') return
+    if (abortRef.current !== null) return
     const text = state.snapshot.text
     if (text.trim().length === 0) {
       dispatch({ type: 'reject', code: 'E_BAD_REQUEST' })
@@ -271,7 +272,6 @@ export function Card(props: CardProps) {
       stream: streaming,
       ...(state.direction.trim().length > 0 ? { direction: state.direction.trim() } : {}),
     }
-    abortRef.current?.abort()
     const controller = new AbortController()
     abortRef.current = controller
     dispatch({ type: 'start', request, at: Date.now() })
@@ -287,7 +287,11 @@ export function Card(props: CardProps) {
         controller.signal,
       )
     } catch (error) {
-      if (controller.signal.aborted) return
+      if (controller.signal.aborted) {
+        // 用户停止触发的 abort：交由 STOPPING → stopped 落定，不当作失败。
+        dispatch({ type: 'stopped' })
+        return
+      }
       const code = error instanceof ApiFailure ? error.code : 'E_INTERNAL'
       dispatch({ type: 'fail', code })
     } finally {
@@ -303,12 +307,72 @@ export function Card(props: CardProps) {
     streaming,
   ])
 
-  /** 中止当前请求。 */
+  /** 中止当前请求或取消倒计时。 */
   const stop = useCallback(() => {
+    if (phaseRef.current === 'countdown') {
+      // 取消倒计时：直接回 READY，不会自动开始。
+      dispatch({ type: 'stop' })
+      return
+    }
+    if (phaseRef.current !== 'running') return
+    // 先进入 STOPPING，abort 落定后由 start 的 catch 发 stopped 收尾。
+    dispatch({ type: 'stop' })
     abortRef.current?.abort()
     abortRef.current = null
-    dispatch({ type: 'stop' })
   }, [dispatch])
+
+  startRef.current = () => {
+    void start()
+  }
+
+  /**
+   * 首次打开时的布防：非空且 autoStart=true 时，按 countdownSeconds 进入倒计时或
+   * 立即开始；autoStart=false 停在 READY 等待手动开始。armedRef 保证只触发一次。
+   */
+  useEffect(() => {
+    if (armedRef.current || state.phase !== 'ready') return
+    armedRef.current = true
+    if (!autoStart) return
+    if (countdownSeconds > 0) {
+      dispatch({ type: 'armCountdown', endsAt: Date.now() + countdownSeconds * 1000 })
+    } else {
+      void startRef.current()
+    }
+  }, [autoStart, countdownSeconds, dispatch, state.phase])
+
+  /** 倒计时时钟：以截止时间戳重算剩余整秒，归零即发起请求。 */
+  useEffect(() => {
+    if (state.phase !== 'countdown' || state.countdownEndsAt === undefined) return
+    const deadline = state.countdownEndsAt
+    let timer: number | undefined
+    const tick = () => {
+      const left = deadline - Date.now()
+      setNow(Date.now())
+      if (left <= 0) {
+        void startRef.current()
+        return
+      }
+      // 贴着整秒边界刷新（上限 250ms），显示误差远小于 200ms。
+      timer = window.setTimeout(tick, Math.min(250, Math.max(50, left % 1000 || 250)))
+    }
+    tick()
+    return () => {
+      if (timer !== undefined) window.clearTimeout(timer)
+    }
+  }, [state.countdownEndsAt, state.phase])
+
+  /** 后台节流保护：回到前台时若倒计时已过期，不补发请求，转回 READY。 */
+  useEffect(() => {
+    if (state.phase !== 'countdown' || state.countdownEndsAt === undefined) return
+    const deadline = state.countdownEndsAt
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible' && Date.now() >= deadline) {
+        dispatch({ type: 'stop' })
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => document.removeEventListener('visibilitychange', onVisibility)
+  }, [dispatch, state.countdownEndsAt, state.phase])
 
   /** 复制当前结果。 */
   const copy = useCallback(() => {
@@ -324,18 +388,53 @@ export function Card(props: CardProps) {
     )
   }, [state])
 
-  /** 替换草稿；输入框已被改动时先确认。 */
+  /**
+   * 结果区键盘：焦点在结果区且没有选中文本时，Ctrl/Cmd+C 复制当前选中版本
+   * （06 §6）。有选区时不拦截，让浏览器复制用户实际选中的片段。
+   */
+  const onResultKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLPreElement>) => {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'c') return
+      const selection = window.getSelection()
+      if (selection !== null && selection.toString().length > 0) return
+      event.preventDefault()
+      copy()
+    },
+    [copy],
+  )
+
+  /** 宿主是否提供写回能力；缺失时只保留复制与手动粘贴提示（FR-38 降级路径）。 */
+  const canSetDraft = typeof inputActions.setDraft === 'function'
+
+  /**
+   * 把当前选中版本整体替换回输入框。
+   *
+   * 单次 `setDraft` 调用写入整段纯文本（NFR-12 原子性），不会有「先清空再写入」
+   * 的中间态；写入抛错时状态机不动，输入框保持原样。草稿相对打开时已变化时先
+   * 确认一次（FR-39），取消则不写回并说明原因。
+   */
   const replace = useCallback(() => {
     const version = selectedVersion(state)
-    if (version === undefined) return
-    if (
-      latest.current.draftRev !== state.snapshot.rev &&
-      !window.confirm(t('confirm.draftChanged'))
-    )
+    if (version === undefined || !canSetDraft) return
+    setReplaceNotice(null)
+    const changed = draftChanged(baselineRef.current, {
+      text: latest.current.draft,
+      rev: latest.current.draftRev,
+    })
+    if (changed && !window.confirm(t('confirm.draftChanged'))) {
+      setReplaceNotice('changed')
       return
-    inputActions.setDraft(version.text)
+    }
+    try {
+      inputActions.setDraft(version.text)
+    } catch {
+      setReplaceNotice('failed')
+      return
+    }
+    // 写回后草稿就是这版结果；基准改成文本比对，重复点击不会误判为「用户改过」。
+    baselineRef.current = { text: version.text, rev: null }
     dispatch({ type: 'replaced', at: Date.now() })
-  }, [dispatch, inputActions, state, t])
+  }, [canSetDraft, dispatch, inputActions, state, t])
 
   const currentTemplate = useMemo(
     () => state.templates.find((item) => item.id === state.templateId),
@@ -359,9 +458,37 @@ export function Card(props: CardProps) {
     ].filter((group) => group.items.length > 0)
   }, [state.templates, t, language])
   const version = selectedVersion(state)
+  // 当前组：标题与参数都取自组快照，不读输入框里可能已被改动的模板与方向。
+  const group = activeGroup(state)
+  const groupNumber = activeGroupNumber(state)
+  const groupTemplate = state.templates.find((item) => item.id === group?.request.templateId)
+  const groupTemplateName =
+    groupTemplate === undefined
+      ? (group?.request.templateId ?? state.templateId)
+      : templateName(groupTemplate, language)
+  const groupDirection = group?.request.direction?.trim() ?? ''
   const running = state.phase === 'running'
-  const preview = running ? state.streamBuffer : (version?.text ?? '')
+  // 生成中（含 STOPPING 过渡）：沿用同一结果视图，避免停止瞬间内容闪空。
+  const generating = state.phase === 'running' || state.phase === 'stopping'
+  // 倒计时 / 运行 / 停止过渡期间锁定模板与方向。
+  const locked =
+    state.phase === 'countdown' || state.phase === 'running' || state.phase === 'stopping'
+  const countdownRemaining =
+    state.phase === 'countdown' && state.countdownEndsAt !== undefined
+      ? countdownRemainingSeconds(state.countdownEndsAt, now)
+      : 0
+  const preview = generating ? state.streamBuffer : (version?.text ?? '')
   const replaced = state.replacedAt !== undefined && clock - state.replacedAt < 2000
+  /**
+   * 原始文本块。未完成态是独立一节，DONE 态在对照区顶部复用同一份结构；
+   * 两处互斥渲染，共用同一个 details ref。
+   */
+  const originalBlock = (
+    <details ref={detailsRef} className="dsh-po-details">
+      <summary className="dsh-po-card__label">{t('result.original')}</summary>
+      <pre className="dsh-po-preview dsh-po-preview--original">{state.snapshot.text}</pre>
+    </details>
+  )
   const cardStyle: CSSProperties = {
     left: layout.left,
     width: layout.width,
@@ -404,7 +531,7 @@ export function Card(props: CardProps) {
               id="dsh-po-template"
               className="dsh-po-select"
               value={state.templateId}
-              disabled={running || grouped.length === 0}
+              disabled={locked || grouped.length === 0}
               onChange={(event) => {
                 const next = state.templates.find((item) => item.id === event.target.value)
                 if (next === undefined) return
@@ -449,8 +576,8 @@ export function Card(props: CardProps) {
               type="text"
               value={state.direction}
               maxLength={MAX_DIRECTION_CHARS}
-              disabled={running}
-              placeholder={t('direction.placeholder')}
+              disabled={locked}
+              placeholder={t('direction.placeholder', { max: MAX_DIRECTION_CHARS })}
               onChange={(event) => dispatch({ type: 'direction', direction: event.target.value })}
             />
             {charCount(state.direction) > DIRECTION_COUNTER_VISIBLE_AT ? (
@@ -463,12 +590,9 @@ export function Card(props: CardProps) {
             ) : null}
           </div>
 
-          <div className="dsh-po-card__section">
-            <details ref={detailsRef} className="dsh-po-details">
-              <summary className="dsh-po-card__label">{t('result.original')}</summary>
-              <pre className="dsh-po-preview dsh-po-preview--original">{state.snapshot.text}</pre>
-            </details>
-          </div>
+          {state.phase === 'done' ? null : (
+            <div className="dsh-po-card__section">{originalBlock}</div>
+          )}
 
           {state.phase === 'empty' ? (
             <div className="dsh-po-empty">
@@ -483,12 +607,35 @@ export function Card(props: CardProps) {
             </div>
           ) : null}
 
-          {running ? (
+          {state.phase === 'countdown' ? (
+            <div className="dsh-po-card__section">
+              <div className="dsh-po-countdown" data-dsh-po-countdown="" aria-live="polite">
+                <span
+                  className={
+                    countdownRemaining <= 2
+                      ? 'dsh-po-countdown__number dsh-po-countdown__number--urgent'
+                      : 'dsh-po-countdown__number'
+                  }
+                >
+                  {countdownRemaining}
+                </span>
+                <span className="dsh-po-countdown__hint">{t('state.countdown')}</span>
+              </div>
+              <pre className="dsh-po-preview dsh-po-preview--original">{state.snapshot.text}</pre>
+            </div>
+          ) : null}
+
+          {generating ? (
             <div className="dsh-po-card__section">
               <div className="dsh-po-group-title">
-                <span>{t('state.runningGroup')}</span>
+                {/* RUNNING 时新组尚未创建，pendingGroupNumber 即 DONE 后新组的编号。 */}
+                <span>{t('state.runningGroup', { n: pendingGroupNumber(state) })}</span>
                 <span className="dsh-po-status">
-                  {stillGenerating ? t('state.stillGenerating') : t('state.running')}
+                  {state.phase === 'stopping'
+                    ? t('state.stopping')
+                    : stillGenerating
+                      ? t('state.stillGenerating')
+                      : t('state.running')}
                 </span>
               </div>
               <pre className="dsh-po-preview dsh-po-preview--result" aria-live="polite">
@@ -498,25 +645,46 @@ export function Card(props: CardProps) {
           ) : null}
 
           {state.phase === 'done' ? (
-            <div className="dsh-po-card__section">
+            <div className="dsh-po-card__section dsh-po-compare">
               {state.errorCode !== undefined ? (
                 <div className="dsh-po-banner" role="alert">
-                  {t(ERROR_I18N_KEY[state.errorCode], { max: maxInputChars })}
+                  {t('error.banner')}
                 </div>
               ) : null}
-              <div className="dsh-po-group-title">
-                <span>{t('result.groupLabel', { mode: state.mode })}</span>
-                <span className="dsh-po-status">{t('state.done')}</span>
-              </div>
-              <div className="dsh-po-card__label">{t('result.current')}</div>
-              <pre className="dsh-po-preview dsh-po-preview--result">{version?.text ?? ''}</pre>
-              <div className="dsh-po-actions">
-                <button type="button" className="dsh-po-btn" onClick={copy}>
-                  {copied ? t('action.copied') : t('action.copy')}
-                </button>
-                <button type="button" className="dsh-po-btn dsh-po-btn--primary" onClick={replace}>
-                  {replaced ? t('action.replaced') : t('action.replace')}
-                </button>
+              {/* 06 §4：永远上下两块，原始在上（可折叠），当前选中版本在下。 */}
+              {originalBlock}
+              <div className="dsh-po-compare__divider" />
+              <div className="dsh-po-compare__result">
+                <div className="dsh-po-group-title">
+                  <span>
+                    {t('result.group')} · {t('result.groupLabel', { n: groupNumber })}
+                  </span>
+                  <span className="dsh-po-status">{t('state.done')}</span>
+                </div>
+                <p className="dsh-po-card__hint">
+                  {t('result.params', {
+                    template: groupTemplateName,
+                    direction:
+                      groupDirection.length === 0 ? t('result.noDirection') : groupDirection,
+                  })}
+                </p>
+                <div className="dsh-po-card__label">{t('result.current')}</div>
+                {/* 06 §6：焦点在结果区时 Ctrl/Cmd+C 复制当前选中版本。 */}
+                <pre
+                  className="dsh-po-preview dsh-po-preview--result"
+                  tabIndex={0}
+                  onKeyDown={onResultKeyDown}
+                >
+                  {version?.text ?? ''}
+                </pre>
+                {replaceNotice === null ? null : (
+                  <p className="dsh-po-card__hint" role="status">
+                    {t(REPLACE_NOTICE_KEY[replaceNotice])}
+                  </p>
+                )}
+                {canSetDraft ? null : (
+                  <p className="dsh-po-card__hint">{t('replace.manualPaste')}</p>
+                )}
               </div>
             </div>
           ) : null}
@@ -539,10 +707,57 @@ export function Card(props: CardProps) {
           ) : null}
         </div>
         <div className="dsh-po-card__footer">
-          {state.phase === 'empty' ? null : running ? (
+          {state.phase === 'empty' ? null : state.phase === 'countdown' ? (
+            <>
+              <button type="button" className="dsh-po-btn" onClick={stop}>
+                {t('action.stop')}
+              </button>
+              <button
+                type="button"
+                className="dsh-po-btn dsh-po-btn--primary"
+                onClick={() => void start()}
+              >
+                {t('action.startNow')}
+              </button>
+            </>
+          ) : state.phase === 'stopping' ? (
+            <button type="button" className="dsh-po-btn" disabled>
+              {t('state.stopping')}
+            </button>
+          ) : running ? (
             <button type="button" className="dsh-po-btn" onClick={stop}>
               {t('action.stop')}
             </button>
+          ) : state.phase === 'done' ? (
+            <>
+              {/* 06 §3：DONE 时替换为主按钮、复制为次、开始优化降为文本按钮。
+                  宿主没有写回能力时替换缺席，复制接任唯一主按钮。 */}
+              <div className="dsh-po-actions dsh-po-actions--footer">
+                <button
+                  type="button"
+                  className={canSetDraft ? 'dsh-po-btn' : 'dsh-po-btn dsh-po-btn--primary'}
+                  onClick={copy}
+                >
+                  {copied ? t('action.copied') : t('action.copy')}
+                </button>
+                {canSetDraft ? (
+                  <button
+                    type="button"
+                    className="dsh-po-btn dsh-po-btn--primary"
+                    onClick={replace}
+                  >
+                    {replaced ? t('action.replaced') : t('action.replace')}
+                  </button>
+                ) : null}
+              </div>
+              <button
+                type="button"
+                className="dsh-po-btn dsh-po-btn--text"
+                onClick={() => void start()}
+              >
+                {t('action.start')}
+              </button>
+            </>
           ) : (
             <button
               type="button"

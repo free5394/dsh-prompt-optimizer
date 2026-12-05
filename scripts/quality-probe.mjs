@@ -17,12 +17,8 @@
  * 造必失败的断言只能证明 `node --test` 自己会红）、以及 pre-commit「只改暂存文件」
  * 与 CI 命令序列——那两条要真跑 git 提交，属于集成行为，仍靠流程与 CI 现场保证。
  *
- * 第 9–14 项验的是 `scripts/check-host-deps.mjs` 本身：造坏夹具证明它拦得住、好夹具证明不误判
- * 两类历史 bug（漏 external、值导入标 optional），再用一份好夹具与真实仓库证明
- * 它不误判。
- *
- * 第 15–16 项验的是 `scripts/check-spec-paths.mjs`：造一份路径已漂移的规格证明它
- * 拦得住，再用真实仓库证明现状是干净的。
+ * 第 9–12 项验样式缩进与文案键两条配置自检；第 13–18 项验 `scripts/check-host-deps.mjs`
+ * 本身（造坏夹具证明拦得住、好夹具证明不误判）；第 19–20 项验 `scripts/check-spec-paths.mjs`。
  */
 
 import { spawnSync } from 'node:child_process'
@@ -50,6 +46,8 @@ const bins = {
   oxlint: resolveBin('oxlint', 'bin/oxlint'),
   tsc: resolveBin('typescript', 'bin/tsc'),
   rulesGate: join(repoRoot, 'scripts', 'check-lint-rules.mjs'),
+  stylesGate: join(repoRoot, 'scripts', 'check-styles-indent.mjs'),
+  localeGate: join(repoRoot, 'scripts', 'check-locale-keys.mjs'),
   hostDepsGate: join(repoRoot, 'scripts', 'check-host-deps.mjs'),
   specPathsGate: join(repoRoot, 'scripts', 'check-spec-paths.mjs'),
 }
@@ -166,7 +164,50 @@ function main() {
   const realRun = run(bins.rulesGate, [])
   check('规则自检放行真实配置', realRun.status === 0, `exit=${realRun.status}`)
 
-  // 9–14. 宿主包一致性：optional peer、漏 external、值再导出、仅类型再导出，各造一次
+  // 9. 样式缩进: 2 空格放行
+  const stylesGood = fixture(
+    'styles-good.ts',
+    'export const STYLES = `\n.a {\n  color: red;\n}\n`\n',
+  )
+  const stylesGoodRun = run(bins.stylesGate, ['--file', stylesGood])
+  check('样式缩进层放行 2 空格缩进', stylesGoodRun.status === 0, `exit=${stylesGoodRun.status}`)
+
+  // 10. 样式缩进: 4 空格被拦（模板字符串逃过 prettier 与 .editorconfig 的那类）
+  const stylesBad = fixture(
+    'styles-bad.ts',
+    'export const STYLES = `\n.a {\n    color: red;\n}\n`\n',
+  )
+  const stylesBadRun = run(bins.stylesGate, ['--file', stylesBad])
+  check(
+    '样式缩进层拦下 4 空格缩进',
+    stylesBadRun.status !== 0 && /第 3 行/.test(stylesBadRun.output),
+    `exit=${stylesBadRun.status}`,
+  )
+
+  // 11+12. 文案键: 与文档对得上就放行，有未登记的新键就拦下
+  const docOk = fixture('docs-ok.md', '| `a.b` | 中文 | English |\n')
+  const localeZhOk = fixture('zh-ok.json', '{"a.b":"中文"}')
+  const localeEnOk = fixture('en-ok.json', '{"a.b":"English"}')
+  const localeArgs = ['--zh', localeZhOk, '--en', localeEnOk, '--doc', docOk]
+  const localeOkRun = run(bins.localeGate, localeArgs)
+  check('文案键层放行已登记键', localeOkRun.status === 0, `exit=${localeOkRun.status}`)
+
+  const localeZhNew = fixture('zh-new.json', '{"a.b":"中文","a.new":"新文案"}')
+  const localeNewRun = run(bins.localeGate, [
+    '--zh',
+    localeZhNew,
+    '--en',
+    localeEnOk,
+    '--doc',
+    docOk,
+  ])
+  check(
+    '文案键层拦下未登记的新键',
+    localeNewRun.status !== 0 && /a\.new/.test(localeNewRun.output),
+    `exit=${localeNewRun.status}`,
+  )
+
+  // 13–18. 宿主包一致性：optional peer、漏 external、值再导出、仅类型再导出，各造一次
   const hostDepsFixture = (name, { peerOptional = false, externals = true, entry } = {}) => {
     const dir = join(workDir, name)
     mkdirSync(join(dir, 'src'), { recursive: true })
@@ -220,7 +261,7 @@ function main() {
   const hostDepsReal = run(bins.hostDepsGate, [])
   check('宿主包一致性放行真实仓库', hostDepsReal.status === 0, `exit=${hostDepsReal.status}`)
 
-  // 13–14. 再导出也算值依赖：漏 external 时值再导出被拦，`export type … from` 放行
+  // 17–18. 再导出也算值依赖：漏 external 时值再导出被拦，`export type … from` 放行
   const reexport = hostDepsFixture('host-deps-reexport', {
     externals: false,
     entry: "export { defineTool } from '@deepseek-ai/dsh-tools'\n",
@@ -243,7 +284,7 @@ function main() {
     `exit=${reexportTypeRun.status}`,
   )
 
-  // 15–16. 规格路径漂移：规格点名的源码路径必须真实存在
+  // 19–20. 规格路径漂移：规格点名的源码路径必须真实存在
   const specPathsFixture = (name, { broken }) => {
     const dir = join(workDir, name)
     mkdirSync(join(dir, 'src'), { recursive: true })

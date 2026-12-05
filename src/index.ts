@@ -141,7 +141,8 @@ function rejectRequest(ctx: HostContext, req: IncomingMessage): 401 | 403 | 503 
   const reject = connection?.requestRejection
   if (typeof reject !== 'function') return 503
   try {
-    return reject(req)
+    // 宿主的方法依赖 `this`（内部读 `this.ctx`、`this.admit`）；取出后必须带 receiver 调用。
+    return reject.call(connection, req)
   } catch {
     return 503
   }

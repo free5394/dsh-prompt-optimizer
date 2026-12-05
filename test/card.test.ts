@@ -6,8 +6,12 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import {
+  activeGroupNumber,
   canStart,
+  countdownRemainingSeconds,
   createCardState,
+  draftChanged,
+  pendingGroupNumber,
   reduceCard,
   selectedVersion,
   type CardState,
@@ -101,19 +105,56 @@ describe('reduceCard', () => {
     assert.equal(state.errorCode, 'E_TOO_LONG')
   })
 
-  it('stop 无历史回 ready，有历史回 done', () => {
-    assert.equal(
-      reduceCard(reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 }), { type: 'stop' })
-        .phase,
-      'ready',
-    )
+  it('运行中 stop 先进 STOPPING，stopped 无历史回 ready、有历史回 done', () => {
+    let stopped = reduceCard(reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 }), {
+      type: 'stop',
+    })
+    assert.equal(stopped.phase, 'stopping')
+    stopped = reduceCard(stopped, { type: 'stopped' })
+    assert.equal(stopped.phase, 'ready')
+    assert.equal(stopped.pendingRun, undefined)
+    assert.equal(stopped.streamBuffer, '')
+
     let done = reduceCard(reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 }), {
       type: 'done',
       text: '结果',
       at: 2,
     })
     done = reduceCard(done, { type: 'start', request: REQUEST, at: 3 })
-    assert.equal(reduceCard(done, { type: 'stop' }).phase, 'done')
+    done = reduceCard(done, { type: 'stop' })
+    assert.equal(done.phase, 'stopping')
+    done = reduceCard(done, { type: 'stopped' })
+    assert.equal(done.phase, 'done')
+    assert.equal(selectedVersion(done)?.text, '结果')
+  })
+
+  it('armCountdown 仅在 ready 生效并记录截止时间', () => {
+    const counting = reduceCard(ready(), { type: 'armCountdown', endsAt: 5000 })
+    assert.equal(counting.phase, 'countdown')
+    assert.equal(counting.countdownEndsAt, 5000)
+    // 非 ready 时忽略。
+    assert.equal(reduceCard(counting, { type: 'armCountdown', endsAt: 9000 }).countdownEndsAt, 5000)
+  })
+
+  it('倒计时中 start 直接进入 running 并清截止时间', () => {
+    let state = reduceCard(ready(), { type: 'armCountdown', endsAt: 5000 })
+    state = reduceCard(state, { type: 'start', request: REQUEST, at: 1 })
+    assert.equal(state.phase, 'running')
+    assert.equal(state.countdownEndsAt, undefined)
+  })
+
+  it('倒计时中 stop 取消回 ready 且不自动开始', () => {
+    let state = reduceCard(ready(), { type: 'armCountdown', endsAt: 5000 })
+    state = reduceCard(state, { type: 'stop' })
+    assert.equal(state.phase, 'ready')
+    assert.equal(state.countdownEndsAt, undefined)
+  })
+
+  it('countdownRemainingSeconds 按整秒向上取整且不为负', () => {
+    assert.equal(countdownRemainingSeconds(5000, 2000), 3)
+    assert.equal(countdownRemainingSeconds(5000, 2001), 3)
+    assert.equal(countdownRemainingSeconds(5000, 5000), 0)
+    assert.equal(countdownRemainingSeconds(5000, 9000), 0)
   })
 
   it('close 清空在途请求', () => {
@@ -162,5 +203,72 @@ describe('reduceCard', () => {
     state = reduceCard(state, { type: 'fail', code: 'E_INTERNAL' })
     assert.equal(state.phase, 'done')
     assert.equal(state.errorCode, undefined)
+  })
+})
+
+describe('activeGroupNumber', () => {
+  it('索引是 1 起的组序号，无当前组时为 0', () => {
+    let state = reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 })
+    state = reduceCard(state, { type: 'done', text: 'v1', at: 2 })
+    assert.equal(activeGroupNumber(state), 1)
+    assert.equal(activeGroupNumber(createCardState(SNAPSHOT, CONFIG)), 0)
+  })
+
+  it('第二组完成后序号为 2', () => {
+    let state = reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 })
+    state = reduceCard(state, { type: 'done', text: 'v1', at: 2 })
+    state = reduceCard(state, { type: 'start', request: REQUEST, at: 3 })
+    state = reduceCard(state, { type: 'done', text: 'v2', at: 4 })
+    assert.equal(state.groups.length, 2)
+    assert.equal(activeGroupNumber(state), 2)
+  })
+})
+
+describe('pendingGroupNumber', () => {
+  it('没有已完成组时指向第 1 组（生成中标题的组号）', () => {
+    const state = reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 })
+    assert.equal(state.groups.length, 0)
+    assert.equal(pendingGroupNumber(state), 1)
+  })
+
+  it('完成后与新组的 activeGroupNumber 一致', () => {
+    let state = reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 })
+    state = reduceCard(state, { type: 'done', text: 'v1', at: 2 })
+    assert.equal(pendingGroupNumber(state), 2)
+    state = reduceCard(state, { type: 'start', request: REQUEST, at: 3 })
+    state = reduceCard(state, { type: 'done', text: 'v2', at: 4 })
+    assert.equal(pendingGroupNumber(state), 3)
+    assert.equal(activeGroupNumber(state), 2)
+    assert.equal(pendingGroupNumber(state), activeGroupNumber(state) + 1)
+  })
+})
+
+describe('draftChanged', () => {
+  it('两侧都有 draftRev 时按版本号判定', () => {
+    assert.equal(draftChanged(SNAPSHOT, { text: '别的文本', rev: 3 }), false)
+    assert.equal(draftChanged(SNAPSHOT, { text: SNAPSHOT.text, rev: 4 }), true)
+  })
+
+  it('draftRev 缺失时退化为文本比对', () => {
+    const snapshot = { text: '原文', rev: null }
+    assert.equal(draftChanged(snapshot, { text: '原文', rev: null }), false)
+    assert.equal(draftChanged(snapshot, { text: '原文 ', rev: null }), true)
+  })
+
+  it('空草稿的换行投影与空串等价', () => {
+    const snapshot = { text: '', rev: null }
+    assert.equal(draftChanged(snapshot, { text: '\n', rev: null }), false)
+    assert.equal(draftChanged({ text: '\n', rev: null }, { text: '', rev: null }), false)
+  })
+
+  it('快照非空而草稿被清空时算已变化（E-16）', () => {
+    assert.equal(draftChanged({ text: '原文', rev: 3 }, { text: '\n', rev: 3 }), true)
+    assert.equal(draftChanged({ text: '原文', rev: 3 }, { text: '', rev: 3 }), true)
+  })
+
+  it('draftRev 缺失（undefined）时退化为文本比对', () => {
+    const missing = undefined as unknown as number
+    assert.equal(draftChanged({ text: '原文', rev: missing }, { text: '原文', rev: 9 }), false)
+    assert.equal(draftChanged({ text: '原文', rev: missing }, { text: '原文 ', rev: 9 }), true)
   })
 })
