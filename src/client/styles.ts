@@ -399,7 +399,10 @@ export const STYLES = `
 .dsh-po-version:hover,
 .dsh-po-version:focus-visible {
   background: var(--dsw-alias-interactive-bg-hover);
-  outline: none;
+}
+.dsh-po-version:focus-visible {
+  outline: 2px solid var(--dsw-alias-button-primary-fill);
+  outline-offset: 1px;
 }
 .dsh-po-version--active {
   border-color: transparent;

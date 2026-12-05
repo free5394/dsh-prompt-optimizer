@@ -118,6 +118,8 @@ export function Card(props: CardProps) {
   const iteratePanelRef = useRef<HTMLDivElement>(null)
   const iterateDirectionRef = useRef<HTMLTextAreaElement>(null)
   const iterateOpenRef = useRef(false)
+  // 与 latest/phaseRef/closeRef 一致：用 ref 缓存最新值供事件回调读取，仓库
+  // .oxlintrc.json 已把 react/refs 设为 off 并注明此写法有意为之。
   iterateOpenRef.current = iterateOpen
   const copyTimerRef = useRef<number | undefined>(undefined)
   const abortRef = useRef<AbortController | null>(null)
@@ -848,6 +850,14 @@ export function Card(props: CardProps) {
                     }}
                   />
                   <p className="dsh-po-card__hint">{t('iterate.help')}</p>
+                  {charCount(iterateDirection) > DIRECTION_COUNTER_VISIBLE_AT ? (
+                    <span className="dsh-po-counter">
+                      {t('direction.counter', {
+                        count: charCount(iterateDirection),
+                        max: MAX_DIRECTION_CHARS,
+                      })}
+                    </span>
+                  ) : null}
                   {iterateDirectionTrimmed.length === 0 ? (
                     <p className="dsh-po-error-text">{t('iterate.required')}</p>
                   ) : null}

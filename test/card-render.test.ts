@@ -235,3 +235,58 @@ test('完成后可打开继续优化模态框，方向为空时确认禁用', as
   assert.ok(document.querySelector('[data-dsh-po-card]') !== null, 'Esc 不应关闭卡片')
   assert.ok(findButton('action.continueOptimize') !== undefined, '版本应保留')
 })
+
+test('模态框方向超过 450 字符时显示计数', async () => {
+  stubFetch(() =>
+    Promise.resolve(
+      new Response(
+        JSON.stringify({
+          requestId: 'r',
+          templateId: 'user-basic',
+          mode: 'user',
+          model: 'm',
+          text: '优化结果',
+          durationMs: 1,
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    ),
+  )
+  await mount('把这句话改得更礼貌')
+  await waitFor(
+    () => document.querySelector('select option[value="user-basic"]') !== null,
+    '模板列表加载',
+  )
+  await act(async () => {
+    findButton('action.start')?.click()
+  })
+  await waitFor(() => findButton('action.continueOptimize') !== undefined, '继续优化按钮')
+  await act(async () => {
+    findButton('action.continueOptimize')?.click()
+  })
+
+  const textarea = document.querySelector<HTMLTextAreaElement>('#dsh-po-iterate-direction')
+  assert.ok(textarea !== null, '应有方向输入框')
+  const proto = Object.getPrototypeOf(textarea) as object
+  const valueSetter = Object.getOwnPropertyDescriptor(proto, 'value')?.set
+  assert.ok(typeof valueSetter === 'function', '应能拿到 textarea value setter')
+
+  // 阈值内（恰好 450 字符）不显示计数。
+  await act(async () => {
+    valueSetter.call(textarea, 'a'.repeat(450))
+    Simulate.change(textarea)
+  })
+  assert.equal(document.querySelector('.dsh-po-counter'), null, '450 字符时不应显示计数')
+
+  // 超过阈值显示「已输入 N/500」计数。
+  await act(async () => {
+    valueSetter.call(textarea, 'a'.repeat(460))
+    Simulate.change(textarea)
+  })
+  const counter = document.querySelector('.dsh-po-counter')
+  assert.ok(counter !== null, '超过 450 字符应显示计数')
+  assert.ok(
+    counter?.textContent?.includes('direction.counter') === true,
+    '计数应使用 direction.counter 文案',
+  )
+})

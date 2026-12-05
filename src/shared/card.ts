@@ -288,15 +288,6 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
   }
 }
 
-/**
- * 失败 / 停止后的回滚。
- *
- * - iterate：保留组与已有版本，把选中版本恢复为发起前的基准版本，落 DONE。
- * - new-group：恢复发起前的当前组与选中版本，落 DONE；无旧组时按有无 `errorCode`
- *   落到 ERROR（失败）或 READY（停止）。
- *
- * `errorCode === undefined` 表示停止（无错误横幅），否则为失败。
- */
 /** 回到 DONE 并恢复指定组与选中版本。 */
 function restoreSelection(
   state: CardState,
@@ -316,6 +307,15 @@ function restoreSelection(
   }
 }
 
+/**
+ * 失败 / 停止后的回滚。
+ *
+ * - iterate：保留组与已有版本，把选中版本恢复为发起前的基准版本，落 DONE。
+ * - new-group：恢复发起前的当前组与选中版本，落 DONE；无旧组时按有无 `errorCode`
+ *   落到 ERROR（失败）或 READY（停止）。
+ *
+ * `errorCode === undefined` 表示停止（无错误横幅），否则为失败。
+ */
 function rollbackPending(
   state: CardState,
   pending: PendingRun | undefined,
@@ -358,29 +358,40 @@ function finishRun(state: CardState, pending: PendingRun, text: string, at: numb
     errorCode: undefined,
   }
 
-  if (pending.kind === 'iterate' && pending.groupId !== undefined) {
-    const target = state.groups.find((group) => group.id === pending.groupId)
-    if (target !== undefined) {
-      const version: ResultVersion = {
-        id: `${target.id}_v${target.versions.length + 1}`,
-        version: target.versions.length + 1,
-        text,
-        kind: 'iterate',
-        baseVersionId: pending.baseVersionId ?? null,
-        request: pending.request,
-      }
-      const updated: OptimizationGroup = {
-        ...target,
-        versions: [...target.versions, version],
-        selectedVersionId: version.id,
-      }
+  if (pending.kind === 'iterate') {
+    const target =
+      pending.groupId === undefined
+        ? undefined
+        : state.groups.find((group) => group.id === pending.groupId)
+    if (target === undefined) {
       return {
         ...state,
         ...clear,
-        phase: 'done',
-        groups: state.groups.map((group) => (group.id === target.id ? updated : group)),
-        activeGroupId: target.id,
+        phase: 'error',
+        errorCode: 'E_INTERNAL',
+        activeGroupId: undefined,
       }
+    }
+
+    const version: ResultVersion = {
+      id: `${target.id}_v${target.versions.length + 1}`,
+      version: target.versions.length + 1,
+      text,
+      kind: 'iterate',
+      baseVersionId: pending.baseVersionId ?? null,
+      request: pending.request,
+    }
+    const updated: OptimizationGroup = {
+      ...target,
+      versions: [...target.versions, version],
+      selectedVersionId: version.id,
+    }
+    return {
+      ...state,
+      ...clear,
+      phase: 'done',
+      groups: state.groups.map((group) => (group.id === target.id ? updated : group)),
+      activeGroupId: target.id,
     }
   }
 
