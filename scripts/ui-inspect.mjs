@@ -1,14 +1,10 @@
 import { mkdir } from 'node:fs/promises'
-import { chromium } from 'playwright-core'
+import { openPage } from './lib/browser.mjs'
 
 const baseUrl = process.argv[2]
 const outDir = process.argv[3] ?? '.scratch/ui-probe'
 await mkdir(outDir, { recursive: true })
-const browser = await chromium.launch({
-  executablePath: 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
-  headless: true,
-})
-const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
+const { browser, page } = await openPage()
 for (const path of ['settings', 'settings/plugins', 'settings/general']) {
   await page.goto(`${baseUrl.replace(/\/$/, '')}/${path}`, { waitUntil: 'networkidle' })
   await page.waitForTimeout(2500)
