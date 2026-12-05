@@ -20,9 +20,9 @@
 链路（`dsh-app-boot`，0.2.2-rc.5）：
 
 1. `profile-boot` 启动时调 `createRuntimeResolution({ installAnchor, profile, home })`，产出不可变的 `RuntimeResolution`（`DSH/node_modules/@deepseek-ai/dsh-app-boot/lib/types/profile.d.ts`）。
-2. `collectInstallationScopePackages()` 从 dsh 安装目录自己的 `package.json` 出发做 BFS，沿 `dependencies` / `peerDependencies` / `optionalDependencies` 收集整棵依赖树，记下每个包的 `packageDir`、`declarer`（选中它的那条边的声明者）、`version`，`scope` 记为 `installation`。`@deepseek-ai/dsh` 声明了 `dsh-base`，而 `dsh-base` 又把 `dsh-tools`、`dsh-error`、`dsh-llm` 等约 100 个 `@deepseek-ai/dsh-*` 全部声明为依赖——这就是它们出现在解析表里的原因，与 profile 装了什么无关。
+2. `collectInstallationScopePackages()` 从 dsh 安装目录自己的 `package.json` 出发做 BFS，沿 `dependencies` / `peerDependencies` / `optionalDependencies` 收集整棵依赖树，记下每个包的 `packageDir`、`declarer`（选中它的那条边的声明者）、`version`，`scope` 记为 `installation`。`@deepseek-ai/dsh` 声明了 `dsh-base`，而 `dsh-base` 又把 `dsh-tools`、`dsh-llm` 等约 100 个 `@deepseek-ai/dsh-*` 全部声明为依赖（`dsh-error` 经 `dsh-llm`、`dsh-jobs-*`、`dsh-terminal` 等间接进来，`dsh-base` 并不直接声明它）——这就是它们出现在解析表里的原因，与 profile 装了什么无关。
 3. `collectProfileScopePackages()` 再把 profile 自己声明的包加进来，`scope` 记为 `profile`。最终 `entries` 是「installation 条目在前、profile 条目在后」的优先级序列。
-4. `installRuntimeInterception(resolution)` 同时接管两条路径：ESM 侧替换 `loader.resolve` 与 `loader.resolveSync`，CJS 侧替换 `Module._resolveFilename`。拿内部接口的方式是 `createRequire(import.meta.url)('node-addon-require-builtin')` 再 `requireBuiltin('internal/modules/esm/loader')` 等——即依赖一个原生 addon 取 Node 内部模块。`registerWorkerResolution()` 把同一张表注入 Harness 自己创建的 Worker。
+4. `installRuntimeInterception(resolution)` 同时接管 ESM 与 CJS 两条路径：ESM 侧按 Node 版本分支——现代分支（Node 24）只替换 `loader.resolveSync`，legacy 分支才同时替换 `loader.resolve` 与 `loader.resolveSync`；CJS 侧替换 `Module._resolveFilename`。拿内部接口的方式是 `createRequire(import.meta.url)('node-addon-require-builtin')` 再 `requireBuiltin('internal/modules/esm/loader')` 等——即依赖一个原生 addon 取 Node 内部模块。`registerWorkerResolution()` 把同一张表注入 Harness 自己创建的 Worker。
 5. 被改写后的解析会把「请求方」当成 `declarer` 的锚点，因此报错栈里的路径会还原成调用方的真实位置（`throwWithImporter` / `throwWithoutCjsAnchor`）。
 6. Cordis 侧对应服务是 `PluginPackages`（`ctx.pluginPackages`），暴露 `resolution`、`packageOf(specifier, parentURL)`、`metaOf()`，供插件市场与元数据读取使用。
 
@@ -137,7 +137,7 @@
 7. 命令结果进入对话流，噪音大，不适合传输大文本。
 8. `agent/pre-step` 只能改消息，不能阻止客户端已发出的请求。
 9. 插件与宿主版本强绑定；跨 rc 版本升级需重新验证槽位与类型。
-10. 宿主解析 `@deepseek-ai/*` 靠原生 addon 取 Node 内部模块（`node-addon-require-builtin`）并改写 `Module._resolveFilename` 与 ESM `loader.resolve`。Node 内部结构一变就可能整个启动失败（源码里对 `getOrCreateModuleJob` / `getModuleJobForImport` 做了双分支适配，说明这层已经在跟版本走了）。插件侧无需处理，但别把这份解析表当成稳定 API。
+10. 宿主解析 `@deepseek-ai/*` 靠原生 addon 取 Node 内部模块（`node-addon-require-builtin`）并改写 `Module._resolveFilename` 与 ESM loader（现代分支只改 `resolveSync`，legacy 分支另改 `resolve`）。Node 内部结构一变就可能整个启动失败（源码里对 `getOrCreateModuleJob` / `getModuleJobForImport` 做了双分支适配，说明这层已经在跟版本走了）。插件侧无需处理，但别把这份解析表当成稳定 API。
 
 ## §10 待运行时验证清单
 

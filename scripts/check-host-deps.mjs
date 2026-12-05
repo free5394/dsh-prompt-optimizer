@@ -19,8 +19,12 @@
  * （如 `@deepseek-ai/dsh` 本身），它们由宿主提供、插件不直接 import，
  * 强制要 devDependency 只会把整个宿主装进开发环境。
  *
- * 不覆盖：客户端 bundle 的 `CLIENT_EXTERNALS`——那份清单是宿主壳的 require
- * 白名单，与「是不是 peer」无关，由 04-api §5.4 的模块列表决定。
+ * 不覆盖：
+ * - 客户端 bundle 的 `CLIENT_EXTERNALS`——那份清单是宿主壳的 require
+ *   白名单，与「是不是 peer」无关，由 04-api §5.4 的模块列表决定。
+ * - 内联 `import { type X } from '@deepseek-ai/…'` 混写——只按 `import type` 整句
+ *   识别类型导入；写成内联 `type` 修饰符的会被当成值导入（保守：宁可多要一份 peer）。
+ * - 注释与字符串里的 `import`——用正则而非 AST，被注释掉的导入也会被算进来。
  */
 
 import { readFileSync, readdirSync, statSync } from 'node:fs'
@@ -37,11 +41,16 @@ const repoRoot =
 /** 宿主命名空间；只在这个前缀下做一致性检查。 */
 const HOST_SCOPE = '@deepseek-ai/'
 
-/** 值导入的三种写法。`import type { X } from 'pkg'` 由 TYPE_IMPORT_PATTERN 单独吃掉。 */
+/**
+ * 值导入/值再导出的写法。`import type { X } from 'pkg'` 由 TYPE_IMPORT_PATTERN 单独吃掉；
+ * `export type { X } from 'pkg'` 同理不计（编译期擦除，不产生运行时依赖）。
+ */
 const VALUE_IMPORT_PATTERNS = [
   /(?:^|[\s;{}])import\s+(?!type\s)(?:[^'"]*?\sfrom\s+)?['"](@deepseek-ai\/[^'"]+)['"]/g,
   /\bimport\s*\(\s*['"](@deepseek-ai\/[^'"]+)['"]\s*\)/g,
   /\brequire\s*\(\s*['"](@deepseek-ai\/[^'"]+)['"]\s*\)/g,
+  /\bexport\s+(?!type\s)\{[^}]*\}\s*from\s*['"](@deepseek-ai\/[^'"]+)['"]/g,
+  /\bexport\s*\*\s*from\s*['"](@deepseek-ai\/[^'"]+)['"]/g,
 ]
 
 const TYPE_IMPORT_PATTERN =
@@ -79,13 +88,10 @@ function collectImports(repoRootPath) {
 
   for (const file of files) {
     const text = readFileSync(file, 'utf8')
-    /** 仅类型导入的字节区间，用来把 `import { type X } from 'pkg'` 这类混写排除掉 */
-    const typeSpans = []
 
     TYPE_IMPORT_PATTERN.lastIndex = 0
     let match
     while ((match = TYPE_IMPORT_PATTERN.exec(text)) !== null) {
-      typeSpans.push([match.index, match.index + match[0].length])
       if (match[1].startsWith(HOST_SCOPE)) {
         addHit(typeOnly, match[1], locate(repoRootPath, file, text, match.index).where)
       }
@@ -95,10 +101,6 @@ function collectImports(repoRootPath) {
       pattern.lastIndex = 0
       while ((match = pattern.exec(text)) !== null) {
         if (!match[1].startsWith(HOST_SCOPE)) continue
-        const insideTypeSpan = typeSpans.some(
-          ([start, end]) => match.index >= start && match.index < end,
-        )
-        if (insideTypeSpan) continue
         addHit(value, match[1], locate(repoRootPath, file, text, match.index).where)
       }
     }

@@ -17,11 +17,11 @@
  * 造必失败的断言只能证明 `node --test` 自己会红）、以及 pre-commit「只改暂存文件」
  * 与 CI 命令序列——那两条要真跑 git 提交，属于集成行为，仍靠流程与 CI 现场保证。
  *
- * 第 8–11 项验的是 `scripts/check-host-deps.mjs` 本身：造两份坏夹具证明它拦得住
+ * 第 9–12 项验的是 `scripts/check-host-deps.mjs` 本身：造两份坏夹具证明它拦得住
  * 两类历史 bug（漏 external、值导入标 optional），再用一份好夹具与真实仓库证明
  * 它不误判。
  *
- * 第 12–13 项验的是 `scripts/check-spec-paths.mjs`：造一份路径已漂移的规格证明它
+ * 第 13–14 项验的是 `scripts/check-spec-paths.mjs`：造一份路径已漂移的规格证明它
  * 拦得住，再用真实仓库证明现状是干净的。
  */
 
@@ -145,7 +145,7 @@ function main() {
   const tscRun = run(bins.tsc, ['-p', join(workDir, 'tsconfig.bad.json'), '--noEmit'])
   check('typecheck 层拦下类型错误', tscRun.status !== 0, `exit=${tscRun.status}`)
 
-  // 6. 规则自检: 插件没加载时报错
+  // 7. 规则自检: 插件没加载时报错
   const blindConfig = join(workDir, 'blind.oxlintrc.json')
   writeFileSync(
     blindConfig,
@@ -162,11 +162,11 @@ function main() {
     `exit=${blindRun.status}`,
   )
 
-  // 7. 规则自检: 真实配置通过（回归，别把正常配置判红）
+  // 8. 规则自检: 真实配置通过（回归，别把正常配置判红）
   const realRun = run(bins.rulesGate, [])
   check('规则自检放行真实配置', realRun.status === 0, `exit=${realRun.status}`)
 
-  // 8–11. 宿主包一致性：同一类 bug 踩过两次（optional peer、漏 external），各造一次
+  // 9–12. 宿主包一致性：同一类 bug 踩过两次（optional peer、漏 external），各造一次
   const hostDepsFixture = (name, { peerOptional = false, externals = true } = {}) => {
     const dir = join(workDir, name)
     mkdirSync(join(dir, 'src'), { recursive: true })
@@ -219,7 +219,7 @@ function main() {
   const hostDepsReal = run(bins.hostDepsGate, [])
   check('宿主包一致性放行真实仓库', hostDepsReal.status === 0, `exit=${hostDepsReal.status}`)
 
-  // 12–13. 规格路径漂移：规格点名的源码路径必须真实存在
+  // 13–14. 规格路径漂移：规格点名的源码路径必须真实存在
   const specPathsFixture = (name, { broken }) => {
     const dir = join(workDir, name)
     mkdirSync(join(dir, 'src'), { recursive: true })

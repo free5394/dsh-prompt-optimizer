@@ -10,13 +10,14 @@
  *
  * 检查面：`docs/spec/*.md` 里反引号包住的 `src/`、`test/`、`scripts/` 路径。
  * 含通配符（`*`）的条目跳过——它们描述的是集合，不是某个文件。
+ * 以 `/` 结尾的目录引用也跳过——存在性不是本检查要管的。
  *
  * 两条免检通道，都要求写在同一条行内：
  * - 行内含 `（未创建）` 或 `（计划）`：该行是尚未落地的计划，跳过；
  * - 路径带行号后缀（`src/index.ts:42`）：剥掉后缀再判。
  *
- * 只看 `docs/spec/`：那是随代码一起演进的活规格。`docs/plans/`、`docs/reviews/`
- * 是某一次工作的记录，其中的路径反映当时状态，不该被后来者改写。
+ * 只看 `docs/spec/`：那是随代码一起演进的活规格。`docs/plans/`、`docs/reviews/`、
+ * `docs/specs/` 是某一次工作的记录，其中的路径反映当时状态，不该被后来者改写。
  */
 
 import { readFileSync, readdirSync } from 'node:fs'
@@ -49,6 +50,7 @@ function candidatePaths(line) {
     const raw = match[1].trim()
     if (!CHECKED_PREFIXES.some((prefix) => raw.startsWith(prefix))) continue
     if (raw.includes('*')) continue
+    if (raw.endsWith('/')) continue
     found.push(raw.replace(LINE_SUFFIX, ''))
   }
   return found
