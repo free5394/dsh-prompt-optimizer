@@ -1,22 +1,31 @@
 /**
  * 真实宿主手工验收：打开卡片 → 开始优化 → 校验 SSE 结果 → 关闭中止。
  *
- * 用法：node scripts/ui-optimize-probe.mjs <baseUrl> <outDir>
+ * 用法：node scripts/ui-optimize-probe.mjs <baseUrl> [outDir] [--text=<键>=<值>]
+ * 环境：EDGE_PATH 覆盖浏览器路径。
  */
 
 import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { chromium } from 'playwright-core'
 
-const baseUrl = process.argv[2]
+import { launchBrowser, readTextTable, requireBaseUrl } from './browser.mjs'
+
+const baseUrl = requireBaseUrl()
 const outDir = resolve(process.argv[3] ?? '.scratch/ui-optimize')
-if (baseUrl === undefined) throw new Error('缺少 baseUrl')
 
-const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
+/** 宿主界面文案；宿主改文案时用 `--text=<键>=<值>` 覆盖。 */
+const TEXT = readTextTable({
+  continue: '继续',
+  workspace: '选择工作区',
+  pluginTitle: 'dsh-prompt-optimizer',
+  start: '开始优化',
+  close: '关闭',
+  done: '已完成',
+})
 
 await mkdir(outDir, { recursive: true })
 
-const browser = await chromium.launch({ executablePath: EDGE, headless: true })
+const browser = await launchBrowser()
 const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
 const evidence = {}
 const logs = []
@@ -46,20 +55,20 @@ try {
   for (let attempt = 0; attempt < 8; attempt += 1) {
     const hasDialog = await page.evaluate(() => document.querySelector('[role="dialog"]') !== null)
     if (!hasDialog) break
-    await page.evaluate(() => {
+    await page.evaluate((continueText) => {
       const dialog = document.querySelector('[role="dialog"]')
       if (dialog === null) return
       const buttons = [...dialog.querySelectorAll('button')]
-      const target = buttons.find((b) => b.textContent?.trim() === '继续') ?? buttons.at(-1)
+      const target = buttons.find((b) => b.textContent?.trim() === continueText) ?? buttons.at(-1)
       target?.click()
-    })
+    }, TEXT.continue)
     await page.waitForTimeout(700)
   }
 
-  const chooseWorkspace = page.getByRole('button', { name: '选择工作区', exact: true })
+  const chooseWorkspace = page.getByRole('button', { name: TEXT.workspace, exact: true })
   if (await chooseWorkspace.count()) {
     await chooseWorkspace.first().click()
-    const item = page.getByRole('menuitem', { name: 'dsh-prompt-optimizer', exact: true })
+    const item = page.getByRole('menuitem', { name: TEXT.pluginTitle, exact: true })
     if (await item.count()) await item.first().click()
     await page.waitForTimeout(600)
   }
@@ -93,16 +102,16 @@ try {
     .evaluate((el) => el.parentElement?.tagName ?? null)
   await page.screenshot({ path: resolve(outDir, 'card-ready.png'), fullPage: true })
 
-  const start = page.getByRole('button', { name: '开始优化', exact: true })
+  const start = page.getByRole('button', { name: TEXT.start, exact: true })
   evidence.startEnabled = await start.isEnabled()
   await start.click()
 
   await page.waitForFunction(
-    () => {
+    (doneText) => {
       const card = document.querySelector('[data-dsh-po-card]')
-      return card !== null && card.textContent?.includes('已完成')
+      return card !== null && card.textContent?.includes(doneText)
     },
-    undefined,
+    TEXT.done,
     { timeout: 90_000 },
   )
   evidence.doneText = await page.locator('.dsh-po-preview--result').innerText()
@@ -113,14 +122,14 @@ try {
   await page.screenshot({ path: resolve(outDir, 'card-done.png'), fullPage: true })
 
   // 关闭即中止：重新打开并开始，随即关闭，确认卡片消失且无错误弹层。
-  await page.getByRole('button', { name: '关闭', exact: true }).last().click()
+  await page.getByRole('button', { name: TEXT.close, exact: true }).last().click()
   await page.waitForTimeout(400)
   evidence.cardAfterClose = await page.locator('[data-dsh-po-card]').count()
   await entry.first().click()
   await page.waitForSelector('[data-dsh-po-card]', { timeout: 10_000 })
-  await page.getByRole('button', { name: '开始优化', exact: true }).click()
+  await page.getByRole('button', { name: TEXT.start, exact: true }).click()
   await page.waitForTimeout(300)
-  await page.getByRole('button', { name: '关闭', exact: true }).last().click()
+  await page.getByRole('button', { name: TEXT.close, exact: true }).last().click()
   await page.waitForTimeout(600)
   evidence.cardAfterAbort = await page.locator('[data-dsh-po-card]').count()
 
@@ -133,7 +142,7 @@ try {
   await page.waitForSelector('[data-dsh-po-card]', { timeout: 10_000 })
   await page.waitForTimeout(600)
   evidence.emptyText = await page.locator('[data-dsh-po-card]').innerText()
-  const emptyStart = page.getByRole('button', { name: '开始优化', exact: true })
+  const emptyStart = page.getByRole('button', { name: TEXT.start, exact: true })
   evidence.emptyStartDisabled =
     (await emptyStart.count()) === 0 ? true : await emptyStart.isDisabled()
   await page.screenshot({ path: resolve(outDir, 'card-empty.png'), fullPage: true })
