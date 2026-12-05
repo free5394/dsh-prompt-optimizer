@@ -146,8 +146,8 @@ describe('buildPrompt', () => {
 })
 
 describe('pickLanguage', () => {
-  it('缺省 Accept-Language 按中文', () => {
-    assert.equal(pickLanguage(undefined), 'zh')
+  it('缺省 Accept-Language 按英文回退', () => {
+    assert.equal(pickLanguage(undefined), 'en')
   })
 
   it('识别 zh 前缀并回退英文', () => {

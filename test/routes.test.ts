@@ -101,6 +101,14 @@ function streamOf(chunks: LlmStreamChunk[]): AsyncIterable<LlmStreamChunk> {
   })()
 }
 
+/** 先吐一帧再永久挂起，用来模拟客户端断开时的进行中流。 */
+function stallingLlm(): AsyncIterable<LlmStreamChunk> {
+  return (async function* () {
+    yield { type: 'text-delta' as const, text: '半' }
+    await new Promise(() => undefined)
+  })()
+}
+
 async function post(
   handler: (req: IncomingMessage, res: ServerResponse) => void,
   body: unknown,
@@ -330,6 +338,55 @@ describe('POST /optimize', () => {
     await new Promise((resolve) => setTimeout(resolve, 20))
 
     assert.equal(signal?.aborted, true)
+  })
+
+  it('断开后不再追加写', async () => {
+    const req = new FakeRequest(JSON.stringify({ prompt: '你好', mode: 'user' }))
+    const res = new FakeResponse()
+    optimizeHandler(deps({ llm: () => ({ stream: () => stallingLlm() }) }))(
+      req as unknown as IncomingMessage,
+      res as unknown as ServerResponse,
+    )
+    req.start()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    res.emit('close')
+    const before = res.chunks.length
+    await new Promise((resolve) => setTimeout(resolve, 40))
+
+    assert.equal(res.chunks.length, before)
+  })
+
+  it('写侧返回 false 时等 drain 再继续', async () => {
+    class BlockingOnceResponse extends FakeResponse {
+      private blocked = false
+
+      override write(chunk: string): boolean {
+        super.write(chunk)
+        if (this.blocked) return true
+        this.blocked = true
+        return false
+      }
+    }
+    const req = new FakeRequest(JSON.stringify({ prompt: '你好', mode: 'user' }))
+    const res = new BlockingOnceResponse()
+    const chunks: LlmStreamChunk[] = [
+      { type: 'text-delta', text: '第一' },
+      { type: 'text-delta', text: '第二' },
+    ]
+    optimizeHandler(deps({ llm: () => ({ stream: () => streamOf(chunks) }) }))(
+      req as unknown as IncomingMessage,
+      res as unknown as ServerResponse,
+    )
+    req.start()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    res.emit('drain')
+    await res.finished
+
+    assert.equal(res.statusCode, 200)
+    const body = res.body()
+    assert.match(body, /event: start/)
+    assert.match(body, /event: delta/)
+    assert.match(body, /event: done/)
   })
 })
 

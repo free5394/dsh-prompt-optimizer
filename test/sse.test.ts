@@ -72,4 +72,13 @@ describe('SseParser', () => {
     assert.deepEqual(parser.push('event: delta\ndata: {"te'), [])
     assert.deepEqual(parser.end(), [])
   })
+
+  it('接受 system 模式的 start 帧', () => {
+    const frames = parseSse(
+      'event: start\ndata: {"requestId":"r","templateId":"t","mode":"system","model":{"provider":"p","model":"m"}}\n\n',
+    )
+    const frame = frames[0]
+    assert.ok(frame !== undefined)
+    assert.equal((frame.data as { mode: string }).mode, 'system')
+  })
 })

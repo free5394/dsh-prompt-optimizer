@@ -68,7 +68,7 @@ node scripts/ui-probe.mjs http://127.0.0.1:3080 .scratch/ui-probe
 node scripts/ui-config-probe.mjs http://127.0.0.1:3080 .scratch/ui-probe
 ```
 
-- 浏览器路径按 `EDGE_PATH` → 常见 Edge/Chromium 安装位置解析，找不到时脚本以退出码 2 列出候选路径。
+- 浏览器路径按 `EDGE_PATH` → 常见 Microsoft Edge 安装位置解析，找不到时脚本以退出码 2 列出候选路径；换 Chrome 时把 `EDGE_PATH` 指向其可执行文件。
 - 宿主文案集中在脚本顶部的 `TEXT` 表；宿主改文案后用 `--text=<键>=<值>` 覆盖，`--text=<值>` 单独覆盖「继续」。
 - 证据写到 `outDir` 下的 `evidence.json`（或 `config-evidence.json`）与截图，只读操作，不改宿主数据。
 - `ui-probe` 覆盖卡片五态、原始提示词展开、错误分支、焦点陷阱与卡片/输入区重叠；`ui-config-probe` 覆盖配置表单字段、越界拒绝与保存。

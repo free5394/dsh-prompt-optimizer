@@ -118,7 +118,9 @@ function booleanOf(record: Record<string, unknown>, key: string, name: SseEventN
 
 function modeOf(record: Record<string, unknown>, name: SseEventName): OptimizeMode {
   const value = record.mode
-  if (value !== 'user' && value !== 'iterate') fail(name, 'mode 不是 user/iterate')
+  if (value !== 'user' && value !== 'system' && value !== 'iterate') {
+    fail(name, 'mode 不是 user/system/iterate')
+  }
   return value
 }
 

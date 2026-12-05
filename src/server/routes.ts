@@ -71,6 +71,9 @@ export interface RouteDeps {
 /** SSE `keep-alive` 注释间隔。 */
 const KEEP_ALIVE_MS = 15_000
 
+/** 等 `drain` 的保底时长；连接半死时不让写侧永久挂起。 */
+const DRAIN_TIMEOUT_MS = 15_000
+
 /**
  * 统一错误响应；状态码默认取自共享码表，鉴权等动态状态可由调用方覆盖。
  * 鉴权拒绝例外：按宿主约定原样 `writeHead(rejection)` 后结束，不写响应体。
@@ -158,7 +161,7 @@ export function templatesHandler(deps: RouteDeps) {
 export function optimizeHandler(deps: RouteDeps) {
   return (req: IncomingMessage, res: ServerResponse): void => {
     void handleOptimize(deps, req, res).catch((error: unknown) => {
-      if (res.writableEnded || res.headersSent) return
+      if (!canRespond(res)) return
       sendError(res, 'E_INTERNAL', messageOf(error))
     })
   }
@@ -303,23 +306,32 @@ async function handleOptimize(
   sendJson(res, 200, body)
 }
 
-/** 等 `drain`；`close` 先到也返回，避免断开的连接把写侧挂死。 */
+/** 等 `drain`；`close` 先到或超时也返回，避免断开的连接把写侧挂死。 */
 function onceDrain(res: ServerResponse): Promise<void> {
+  if (res.destroyed || res.writableEnded) return Promise.resolve()
   return new Promise((resolve) => {
     const done = (): void => {
+      clearTimeout(timer)
       res.off('drain', done)
       res.off('close', done)
       resolve()
     }
+    const timer = setTimeout(done, DRAIN_TIMEOUT_MS)
+    timer.unref()
     res.once('drain', done)
     res.once('close', done)
   })
 }
 
-/** 写一帧并处理背压：慢读客户端不会把整段输出堆在内存里。 */
-async function writeFrame(res: ServerResponse, payload: string): Promise<void> {
-  if (res.write(payload)) return
+/** 写一段原始内容并处理背压：慢读客户端不会把整段输出堆在内存里。 */
+async function writeChunk(res: ServerResponse, chunk: string): Promise<void> {
+  if (res.write(chunk)) return
   await onceDrain(res)
+}
+
+/** 写一帧 SSE 并处理背压。 */
+async function writeFrame(res: ServerResponse, payload: string): Promise<void> {
+  await writeChunk(res, payload)
 }
 
 /** 把宿主流写成 SSE；`done` 与 `error` 互斥且只发一次。 */
@@ -344,7 +356,8 @@ function streamResponse(input: {
   })
   const start: SseStart = { requestId, templateId, mode, model: route }
   const keepAlive = setInterval(() => {
-    if (!res.writableEnded) res.write(': keep-alive\n\n')
+    if (res.writableEnded) return
+    void writeChunk(res, ': keep-alive\n\n')
   }, KEEP_ALIVE_MS)
   // 长连接不应单独撑住进程退出。
   keepAlive.unref()

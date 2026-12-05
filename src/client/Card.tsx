@@ -23,8 +23,10 @@ import {
 import { ERROR_I18N_KEY } from '../shared/errors.ts'
 import { charCount } from '../shared/text.ts'
 import { ApiFailure, fetchTemplates, runOptimize } from './api.ts'
-import { SETTINGS_PATH } from './constants.ts'
 import type { InputActions, InputState, SnapshotSelectorHook, Translate } from './types.ts'
+
+/** 宿主设置页路径；缺少模型时从错误卡片跳转到这里。 */
+const SETTINGS_PATH = '/settings'
 
 /** 卡片属性。 */
 export interface CardProps {
