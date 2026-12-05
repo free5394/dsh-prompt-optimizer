@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url'
 import { FIELDS } from '../src/client/config-ops.ts'
 import { EN, ZH } from '../src/client/locale.ts'
 import { CONFIG_KEYS } from '../src/shared/config.ts'
-import { ERROR_CODES, ERROR_I18N_KEY } from '../src/shared/errors.ts'
+import { ERROR_CODES, ERROR_I18N_KEY, ERROR_RETRYABLE, ERROR_STATUS } from '../src/shared/errors.ts'
 
 /** 客户端源码目录；静态文案只在这层被消费。 */
 const CLIENT_DIR = fileURLToPath(new URL('../src/client/', import.meta.url))
@@ -82,7 +82,7 @@ async function collectSourceKeys(): Promise<Map<string, string[]>> {
 function dynamicKeys(): Set<string> {
   return new Set([
     ...FIELDS.flatMap((field) => FIELD_PREFIXES.map((prefix) => `${prefix}${field.key}`)),
-    ...ERROR_CODES.map((code) => ERROR_I18N_KEY[code]),
+    ...ERROR_CODES.flatMap((code) => ERROR_I18N_KEY[code] ?? []),
   ])
 }
 
@@ -171,17 +171,38 @@ describe('配置字段表', () => {
 })
 
 describe('错误码文案', () => {
-  it('每个错误码的文案键中英齐全', () => {
+  it('每个展示型错误码的文案键中英齐全（E_ABORTED 静默丢弃）', () => {
+    const displayed = ERROR_CODES.filter((code) => code !== 'E_ABORTED')
     assert.deepEqual(
-      [...ERROR_CODES].sort(),
+      [...displayed].sort(),
       Object.keys(ERROR_I18N_KEY).sort(),
-      'ERROR_CODES 与 ERROR_I18N_KEY 必须一一对应',
+      '除 E_ABORTED 外的错误码与 ERROR_I18N_KEY 必须一一对应',
     )
-    for (const code of ERROR_CODES) {
+    assert.equal(ERROR_I18N_KEY.E_ABORTED, undefined, '04-api §6：E_ABORTED 无文案键')
+    for (const code of displayed) {
       const key = ERROR_I18N_KEY[code]
-      assert.ok(key in ZH, `locale/zh.json 缺少 ${code} 的 ${key}`)
-      assert.ok(key in EN, `locale/en.json 缺少 ${code} 的 ${key}`)
+      assert.ok(key !== undefined && key in ZH, `locale/zh.json 缺少 ${code} 的 ${key}`)
+      assert.ok(key !== undefined && key in EN, `locale/en.json 缺少 ${code} 的 ${key}`)
     }
+  })
+})
+
+describe('错误码状态与可重试', () => {
+  it('HTTP 状态与 04-api §6 码表一致', () => {
+    assert.deepEqual(ERROR_STATUS, {
+      E_BAD_REQUEST: 400,
+      E_AUTH: 403,
+      E_NO_MODEL: 409,
+      E_TOO_LONG: 413,
+      E_ABORTED: 499,
+      E_MODEL_FAILED: 502,
+      E_INTERNAL: 500,
+    })
+  })
+
+  it('只有模型失败与内部错误可重试', () => {
+    const retryable = ERROR_CODES.filter((code) => ERROR_RETRYABLE[code])
+    assert.deepEqual(retryable, ['E_MODEL_FAILED', 'E_INTERNAL'])
   })
 })
 

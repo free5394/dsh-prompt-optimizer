@@ -10,8 +10,8 @@
  * 判定：CSS 行只允许 0 或 2 空格的前导缩进。理由是本文件的样式表是平铺的
  * （没有 `@media` / `@supports` / `@container` 嵌套块），二层深度的缩进在当前
  * 结构里没有合法用途。一旦出现嵌套块，`indent_size = 2` 的正常语义会让声明落在
- * 4 空格上，本检查会误报——所以遇到 at-rule 嵌套直接跳过并说明原因，而不是假装
- * 检查过。
+ * 4 空格上，本检查会误报——所以只跳过 at-rule 块内的行，块外继续检查，绝不能让
+ * 一行 `@media` 把整份文件的缩进检查全部关掉。
  *
  * 不覆盖：含 `${...}` 的行（缩进由拼接决定，逐行跳过并计数，不让一行插值废掉整份
  * 检查）、其它文件里的内联样式。找不到 `const STYLES = \`` 锚点时直接报错——那是
@@ -49,6 +49,37 @@ function leadingSpaces(text) {
   return text.length - text.trimStart().length
 }
 
+/**
+ * 统计一行里真正参与嵌套的花括号，忽略字符串与注释。
+ *
+ * `content: "{"` 这类字面量会把朴素计数带偏，深度一旦回不到 0，后续顶层行
+ * 会被当成 at-rule 块内静默跳过——正是本次要消除的失效模式。
+ */
+function braceDelta(text) {
+  let cleaned = ''
+  let quote = ''
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i]
+    if (quote !== '') {
+      if (char === '\\') i += 1
+      else if (char === quote) quote = ''
+      continue
+    }
+    if (char === '"' || char === "'") {
+      quote = char
+      continue
+    }
+    if (char === '/' && text[i + 1] === '*') {
+      const end = text.indexOf('*/', i + 2)
+      if (end < 0) break
+      i = end + 1
+      continue
+    }
+    cleaned += char
+  }
+  return (cleaned.match(/\{/g) ?? []).length - (cleaned.match(/\}/g) ?? []).length
+}
+
 function main() {
   let source
   try {
@@ -66,18 +97,23 @@ function main() {
     )
     process.exit(1)
   }
-  const nested = css.find(({ text }) => NESTED_AT_RULE.test(text))
-  if (nested !== undefined) {
-    console.log(
-      `[check-styles-indent] 第 ${nested.line} 行出现 at-rule 嵌套块，` +
-        '本检查按平铺样式表设计，跳过（需要嵌套时请扩展检查器）',
-    )
-    return
-  }
-
   const problems = []
   let interpolated = 0
+  let atRuleDepth = 0
+  let skippedAtRule = 0
   for (const { line, text } of css) {
+    // at-rule 嵌套块按 indent_size=2 的正常语义会落在 4 空格上，只跳过块内行，
+    // 不能让一行 @media 把整份文件的缩进检查全部关掉。
+    if (atRuleDepth > 0) {
+      atRuleDepth = Math.max(0, atRuleDepth + braceDelta(text))
+      skippedAtRule += 1
+      continue
+    }
+    if (NESTED_AT_RULE.test(text)) {
+      atRuleDepth = Math.max(0, braceDelta(text))
+      skippedAtRule += 1
+      continue
+    }
     // 插值行的缩进由拼接决定，静态判不了；只跳过这一行，别让一行插值废掉整份检查。
     if (text.includes('${')) {
       interpolated += 1
@@ -100,7 +136,8 @@ function main() {
 
   console.log(
     `[check-styles-indent] ${css.length} 行 CSS 缩进符合 0/${INDENT.length} 空格` +
-      (interpolated > 0 ? `（跳过 ${interpolated} 行含插值的内容）` : ''),
+      (interpolated > 0 ? `（跳过 ${interpolated} 行含插值的内容）` : '') +
+      (skippedAtRule > 0 ? `（跳过 ${skippedAtRule} 行 at-rule 嵌套块）` : ''),
   )
 }
 

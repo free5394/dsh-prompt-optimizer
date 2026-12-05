@@ -7,7 +7,7 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from 'react'
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
 import type { OptimizeRequestBody, TemplateLoadError, TemplateSummary } from '../shared/api.ts'
@@ -99,6 +99,9 @@ export function Card(props: CardProps) {
   // 首帧不量 DOM：尺寸在 useLayoutEffect 里按锚点算好再绘制，避免渲染期副作用。
   const [layout, setLayout] = useState<CardLayout>({ left: 0, width: 0, maxHeight: 0 })
   const [templatesFailed, setTemplatesFailed] = useState(false)
+  // 模板清单是否已有结果（成功或失败）。自动开始要等它，否则会拿着配置里的
+  // 初始 id 与硬编码的 user 模式抢先发请求（03-data-model §2 的回退也就失效）。
+  const [templatesSettled, setTemplatesSettled] = useState(false)
   const [templatesErrors, setTemplatesErrors] = useState<readonly TemplateLoadError[]>([])
   const [templateDirMissing, setTemplateDirMissing] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -109,6 +112,7 @@ export function Card(props: CardProps) {
   const [language] = useState<'zh' | 'en'>(uiLanguage)
   const cardRef = useRef<HTMLDivElement>(null)
   const detailsRef = useRef<HTMLDetailsElement>(null)
+  const resultRef = useRef<HTMLPreElement>(null)
   const copyTimerRef = useRef<number | undefined>(undefined)
   const abortRef = useRef<AbortController | null>(null)
   const latest = useRef({ draft, draftRev })
@@ -135,11 +139,24 @@ export function Card(props: CardProps) {
     relayout()
     window.addEventListener('resize', relayout)
     window.addEventListener('scroll', relayout, true)
+    // 输入区会随内容增高，只在 resize/scroll 时重算会漏掉它（06-ui §12）。
+    const observer =
+      typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(relayout)
+    observer?.observe(anchor)
     return () => {
       window.removeEventListener('resize', relayout)
       window.removeEventListener('scroll', relayout, true)
+      observer?.disconnect()
     }
-  }, [relayout])
+  }, [anchor, relayout])
+
+  // 流式结果增长时始终停在底部（06-ui §4）。
+  useEffect(() => {
+    if (state.phase !== 'running' && state.phase !== 'stopping') return
+    const node = resultRef.current
+    if (node === null) return
+    node.scrollTop = node.scrollHeight
+  }, [state.phase, state.streamBuffer])
 
   /** 打开时拉模板清单。 */
   useEffect(() => {
@@ -150,7 +167,14 @@ export function Card(props: CardProps) {
         setTemplatesErrors(body.errors)
         setTemplateDirMissing(!body.templateDirExists)
         setState((current) => {
-          if (current.templates.some((item) => item.id === current.templateId)) return current
+          // 命中清单时也要校正模式：配置可能指向 system 模板，而初态固定 user。
+          const selected = body.templates.find((item) => item.id === current.templateId)
+          if (selected !== undefined && selected.mode !== 'iterate') {
+            return selected.mode === current.mode
+              ? current
+              : reduceCard(current, { type: 'mode', mode: selected.mode })
+          }
+          // 缺失或指向 iterate：按 03-data-model §2 回退到可用的初始模板。
           const fallback = pickDefaultTemplate(body.templates, current.templateId)
           if (fallback === undefined) return current
           const template = body.templates.find((item) => item.id === fallback)
@@ -167,6 +191,9 @@ export function Card(props: CardProps) {
           return
         }
         setTemplatesFailed(true)
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setTemplatesSettled(true)
       })
     return () => controller.abort()
   }, [dispatch])
@@ -330,6 +357,7 @@ export function Card(props: CardProps) {
    * 立即开始；autoStart=false 停在 READY 等待手动开始。armedRef 保证只触发一次。
    */
   useEffect(() => {
+    if (!templatesSettled) return
     if (armedRef.current || state.phase !== 'ready') return
     armedRef.current = true
     if (!autoStart) return
@@ -338,7 +366,7 @@ export function Card(props: CardProps) {
     } else {
       void startRef.current()
     }
-  }, [autoStart, countdownSeconds, dispatch, state.phase])
+  }, [autoStart, countdownSeconds, dispatch, state.phase, templatesSettled])
 
   /** 倒计时时钟：以截止时间戳重算剩余整秒，归零即发起请求。 */
   useEffect(() => {
@@ -470,9 +498,13 @@ export function Card(props: CardProps) {
   const running = state.phase === 'running'
   // 生成中（含 STOPPING 过渡）：沿用同一结果视图，避免停止瞬间内容闪空。
   const generating = state.phase === 'running' || state.phase === 'stopping'
-  // 倒计时 / 运行 / 停止过渡期间锁定模板与方向。
+  // 倒计时 / 运行 / 停止过渡期间锁定模板与方向；EMPTY 与 ERROR 也不允许改选。
   const locked =
-    state.phase === 'countdown' || state.phase === 'running' || state.phase === 'stopping'
+    state.phase === 'empty' ||
+    state.phase === 'error' ||
+    state.phase === 'countdown' ||
+    state.phase === 'running' ||
+    state.phase === 'stopping'
   const countdownRemaining =
     state.phase === 'countdown' && state.countdownEndsAt !== undefined
       ? countdownRemainingSeconds(state.countdownEndsAt, now)
@@ -489,6 +521,86 @@ export function Card(props: CardProps) {
       <pre className="dsh-po-preview dsh-po-preview--original">{state.snapshot.text}</pre>
     </details>
   )
+  const statusText = (): string => {
+    if (state.phase === 'stopping') return t('state.stopping')
+    if (stillGenerating) return t('state.stillGenerating')
+    return t('state.running')
+  }
+
+  /** 底部主操作区。用分支代替嵌套三元，相位一多才读得顺。 */
+  const footerActions = (): ReactNode => {
+    if (state.phase === 'empty') return null
+    if (state.phase === 'countdown') {
+      return (
+        <>
+          <button type="button" className="dsh-po-btn" onClick={stop}>
+            {t('action.stop')}
+          </button>
+          <button
+            type="button"
+            className="dsh-po-btn dsh-po-btn--primary"
+            onClick={() => void start()}
+          >
+            {t('action.startNow')}
+          </button>
+        </>
+      )
+    }
+    if (state.phase === 'stopping') {
+      return (
+        <button type="button" className="dsh-po-btn" disabled>
+          {t('state.stopping')}
+        </button>
+      )
+    }
+    if (running) {
+      return (
+        <button type="button" className="dsh-po-btn" onClick={stop}>
+          {t('action.stop')}
+        </button>
+      )
+    }
+    if (state.phase === 'done') {
+      return (
+        <>
+          {/* 06 §3：DONE 时替换为主按钮、复制为次、开始优化降为文本按钮。
+              宿主没有写回能力时替换缺席，复制接任唯一主按钮。 */}
+          <div className="dsh-po-actions dsh-po-actions--footer">
+            <button
+              type="button"
+              className={canSetDraft ? 'dsh-po-btn' : 'dsh-po-btn dsh-po-btn--primary'}
+              onClick={copy}
+            >
+              {copied ? t('action.copied') : t('action.copy')}
+            </button>
+            {canSetDraft ? (
+              <button type="button" className="dsh-po-btn dsh-po-btn--primary" onClick={replace}>
+                {replaced ? t('action.replaced') : t('action.replace')}
+              </button>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            className="dsh-po-btn dsh-po-btn--text"
+            onClick={() => void start()}
+          >
+            {t('action.start')}
+          </button>
+        </>
+      )
+    }
+    return (
+      <button
+        type="button"
+        className="dsh-po-btn dsh-po-btn--primary"
+        disabled={!canStart(state)}
+        onClick={() => void start()}
+      >
+        {state.phase === 'error' ? t('action.retry') : t('action.start')}
+      </button>
+    )
+  }
+
   const cardStyle: CSSProperties = {
     left: layout.left,
     width: layout.width,
@@ -621,7 +733,6 @@ export function Card(props: CardProps) {
                 </span>
                 <span className="dsh-po-countdown__hint">{t('state.countdown')}</span>
               </div>
-              <pre className="dsh-po-preview dsh-po-preview--original">{state.snapshot.text}</pre>
             </div>
           ) : null}
 
@@ -630,15 +741,13 @@ export function Card(props: CardProps) {
               <div className="dsh-po-group-title">
                 {/* RUNNING 时新组尚未创建，pendingGroupNumber 即 DONE 后新组的编号。 */}
                 <span>{t('state.runningGroup', { n: pendingGroupNumber(state) })}</span>
-                <span className="dsh-po-status">
-                  {state.phase === 'stopping'
-                    ? t('state.stopping')
-                    : stillGenerating
-                      ? t('state.stillGenerating')
-                      : t('state.running')}
-                </span>
+                <span className="dsh-po-status">{statusText()}</span>
               </div>
-              <pre className="dsh-po-preview dsh-po-preview--result" aria-live="polite">
+              <pre
+                ref={resultRef}
+                className="dsh-po-preview dsh-po-preview--result"
+                aria-live="polite"
+              >
                 {preview.length > 0 ? preview : t('state.waiting')}
               </pre>
             </div>
@@ -693,7 +802,9 @@ export function Card(props: CardProps) {
             <div className="dsh-po-empty" role="alert">
               <p className="dsh-po-empty__title">{t('state.error')}</p>
               <p className="dsh-po-error-text">
-                {t(ERROR_I18N_KEY[state.errorCode ?? 'E_INTERNAL'], { max: maxInputChars })}
+                {t(ERROR_I18N_KEY[state.errorCode ?? 'E_INTERNAL'] ?? 'error.internal', {
+                  max: maxInputChars,
+                })}
               </p>
               {state.errorCode === 'E_NO_MODEL' ? (
                 <a className="dsh-po-link" href={SETTINGS_PATH} target="_blank" rel="noreferrer">
@@ -707,67 +818,7 @@ export function Card(props: CardProps) {
           ) : null}
         </div>
         <div className="dsh-po-card__footer">
-          {state.phase === 'empty' ? null : state.phase === 'countdown' ? (
-            <>
-              <button type="button" className="dsh-po-btn" onClick={stop}>
-                {t('action.stop')}
-              </button>
-              <button
-                type="button"
-                className="dsh-po-btn dsh-po-btn--primary"
-                onClick={() => void start()}
-              >
-                {t('action.startNow')}
-              </button>
-            </>
-          ) : state.phase === 'stopping' ? (
-            <button type="button" className="dsh-po-btn" disabled>
-              {t('state.stopping')}
-            </button>
-          ) : running ? (
-            <button type="button" className="dsh-po-btn" onClick={stop}>
-              {t('action.stop')}
-            </button>
-          ) : state.phase === 'done' ? (
-            <>
-              {/* 06 §3：DONE 时替换为主按钮、复制为次、开始优化降为文本按钮。
-                  宿主没有写回能力时替换缺席，复制接任唯一主按钮。 */}
-              <div className="dsh-po-actions dsh-po-actions--footer">
-                <button
-                  type="button"
-                  className={canSetDraft ? 'dsh-po-btn' : 'dsh-po-btn dsh-po-btn--primary'}
-                  onClick={copy}
-                >
-                  {copied ? t('action.copied') : t('action.copy')}
-                </button>
-                {canSetDraft ? (
-                  <button
-                    type="button"
-                    className="dsh-po-btn dsh-po-btn--primary"
-                    onClick={replace}
-                  >
-                    {replaced ? t('action.replaced') : t('action.replace')}
-                  </button>
-                ) : null}
-              </div>
-              <button
-                type="button"
-                className="dsh-po-btn dsh-po-btn--text"
-                onClick={() => void start()}
-              >
-                {t('action.start')}
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              className="dsh-po-btn dsh-po-btn--primary"
-              disabled={!canStart(state)}
-              onClick={() => void start()}
-            >
-              {state.phase === 'error' ? t('action.retry') : t('action.start')}
-            </button>
-          )}
+          {footerActions()}
           <button type="button" className="dsh-po-btn" onClick={close}>
             {t('action.close')}
           </button>

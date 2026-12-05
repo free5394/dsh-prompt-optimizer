@@ -251,6 +251,8 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
         : { ...state, ...clear, phase: 'error' }
     }
     case 'reject': {
+      // 卡片已关闭后迟到的鉴权拒绝不再改相位；否则会把 CLOSED 重新拉回界面状态。
+      if (state.phase === 'closed') return state
       const clear = {
         streamBuffer: '',
         pendingRun: undefined,
@@ -335,18 +337,22 @@ const FALLBACK_TEMPLATE_ID = 'user-basic'
 /**
  * 从模板清单里挑一个可用的默认模板。
  *
- * 优先级：配置里的 `defaultTemplateId` → `user-basic` → 首个 user 模式 → 清单首条。
+ * 优先级：配置里的 `defaultTemplateId` → `user-basic` → 首个 user 模式 → 首个非
+ * iterate 模板。`iterate` 模板不能作为初始模板（`03-data-model.md` §2）：它要求
+ * 上一版结果作为输入，卡片首次打开时没有；配置指向它时按废弃处理并回退。
  */
 export function pickDefaultTemplate(
   templates: readonly TemplateSummary[],
   preferredId: string,
 ): string | undefined {
-  const preferred = templates.find((item) => item.id === preferredId)
+  const preferred = templates.find((item) => item.id === preferredId && item.mode !== 'iterate')
   if (preferred !== undefined) return preferred.id
 
-  const fallback = templates.find((item) => item.id === FALLBACK_TEMPLATE_ID)
+  const fallback = templates.find(
+    (item) => item.id === FALLBACK_TEMPLATE_ID && item.mode !== 'iterate',
+  )
   if (fallback !== undefined) return fallback.id
 
   const userMode = templates.find((item) => item.mode === 'user')
-  return userMode?.id ?? templates[0]?.id
+  return userMode?.id ?? templates.find((item) => item.mode !== 'iterate')?.id
 }

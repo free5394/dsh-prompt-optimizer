@@ -79,7 +79,6 @@
   "error.auth": "鉴权失败，请刷新页面后重试",
   "error.noModel": "未找到可用模型，请前往模型设置选择",
   "error.tooLong": "内容超出 {max} 字符上限",
-  "error.aborted": "请求已中止",
   "error.modelFailed": "模型调用失败，请重试",
   "error.internal": "内部错误，请重试",
   "error.banner": "本次优化失败，已保留已有结果",

@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
+import type { TemplateSummary } from '../src/shared/api.ts'
 import {
   activeGroupNumber,
   canStart,
@@ -12,6 +13,7 @@ import {
   createCardState,
   draftChanged,
   pendingGroupNumber,
+  pickDefaultTemplate,
   reduceCard,
   selectedVersion,
   type CardState,
@@ -240,6 +242,57 @@ describe('pendingGroupNumber', () => {
     assert.equal(pendingGroupNumber(state), 3)
     assert.equal(activeGroupNumber(state), 2)
     assert.equal(pendingGroupNumber(state), activeGroupNumber(state) + 1)
+  })
+})
+
+describe('pickDefaultTemplate', () => {
+  /** 造一条模板摘要；只关心 id 与 mode。 */
+  function summary(id: string, mode: TemplateSummary['mode']): TemplateSummary {
+    return {
+      id,
+      name: { zh: id, en: id },
+      description: { zh: '', en: '' },
+      mode,
+      builtin: true,
+      version: '1.0.0',
+      variables: [],
+    }
+  }
+
+  it('优先命中配置里的模板', () => {
+    const list = [summary('user-basic', 'user'), summary('system-custom', 'system')]
+    assert.equal(pickDefaultTemplate(list, 'system-custom'), 'system-custom')
+  })
+
+  it('配置指向 iterate 模板时回退 user-basic（03-data-model §2）', () => {
+    const list = [
+      summary('user-basic', 'user'),
+      summary('iterate-general', 'iterate'),
+      summary('system-basic', 'system'),
+    ]
+    assert.equal(pickDefaultTemplate(list, 'iterate-general'), 'user-basic')
+  })
+
+  it('配置缺失时回退 user-basic，再退首个 user 模式', () => {
+    assert.equal(
+      pickDefaultTemplate([summary('user-basic', 'user'), summary('x', 'system')], 'gone'),
+      'user-basic',
+    )
+    assert.equal(
+      pickDefaultTemplate([summary('system-basic', 'system'), summary('mine', 'user')], 'gone'),
+      'mine',
+    )
+  })
+
+  it('清单只有 iterate 模板时返回 undefined，避免默认落到 iterate', () => {
+    assert.equal(
+      pickDefaultTemplate([summary('iterate-general', 'iterate')], 'iterate-general'),
+      undefined,
+    )
+  })
+
+  it('空清单返回 undefined', () => {
+    assert.equal(pickDefaultTemplate([], 'user-basic'), undefined)
   })
 })
 

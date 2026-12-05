@@ -1,2 +1,2 @@
-# 推送前跑与 CI 相同的全量门禁
-pnpm run verify
+# 推送前跑与 CI 相同的全量门禁（含门禁自检，防止检查器自己失效）
+pnpm run verify:full

@@ -79,7 +79,6 @@
   "error.auth": "Authentication failed. Refresh the page and retry.",
   "error.noModel": "No model available. Open model settings and choose one.",
   "error.tooLong": "Exceeds the {max}-character limit",
-  "error.aborted": "The request was aborted",
   "error.modelFailed": "Model call failed. Try again.",
   "error.internal": "Internal error; please retry",
   "error.banner": "This run failed. Previous results were kept.",

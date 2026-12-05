@@ -18,7 +18,9 @@
  * 与 CI 命令序列——那两条要真跑 git 提交，属于集成行为，仍靠流程与 CI 现场保证。
  *
  * 第 9–12 项验样式缩进与文案键两条配置自检；第 13–18 项验 `scripts/check-host-deps.mjs`
- * 本身（造坏夹具证明拦得住、好夹具证明不误判）；第 19–20 项验 `scripts/check-spec-paths.mjs`。
+ * 本身（造坏夹具证明拦得住、好夹具证明不误判）；第 19–20 项验 `scripts/check-spec-paths.mjs`；
+ * 第 21–28 项补四个曾静默失效的分支：at-rule 块级跳过（含字符串花括号）、缺 `plugins`、
+ * 宿主包子路径、规格路径的行号后缀与「（未创建）」粒度。
  */
 
 import { spawnSync } from 'node:child_process'
@@ -208,7 +210,10 @@ function main() {
   )
 
   // 13–18. 宿主包一致性：optional peer、漏 external、值再导出、仅类型再导出，各造一次
-  const hostDepsFixture = (name, { peerOptional = false, externals = true, entry } = {}) => {
+  const hostDepsFixture = (
+    name,
+    { peerOptional = false, peer = true, externals = true, entry } = {},
+  ) => {
     const dir = join(workDir, name)
     mkdirSync(join(dir, 'src'), { recursive: true })
     mkdirSync(join(dir, 'scripts'), { recursive: true })
@@ -216,8 +221,8 @@ function main() {
       join(dir, 'package.json'),
       JSON.stringify({
         name: 'fixture',
-        peerDependencies: { '@deepseek-ai/dsh-tools': '>=0.2.2-rc.5' },
-        ...(peerOptional
+        peerDependencies: peer ? { '@deepseek-ai/dsh-tools': '>=0.2.2-rc.5' } : {},
+        ...(peer && peerOptional
           ? { peerDependenciesMeta: { '@deepseek-ai/dsh-tools': { optional: true } } }
           : {}),
         devDependencies: { '@deepseek-ai/dsh-tools': '0.2.2-rc.5' },
@@ -307,6 +312,100 @@ function main() {
 
   const specPathsReal = run(bins.specPathsGate, [])
   check('规格路径检查放行真实仓库', specPathsReal.status === 0, `exit=${specPathsReal.status}`)
+
+  // 21–22. at-rule 块内跳过，块外继续检查：一行 @media 不能关掉整份文件的缩进检查
+  const stylesMedia = fixture(
+    'styles-at-rule.ts',
+    'export const STYLES = `\n@media (max-width: 600px) {\n    .a {\n        color: red;\n    }\n}\n.b {\n  color: blue;\n}\n`\n',
+  )
+  const stylesMediaRun = run(bins.stylesGate, ['--file', stylesMedia])
+  check(
+    '样式缩进层跳过 at-rule 块内的 4 空格',
+    stylesMediaRun.status === 0,
+    `exit=${stylesMediaRun.status}`,
+  )
+
+  const stylesMediaTail = fixture(
+    'styles-at-rule-tail.ts',
+    'export const STYLES = `\n@media (max-width: 600px) {\n  .a {\n    color: red;\n  }\n}\n.b {\n    color: blue;\n}\n`\n',
+  )
+  const stylesMediaTailRun = run(bins.stylesGate, ['--file', stylesMediaTail])
+  check(
+    '样式缩进层在 at-rule 之后仍拦下块外 4 空格',
+    stylesMediaTailRun.status !== 0 && /第 8 行/.test(stylesMediaTailRun.output),
+    `exit=${stylesMediaTailRun.status}`,
+  )
+
+  const stylesMediaString = fixture(
+    'styles-at-rule-string.ts',
+    'export const STYLES = `\n@media (max-width: 600px) {\n  .a { content: "{"; }\n}\n.b {\n    color: blue;\n}\n`\n',
+  )
+  const stylesMediaStringRun = run(bins.stylesGate, ['--file', stylesMediaString])
+  check(
+    '样式缩进层不被字符串里的花括号带偏 at-rule 深度',
+    stylesMediaStringRun.status !== 0 && /第 6 行/.test(stylesMediaStringRun.output),
+    `exit=${stylesMediaStringRun.status}`,
+  )
+
+  // 23. 规则自检：有生效规则却漏写 plugins，插件集不可判定，必须报错
+  const noPlugins = join(workDir, 'no-plugins.oxlintrc.json')
+  writeFileSync(noPlugins, JSON.stringify({ rules: { 'eslint/eqeqeq': 'error' } }), 'utf8')
+  const noPluginsRun = run(bins.rulesGate, ['--config', noPlugins])
+  check(
+    '规则自检拦下「有生效规则却缺 plugins」',
+    noPluginsRun.status !== 0 && /plugins/.test(noPluginsRun.output),
+    `exit=${noPluginsRun.status}`,
+  )
+
+  // 24–25. 宿主包子路径导入：按裸包名比对，声明齐全不误判，缺 peer 仍要报错
+  const subpathOk = hostDepsFixture('host-deps-subpath-ok', {
+    entry: "import { tool } from '@deepseek-ai/dsh-tools/sub'\nexport const value = tool\n",
+  })
+  const subpathOkRun = run(bins.hostDepsGate, ['--root', subpathOk])
+  check(
+    '宿主包一致性放行声明齐全的子路径导入',
+    subpathOkRun.status === 0,
+    `exit=${subpathOkRun.status}`,
+  )
+
+  const subpathMissing = hostDepsFixture('host-deps-subpath-missing', {
+    peer: false,
+    entry: "import { tool } from '@deepseek-ai/dsh-tools/sub'\nexport const value = tool\n",
+  })
+  const subpathMissingRun = run(bins.hostDepsGate, ['--root', subpathMissing])
+  check(
+    '宿主包一致性拦下「子路径导入但缺 peer」',
+    subpathMissingRun.status !== 0 &&
+      /@deepseek-ai\/dsh-tools.*peerDependencies/.test(subpathMissingRun.output),
+    `exit=${subpathMissingRun.status}`,
+  )
+
+  // 26–27. 规格路径：#L 行号后缀可剥，免检标记只放过紧邻的那一个 code span
+  const lineRefDir = join(workDir, 'spec-paths-line-ref')
+  mkdirSync(join(lineRefDir, 'src'), { recursive: true })
+  mkdirSync(join(lineRefDir, 'docs', 'spec'), { recursive: true })
+  writeFileSync(join(lineRefDir, 'src', 'real.ts'), 'export const real = 1\n', 'utf8')
+  writeFileSync(
+    join(lineRefDir, 'docs', 'spec', '09-plan.md'),
+    '# 计划\n\n| T-01 | 任务 | — | `src/real.ts#L42-L58` | 1 |\n',
+    'utf8',
+  )
+  const lineRefRun = run(bins.specPathsGate, ['--root', lineRefDir])
+  check('规格路径检查剥掉 #L 行号后缀', lineRefRun.status === 0, `exit=${lineRefRun.status}`)
+
+  const markerDir = join(workDir, 'spec-paths-marker')
+  mkdirSync(join(markerDir, 'docs', 'spec'), { recursive: true })
+  writeFileSync(
+    join(markerDir, 'docs', 'spec', '09-plan.md'),
+    '# 计划\n\n| T-01 | 任务 | — | `src/ghost.ts`（未创建）；`src/ghost2.ts` | 1 |\n',
+    'utf8',
+  )
+  const markerRun = run(bins.specPathsGate, ['--root', markerDir])
+  check(
+    '规格路径检查只对紧邻（未创建）的路径免检',
+    markerRun.status !== 0 && /src\/ghost2\.ts/.test(markerRun.output),
+    `exit=${markerRun.status}`,
+  )
 }
 
 let crashed = null

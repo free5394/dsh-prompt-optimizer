@@ -39,12 +39,18 @@ function splitEvidence(content: string): Segment[] {
   }
 }
 
-/** 取 JSON 字符串字面量的内层，用于 evidence 块内的值。 */
+/**
+ * 取 JSON 字符串字面量的内层，用于 evidence 块内的值。
+ *
+ * 除 JSON 自身的引号/反斜杠/换行/控制字符外，额外把 `<` `>` 转成 `\u003c`
+ * `\u003e`：用户原文里的 `</evidence>` 不能提前闭合证据块（`05-templates.md`
+ * §3 规则 4 承诺「变量无法闭合标签」）。两者都等价于原字符，`JSON.parse` 能还原。
+ */
 function escapeJsonInner(value: string): string {
-  return JSON.stringify(value).slice(1, -1)
+  return JSON.stringify(value).slice(1, -1).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e')
 }
 
-/** 渲染单个片段；变量名不合法时按字面量原样保留。 */
+/** 渲染单个片段；空变量名 `{{}}` 按字面量保留，其余未知变量按空串处理。 */
 function renderSegment(
   text: string,
   inEvidence: boolean,

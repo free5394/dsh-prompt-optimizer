@@ -73,6 +73,19 @@ describe('checkOptimizeBody', () => {
     assert.equal(result.ok, true)
     if (result.ok) assert.equal(result.value.direction, '更简洁')
   })
+
+  it('长度按 trim 后计数（04-api §4.1）', () => {
+    assert.equal(checkOptimizeBody({ prompt: '  abc  ', mode: 'user' }, 3).ok, true)
+    const result = checkOptimizeBody({ prompt: '  abcd  ', mode: 'user' }, 3)
+    assert.equal(result.ok, false)
+    if (!result.ok) assert.equal(result.code, 'E_TOO_LONG')
+  })
+
+  it('参数错误优先于长度错误（04-api §6）', () => {
+    const result = checkOptimizeBody({ prompt: 'x'.repeat(10), mode: 'nope' }, 3)
+    assert.equal(result.ok, false)
+    if (!result.ok) assert.equal(result.code, 'E_BAD_REQUEST')
+  })
 })
 
 describe('模型解析', () => {
