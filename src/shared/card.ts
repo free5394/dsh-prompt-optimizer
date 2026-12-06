@@ -354,9 +354,13 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
     case 'replaced':
       return { ...state, replacedAt: event.at }
     case 'close':
+      // 关闭即丢弃全部优化组、版本与历史（FR-45、TC-65）；卡片同时被卸载，
+      // 这里显式清空让「关闭清空」在状态层可验证，不依赖组件卸载时机。
       return {
         ...state,
         phase: 'closed',
+        groups: [],
+        activeGroupId: undefined,
         streamBuffer: '',
         pendingRun: undefined,
         requestId: undefined,
