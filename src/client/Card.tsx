@@ -54,8 +54,6 @@ export interface CardProps {
   readonly streaming: boolean
   /** 首次打开卡片时的倒计时秒数；0 表示立即开始。 */
   readonly countdownSeconds: number
-  /** 首次打开是否自动开始；false 时停在 READY 等待手动开始。 */
-  readonly autoStart: boolean
   readonly onClose: () => void
 }
 
@@ -98,7 +96,6 @@ export function Card(props: CardProps) {
     maxInputChars,
     streaming,
     countdownSeconds,
-    autoStart,
     onClose,
   } = props
   const draft = props.useInput((state) => state.draft)
@@ -130,7 +127,6 @@ export function Card(props: CardProps) {
   const [clock, setClock] = useState(() => Date.now())
   const [language] = useState<'zh' | 'en'>(uiLanguage)
   const cardRef = useRef<HTMLDivElement>(null)
-  const detailsRef = useRef<HTMLDetailsElement>(null)
   const resultRef = useRef<HTMLPreElement>(null)
   const iteratePanelRef = useRef<HTMLDivElement>(null)
   const iterateDirectionRef = useRef<HTMLTextAreaElement>(null)
@@ -288,12 +284,6 @@ export function Card(props: CardProps) {
     [],
   )
 
-  /** 运行中收起「原始提示词」，结束后重新展开；展开态由浏览器维护。 */
-  useLayoutEffect(() => {
-    const generating = state.phase === 'running' || state.phase === 'stopping'
-    if (detailsRef.current !== null) detailsRef.current.open = !generating
-  }, [state.phase])
-
   /** 打开继续优化模态框时聚焦方向输入；关闭时把焦点归还触发按钮（规格 06 §14）。 */
   useEffect(() => {
     if (iterateOpen) {
@@ -372,14 +362,12 @@ export function Card(props: CardProps) {
       mode: state.mode,
       templateId: state.templateId,
       stream: streaming,
-      ...(state.direction.trim().length > 0 ? { direction: state.direction.trim() } : {}),
     }
     await runRequest(request, { type: 'start', request, at: Date.now() })
   }, [
     dispatch,
     maxInputChars,
     runRequest,
-    state.direction,
     state.mode,
     state.snapshot.text,
     state.templateId,
@@ -426,20 +414,19 @@ export function Card(props: CardProps) {
   }
 
   /**
-   * 首次打开时的布防：非空且 autoStart=true 时，按 countdownSeconds 进入倒计时或
-   * 立即开始；autoStart=false 停在 READY 等待手动开始。armedRef 保证只触发一次。
+   * 首次打开时的布防：非空草稿按 countdownSeconds 进入倒计时或立即开始。
+   * `armedRef` 保证只触发一次；`DONE` 后点【开始优化】不再经过这里。
    */
   useEffect(() => {
     if (!templatesSettled) return
     if (armedRef.current || state.phase !== 'ready') return
     armedRef.current = true
-    if (!autoStart) return
     if (countdownSeconds > 0) {
       dispatch({ type: 'armCountdown', endsAt: Date.now() + countdownSeconds * 1000 })
     } else {
       void startRef.current()
     }
-  }, [autoStart, countdownSeconds, dispatch, state.phase, templatesSettled])
+  }, [countdownSeconds, dispatch, state.phase, templatesSettled])
 
   /** 倒计时时钟：以截止时间戳重算剩余整秒，归零即发起请求。 */
   useEffect(() => {
@@ -576,6 +563,9 @@ export function Card(props: CardProps) {
     () => state.templates.filter((item) => item.mode === 'iterate'),
     [state.templates],
   )
+  // 迭代模板固定两来源：内置「通用迭代」始终可选，用户目录里的 mode=iterate 模板归「自定义」。
+  const builtinIterate = iterateTemplates.find((item) => item.builtin)
+  const customIterate = iterateTemplates.filter((item) => !item.builtin)
   const resolvedIterateTemplate = resolveIterateTemplate(state.templates, iterateTemplateId)
   const iterateDirectionTrimmed = iterateDirection.trim()
   const canConfirmIterate =
@@ -602,14 +592,14 @@ export function Card(props: CardProps) {
   const preview = generating ? state.streamBuffer : (version?.text ?? '')
   const replaced = state.replacedAt !== undefined && clock - state.replacedAt < 2000
   /**
-   * 原始文本块。未完成态是独立一节，DONE 态在对照区顶部复用同一份结构；
-   * 两处互斥渲染，共用同一个 details ref。
+   * 原始文本块。始终展开、只读，不提供折叠控件；超长内容由预览区的
+   * 最大高度 + 内部滚动承载（规格 06 §4）。未完成态与 DONE 态各复用一次。
    */
   const originalBlock = (
-    <details ref={detailsRef} className="dsh-po-details">
-      <summary className="dsh-po-card__label">{t('result.original')}</summary>
+    <div className="dsh-po-original">
+      <div className="dsh-po-card__label">{t('result.original')}</div>
       <pre className="dsh-po-preview dsh-po-preview--original">{state.snapshot.text}</pre>
-    </details>
+    </div>
   )
   const statusText = (): string => {
     if (state.phase === 'stopping') return t('state.stopping')
@@ -622,18 +612,9 @@ export function Card(props: CardProps) {
     if (state.phase === 'empty') return null
     if (state.phase === 'countdown') {
       return (
-        <>
-          <button type="button" className="dsh-po-btn" onClick={stop}>
-            {t('action.stop')}
-          </button>
-          <button
-            type="button"
-            className="dsh-po-btn dsh-po-btn--primary"
-            onClick={() => void start()}
-          >
-            {t('action.startNow')}
-          </button>
-        </>
+        <button type="button" className="dsh-po-btn" onClick={stop}>
+          {t('action.stop')}
+        </button>
       )
     }
     if (state.phase === 'stopping') {
@@ -785,30 +766,6 @@ export function Card(props: CardProps) {
                 {t('template.skipped', { file: error.file, message: error.message })}
               </p>
             ))}
-          </div>
-
-          <div className="dsh-po-card__section">
-            <label className="dsh-po-card__label" htmlFor="dsh-po-direction">
-              {t('direction.label')}
-            </label>
-            <input
-              id="dsh-po-direction"
-              className="dsh-po-input"
-              type="text"
-              value={state.direction}
-              maxLength={MAX_DIRECTION_CHARS}
-              disabled={locked}
-              placeholder={t('direction.placeholder', { max: MAX_DIRECTION_CHARS })}
-              onChange={(event) => dispatch({ type: 'direction', direction: event.target.value })}
-            />
-            {charCount(state.direction) > DIRECTION_COUNTER_VISIBLE_AT ? (
-              <span className="dsh-po-counter">
-                {t('direction.counter', {
-                  count: charCount(state.direction),
-                  max: MAX_DIRECTION_CHARS,
-                })}
-              </span>
-            ) : null}
           </div>
 
           {state.phase === 'done' ? null : (
@@ -1124,34 +1081,37 @@ export function Card(props: CardProps) {
                         {version?.text ?? ''}
                       </pre>
                     </details>
-                    {iterateTemplates.length > 1 ? (
-                      <div className="dsh-po-card__section">
-                        <label className="dsh-po-card__label" htmlFor="dsh-po-iterate-template">
-                          {t('iterate.template')}
-                        </label>
-                        <select
-                          id="dsh-po-iterate-template"
-                          className="dsh-po-select"
-                          value={resolvedIterateTemplate?.id ?? ''}
-                          onChange={(event) => setIterateTemplateId(event.target.value)}
-                        >
-                          {iterateTemplates.map((template) => (
-                            <option key={template.id} value={template.id}>
-                              {templateName(template, language)}
+                    <div className="dsh-po-card__section">
+                      <label className="dsh-po-card__label" htmlFor="dsh-po-iterate-template">
+                        {t('iterate.template')}
+                      </label>
+                      <select
+                        id="dsh-po-iterate-template"
+                        className="dsh-po-select"
+                        value={resolvedIterateTemplate?.id ?? ''}
+                        onChange={(event) => setIterateTemplateId(event.target.value)}
+                      >
+                        {builtinIterate !== undefined ? (
+                          <optgroup label={t('iterate.group.general')}>
+                            <option value={builtinIterate.id}>
+                              {templateName(builtinIterate, language)}
                             </option>
-                          ))}
-                        </select>
-                      </div>
-                    ) : (
-                      <p className="dsh-po-card__hint">
-                        {t('iterate.templateValue', {
-                          name:
-                            resolvedIterateTemplate !== undefined
-                              ? templateName(resolvedIterateTemplate, language)
-                              : 'iterate-general',
-                        })}
-                      </p>
-                    )}
+                          </optgroup>
+                        ) : null}
+                        {customIterate.length > 0 ? (
+                          <optgroup label={t('iterate.group.custom')}>
+                            {customIterate.map((template) => (
+                              <option key={template.id} value={template.id}>
+                                {templateName(template, language)}
+                              </option>
+                            ))}
+                          </optgroup>
+                        ) : null}
+                      </select>
+                      {customIterate.length === 0 ? (
+                        <p className="dsh-po-card__hint">{t('iterate.noCustom')}</p>
+                      ) : null}
+                    </div>
                     <div className="dsh-po-card__section">
                       <label className="dsh-po-card__label" htmlFor="dsh-po-iterate-direction">
                         {t('iterate.direction')}

@@ -21,7 +21,6 @@ const EXPECTED_DEFAULTS: PromptOptimizerConfig = {
   stream: true,
   modelOverride: null,
   countdownSeconds: 5,
-  autoStart: true,
 }
 
 /** 探针读取的宿主句柄；缺服务时对应项为 undefined。 */
