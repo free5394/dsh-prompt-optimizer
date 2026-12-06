@@ -148,9 +148,9 @@ test('加载中显示加载提示', async () => {
   assert.equal(container.textContent, fallbackTranslate('config.loading'))
 })
 
-test('就绪时渲染全部 7 个字段并带当前值', async () => {
+test('就绪时渲染全部 6 个字段并带当前值', async () => {
   const form = new FakeForm({
-    value: { ...BASE, countdownSeconds: 9, autoStart: false },
+    value: { ...BASE, countdownSeconds: 9 },
   })
   const container = await mount(form)
   const keys = [
@@ -160,15 +160,14 @@ test('就绪时渲染全部 7 个字段并带当前值', async () => {
     'stream',
     'modelOverride',
     'countdownSeconds',
-    'autoStart',
   ]
   for (const key of keys) {
     assert.ok(container.querySelector(`#dsh-po-config-${key}`) !== null, `缺少字段 ${key}`)
   }
   assert.equal(input(container, 'countdownSeconds').value, '9')
-  assert.equal(input(container, 'autoStart').checked, false)
   assert.equal(input(container, 'maxInputChars').getAttribute('min'), '1000')
   assert.equal(input(container, 'maxInputChars').getAttribute('max'), '200000')
+  assert.equal(container.querySelector('#dsh-po-config-autoStart'), null, '不应再渲染自动开始开关')
 })
 
 test('只读快照禁用全部输入与保存按钮', async () => {
@@ -244,7 +243,7 @@ test('mutate 返回 false 时提示保存失败', async () => {
   const form = new FakeForm()
   form.result = false
   const container = await mount(form)
-  await act(async () => input(container, 'autoStart').click())
+  await act(async () => input(container, 'stream').click())
   await click(saveButton(container))
   assert.equal(form.calls.length, 1)
   assert.ok(container.textContent?.includes(fallbackTranslate('config.failed')) === true)
@@ -255,7 +254,7 @@ test('mutate 抛异常时同样提示失败', async () => {
   const form = new FakeForm()
   form.result = new Error('宿主断了')
   const container = await mount(form)
-  await act(async () => input(container, 'autoStart').click())
+  await act(async () => input(container, 'stream').click())
   await click(saveButton(container))
   assert.ok(container.textContent?.includes(fallbackTranslate('config.failed')) === true)
 })

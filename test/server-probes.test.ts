@@ -127,7 +127,7 @@ describe('configEvidence', () => {
   it('按固定键序输出一行 JSON', () => {
     assert.equal(
       configEvidence(CONFIG_DEFAULTS),
-      '{"defaultTemplateId":"user-basic","templateDir":"~/.dsh/prompt-optimizer/templates","maxInputChars":20000,"stream":true,"modelOverride":null,"countdownSeconds":5,"autoStart":true}',
+      '{"defaultTemplateId":"user-basic","templateDir":"~/.dsh/prompt-optimizer/templates","maxInputChars":20000,"stream":true,"modelOverride":null,"countdownSeconds":5}',
     )
   })
 

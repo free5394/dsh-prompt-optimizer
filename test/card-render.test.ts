@@ -1,6 +1,9 @@
 /**
- * 组件冒烟：在 jsdom 里渲染 Card 的三种相位（空草稿、就绪、请求失败）。
- * 只验证「渲染出正确结构」，交互细节由界面探针覆盖。
+ * 组件冒烟：在 jsdom 里渲染 Card，覆盖空态、倒计时、运行、失败与 DONE 的
+ * 结构。只验证「渲染出正确结构」与关键交互，细节由界面探针覆盖。
+ *
+ * 打开卡片即进入优化流程（首次打开按 countdownSeconds 倒计时或立即开始），
+ * 所以测试通过「首次打开自动建组」进入 DONE，而不是先点开始。
  */
 
 import assert from 'node:assert/strict'
@@ -165,6 +168,8 @@ interface MountOptions {
   readonly syncDraft?: boolean
   /** 覆盖翻译函数；默认用键名，传 tZh 可校验真实文案与插值。 */
   readonly t?: Translate
+  /** 覆盖首次打开倒计时秒数；默认 0（立即开始）。 */
+  readonly countdownSeconds?: number
   /** 关闭卡片时的回调；用于断言关闭路径被触发。 */
   readonly onClose?: () => void
 }
@@ -204,12 +209,16 @@ async function mount(draft: string, extra: MountOptions = {}) {
         initialTemplateId: 'user-basic',
         maxInputChars: 20_000,
         streaming: true,
-        countdownSeconds: 0,
-        autoStart: false,
+        countdownSeconds: extra.countdownSeconds ?? 0,
         onClose: extra.onClose ?? (() => undefined),
       }),
     )
   })
+}
+
+/** 首次打开自动建组：等第一个优化组完成（出现「继续优化」按钮）。 */
+async function waitDone(translate: Translate = t, label = '完成') {
+  await waitFor(() => findButton(translate('action.continueOptimize')) !== undefined, label)
 }
 
 /** 让卡片走到 DONE：非流式请求一次性返回结果。 */
@@ -223,11 +232,7 @@ async function mountDone(draft: string, extra: MountOptions = {}, result = '优�
     ),
   )
   await mount(draft, extra)
-  const start = findButton('action.start')
-  if (start === undefined) throw new Error('缺少开始按钮')
-  await act(async () => {
-    start.click()
-  })
+  await waitDone(extra.t ?? t)
 }
 
 test('空草稿渲染空态且不出开始按钮', async () => {
@@ -238,88 +243,79 @@ test('空草稿渲染空态且不出开始按钮', async () => {
   assert.equal(findButton('action.start'), undefined)
 })
 
+test('倒计时期间只有停止，停止后回到开始优化', async () => {
+  stubFetch(() => new Promise<Response>(() => undefined))
+  await mount('把这句话改得更礼貌', { countdownSeconds: 60 })
+  await waitFor(() => document.querySelector('.dsh-po-countdown') !== null, '倒计时')
+  assert.equal(findButton('action.start'), undefined, '倒计时中不应出现开始优化')
+  assert.equal(findButton('action.startNow'), undefined, '不应再有立即开始')
+  const stop = findButton('action.stop')
+  assert.ok(stop !== undefined, '倒计时期底部应只有停止')
+  await act(async () => {
+    stop?.click()
+  })
+  await waitFor(() => findButton('action.start') !== undefined, '停止后出现开始优化')
+  assert.ok(document.body.textContent?.includes('state.ready') === true, '应回到就绪提示')
+})
+
 test('生成中标题带组号，来自真实中文文案', async () => {
   // 请求永不完成，卡片停在 RUNNING，用来校验 runningGroup 的 {n} 是否真的插值。
   stubFetch(() => new Promise<Response>(() => undefined))
   await mount('把这句话改得更礼貌', { t: tZh })
-  const start = findButton(tZh('action.start'))
-  if (start === undefined) throw new Error('缺少开始按钮')
-  await act(async () => {
-    start.click()
-  })
+  await waitFor(() => document.querySelector('.dsh-po-group-title') !== null, '生成中标题')
   const title = document.querySelector('.dsh-po-group-title')
-  assert.ok(title !== null, '生成中应渲染组标题')
   assert.ok(
     title?.textContent?.includes('优化组 1 生成中…') === true,
     `实际标题：${title?.textContent ?? ''}`,
   )
+  assert.equal(findButton(tZh('action.start')), undefined, '运行中不应出现开始优化')
+  assert.ok(findButton(tZh('action.stop')) !== undefined, '运行中应只有停止')
 })
 
-test('就绪渲染原文预览并启用开始按钮', async () => {
-  stubFetch(() => Promise.resolve(new Response('{}', { status: 200 })))
+test('运行中结果区只剩停止按钮，且顶部不含方向输入', async () => {
+  stubFetch(() => new Promise<Response>(() => undefined))
   await mount('把这句话改得更礼貌')
-  assert.ok(document.body.textContent?.includes('state.ready') === true, '应显示就绪提示')
-  assert.ok(document.body.textContent?.includes('state.empty') === false, '不应显示空草稿提示')
-  const start = findButton('action.start')
-  assert.ok(start !== undefined, '应有开始按钮')
-  assert.equal(start?.disabled, false)
+  await waitFor(() => findButton('action.stop') !== undefined, '运行中')
+  assert.equal(document.querySelector('#dsh-po-direction'), null, '主区不应再有方向输入')
 })
 
 test('请求失败后渲染错误文案与重试按钮', async () => {
   stubFetch(() => Promise.reject(new Error('网络断了')))
   await mount('把这句话改得更礼貌')
-  const start = findButton('action.start')
-  assert.ok(start !== undefined, '应有开始按钮')
-  await act(async () => {
-    start?.click()
-  })
-  assert.ok(document.querySelector('.dsh-po-empty[role="alert"]') !== null, '应渲染错误块')
+  await waitFor(() => document.querySelector('.dsh-po-empty[role="alert"]') !== null, '错误块')
   assert.ok(document.querySelector('.dsh-po-error-text') !== null, '应渲染错误文案')
   assert.ok(findButton('action.retry') !== undefined, '应有重试按钮')
 })
 
-test('完成后可打开继续优化模态框，方向为空时确认禁用', async () => {
-  stubFetch(() =>
-    Promise.resolve(
-      new Response(
-        JSON.stringify({
-          requestId: 'r',
-          templateId: 'user-basic',
-          mode: 'user',
-          model: 'm',
-          text: '优化结果',
-          durationMs: 1,
-        }),
-        { status: 200, headers: { 'content-type': 'application/json' } },
-      ),
-    ),
-  )
-  await mount('把这句话改得更礼貌')
-  // 等模板列表加载完成，确保 iterate 模板进入可选项。
-  await waitFor(
-    () => document.querySelector('select option[value="user-basic"]') !== null,
-    '模板列表加载',
-  )
-  const start = findButton('action.start')
-  assert.ok(start !== undefined, '应有开始按钮')
-  await act(async () => {
-    start?.click()
-  })
+test('主区不再有常驻方向输入，原始区始终展开只读', async () => {
+  await mountDone('把这句话改得更礼貌')
+  assert.equal(document.querySelector('#dsh-po-direction'), null, '不应有方向输入')
+  const original = document.querySelector('.dsh-po-original')
+  assert.ok(original !== null, '原始区应常驻')
+  assert.equal(original.querySelector('details'), null, '原始区不应折叠')
+  const pre = original.querySelector('pre.dsh-po-preview--original')
+  assert.equal(pre?.textContent, '把这句话改得更礼貌', '原始区应展示原文全文')
+  assert.equal(pre?.getAttribute('contenteditable'), null, '原始区只读')
+})
 
-  // 进入 DONE：出现继续优化按钮。
-  await waitFor(() => findButton('action.continueOptimize') !== undefined, '继续优化按钮')
+test('完成后可打开继续优化模态框，方向为空时确认禁用', async () => {
+  await mountDone('把这句话改得更礼貌')
   const continueButton = findButton('action.continueOptimize')
   assert.ok(continueButton !== undefined, 'DONE 应有继续优化按钮')
-
   await act(async () => {
     continueButton?.click()
   })
 
   // 模态框与方向输入框出现。
   assert.ok(document.querySelector('.dsh-po-modal') !== null, '应渲染继续优化模态框')
+  // 迭代模板选择器固定呈现「通用迭代」来源；无自定义时提示。
+  const selector = document.querySelector<HTMLSelectElement>('#dsh-po-iterate-template')
+  assert.ok(selector !== null, '应有迭代模板选择器')
+  const optionValues = [...selector.options].map((option) => option.value)
+  assert.ok(optionValues.includes('iterate-general'), '应包含内置通用迭代模板')
   assert.ok(
-    document.body.textContent?.includes('iterate.templateValue') === true,
-    '单一 iterate 模板应显示静态行',
+    document.body.textContent?.includes('iterate.noCustom') === true,
+    '无自定义迭代模板时应提示',
   )
   const textarea = document.querySelector<HTMLTextAreaElement>('#dsh-po-iterate-direction')
   assert.ok(textarea !== null, '应有方向输入框')
@@ -349,30 +345,7 @@ test('完成后可打开继续优化模态框，方向为空时确认禁用', as
 })
 
 test('模态框方向超过 450 字符时显示计数', async () => {
-  stubFetch(() =>
-    Promise.resolve(
-      new Response(
-        JSON.stringify({
-          requestId: 'r',
-          templateId: 'user-basic',
-          mode: 'user',
-          model: 'm',
-          text: '优化结果',
-          durationMs: 1,
-        }),
-        { status: 200, headers: { 'content-type': 'application/json' } },
-      ),
-    ),
-  )
-  await mount('把这句话改得更礼貌')
-  await waitFor(
-    () => document.querySelector('select option[value="user-basic"]') !== null,
-    '模板列表加载',
-  )
-  await act(async () => {
-    findButton('action.start')?.click()
-  })
-  await waitFor(() => findButton('action.continueOptimize') !== undefined, '继续优化按钮')
+  await mountDone('把这句话改得更礼貌')
   await act(async () => {
     findButton('action.continueOptimize')?.click()
   })
@@ -390,7 +363,7 @@ test('模态框方向超过 450 字符时显示计数', async () => {
   })
   assert.equal(document.querySelector('.dsh-po-counter'), null, '450 字符时不应显示计数')
 
-  // 超过阈值显示「已输入 N/500」计数。
+  // 超过阈值显示计数。
   await act(async () => {
     valueSetter.call(textarea, 'a'.repeat(460))
     Simulate.change(textarea)
@@ -469,9 +442,8 @@ test('焦点在结果区时 Ctrl+C 复制当前选中版本', async () => {
 test('草稿未变化时点替换直接写回并回显已替换', async () => {
   const written: string[] = []
   await mountDone('把这句话改得更礼貌', { setDraft: (text) => written.push(text) })
-  const replace = findButton('action.replace')
   await act(async () => {
-    replace?.click()
+    findButton('action.replace')?.click()
   })
   assert.deepEqual(written, ['优化后的提示词'], '应整段写回当前选中版本')
   assert.ok(findButton('action.replaced') !== undefined, '应回显已替换')
@@ -558,7 +530,6 @@ function hangingFetch(init?: RequestInit): Promise<Response> {
 
 test('继续优化模态框 portal 到 body，Esc 后焦点回到触发按钮', async () => {
   await mountDone('把这句话改得更礼貌')
-  await waitFor(() => findButton('action.continueOptimize') !== undefined, '继续优化按钮')
   const trigger = findButton('action.continueOptimize')
   assert.ok(trigger !== undefined)
   await act(async () => {
@@ -584,14 +555,7 @@ test('两个优化组后出现历史区，恢复为当前切回旧组', async ()
     )
   })
   await mount('把这句话改得更礼貌')
-  await waitFor(
-    () => document.querySelector('select option[value="user-basic"]') !== null,
-    '模板列表加载',
-  )
-  await act(async () => {
-    findButton('action.start')?.click()
-  })
-  await waitFor(() => findButton('action.continueOptimize') !== undefined, '第一组完成')
+  await waitDone()
   // 新建第二组，把第一组挤进历史。
   await act(async () => {
     findButton('action.start')?.click()
@@ -623,14 +587,7 @@ test('停止新组后回到上一组并显示已停止横幅', async () => {
     return hangingFetch(init)
   })
   await mount('把这句话改得更礼貌')
-  await waitFor(
-    () => document.querySelector('select option[value="user-basic"]') !== null,
-    '模板列表加载',
-  )
-  await act(async () => {
-    findButton('action.start')?.click()
-  })
-  await waitFor(() => findButton('action.continueOptimize') !== undefined, '第一组完成')
+  await waitDone()
   await act(async () => {
     findButton('action.start')?.click()
   })
@@ -654,14 +611,7 @@ test('继续优化运行期标题使用当前组号', async () => {
     return hangingFetch(init)
   })
   await mount('把这句话改得更礼貌', { t: tZh })
-  await waitFor(
-    () => document.querySelector('select option[value="user-basic"]') !== null,
-    '模板列表加载',
-  )
-  await act(async () => {
-    findButton(tZh('action.start'))?.click()
-  })
-  await waitFor(() => findButton(tZh('action.continueOptimize')) !== undefined, '继续优化按钮')
+  await waitDone(tZh)
   await act(async () => {
     findButton(tZh('action.continueOptimize'))?.click()
   })
@@ -677,6 +627,7 @@ test('继续优化运行期标题使用当前组号', async () => {
   await act(async () => {
     findButton(tZh('iterate.confirm'))?.click()
   })
+  await waitFor(() => document.querySelector('.dsh-po-group-title') !== null, '运行中标题')
   const title = document.querySelector('.dsh-po-group-title')
   assert.ok(
     title?.textContent?.includes('优化组 1 生成中…') === true,
@@ -696,14 +647,7 @@ test('继续优化运行中版本条保留但禁用，当前版本条有 aria-la
     return hangingFetch(init)
   })
   await mount('把这句话改得更礼貌')
-  await waitFor(
-    () => document.querySelector('select option[value="user-basic"]') !== null,
-    '模板列表加载',
-  )
-  await act(async () => {
-    findButton('action.start')?.click()
-  })
-  await waitFor(() => findButton('action.continueOptimize') !== undefined, '第一组完成')
+  await waitDone()
 
   const fillAndConfirm = async () => {
     await act(async () => {
@@ -758,21 +702,14 @@ function stubSequentialResults() {
   return { callCount: () => call }
 }
 
-/** 连续新建 count 个优化组（每组一个 v1），返回累计请求计数。 */
+/** 首次打开自动完成第 1 组，再连续新建 count-1 个优化组（每组一个 v1）。 */
 async function mountWithGroups(count: number, translate: Translate = t, onClose?: () => void) {
   const seq = stubSequentialResults()
   await mount('把这句话改得更礼貌', {
     t: translate,
     ...(onClose === undefined ? {} : { onClose }),
   })
-  await waitFor(
-    () => document.querySelector('select option[value="user-basic"]') !== null,
-    '模板列表加载',
-  )
-  await act(async () => {
-    findButton(translate('action.start'))?.click()
-  })
-  await waitFor(() => findButton(translate('action.continueOptimize')) !== undefined, '第 1 组完成')
+  await waitDone(translate, '第 1 组完成')
   for (let index = 1; index < count; index += 1) {
     await act(async () => {
       findButton(translate('action.start'))?.click()
@@ -817,15 +754,7 @@ test('历史组只读：可查看并复制任意版本，无替换/继续优化'
   const seq = stubSequentialResults()
   try {
     await mount('把这句话改得更礼貌', { t: tZh })
-    await waitFor(
-      () => document.querySelector('select option[value="user-basic"]') !== null,
-      '模板列表加载',
-    )
-    // 组 1 的 v1。
-    await act(async () => {
-      findButton(tZh('action.start'))?.click()
-    })
-    await waitFor(() => findButton(tZh('action.continueOptimize')) !== undefined, '组 1 v1 完成')
+    await waitDone(tZh, '组 1 v1 完成')
     // 组 1 的 v2：继续优化追加。
     await act(async () => {
       findButton(tZh('action.continueOptimize'))?.click()
@@ -850,6 +779,7 @@ test('历史组只读：可查看并复制任意版本，无替换/继续优化'
       findButton(tZh('action.start'))?.click()
     })
     await waitFor(() => document.querySelector('#dsh-po-history') !== null, '历史区出现')
+    const beforeView = seq.callCount()
 
     const details = document.querySelector<HTMLDetailsElement>('#dsh-po-history')
     assert.ok(details !== null)
@@ -886,7 +816,7 @@ test('历史组只读：可查看并复制任意版本，无替换/继续优化'
     })
     assert.equal(clipboard.writes.at(-1), '结果 2', '可复制历史 v2 全文')
 
-    assert.equal(seq.callCount(), 3, '历史查看与复制不应重发请求')
+    assert.equal(seq.callCount(), beforeView, '历史查看与复制不应重发请求')
   } finally {
     clipboard.restore()
   }
