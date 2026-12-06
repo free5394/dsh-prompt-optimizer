@@ -204,7 +204,7 @@ DONE ──点「替换」──→ 校验 draftRev
 | TM-25 | `DONE`      | 切换版本                                | `DONE`           | 更新 `selectedVersionId`，不重发请求                                            |
 | TM-26 | `DONE`      | 恢复历史组                              | `DONE`           | 当前组与历史组交换，恢复组选中版本                                              |
 | TM-27 | `DONE`      | 修改模板/方向                           | `DONE`           | 只更新下一次「开始优化」参数，不影响当前组                                      |
-| TM-28 | `DONE`      | 展开/折叠历史                           | `DONE`           | 仅更新 `historyCollapsed`，不重发请求                                           |
+| TM-28 | `DONE`      | 展开/折叠历史                           | `DONE`           | 仅切换历史区展开态（原生 `details`，组件本地），不重发请求                      |
 
 ## 9. 异常与边界
 

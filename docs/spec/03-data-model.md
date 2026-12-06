@@ -91,7 +91,6 @@ interface CardState {
   snapshot: DraftSnapshot;     // 打开时的草稿快照，全部优化组共用
   groups: OptimizationGroup[]; // 按创建顺序保存，含历史组；仅内存
   activeGroupId: string | null;// 当前组；DONE 或 iterate 运行中非空；new-group 运行中为 null
-  historyCollapsed: boolean;   // 历史区默认 true
   streamBuffer: string;        // RUNNING/STOPPING 的当前半截文本
   pendingRun: PendingRun | null; // RUNNING/STOPPING 时有值
   errorCode: string | null;    // ERROR，或 DONE 的错误横幅
