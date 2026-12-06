@@ -165,6 +165,8 @@ interface MountOptions {
   readonly syncDraft?: boolean
   /** 覆盖翻译函数；默认用键名，传 tZh 可校验真实文案与插值。 */
   readonly t?: Translate
+  /** 关闭卡片时的回调；用于断言关闭路径被触发。 */
+  readonly onClose?: () => void
 }
 
 async function mount(draft: string, extra: MountOptions = {}) {
@@ -204,7 +206,7 @@ async function mount(draft: string, extra: MountOptions = {}) {
         streaming: true,
         countdownSeconds: 0,
         autoStart: false,
-        onClose: () => undefined,
+        onClose: extra.onClose ?? (() => undefined),
       }),
     )
   })
@@ -737,4 +739,169 @@ test('继续优化运行中版本条保留但禁用，当前版本条有 aria-la
     chips.every((button) => button.disabled),
     '运行中版本条应禁用',
   )
+})
+
+/** 在给定根内按精确文案找按钮。 */
+function findButtonIn(root: ParentNode, label: string): HTMLButtonElement | undefined {
+  return [...root.querySelectorAll('button')].find((button) => button.textContent === label)
+}
+
+/** 连续新建 count 个优化组（每组一个 v1），返回累计请求计数。 */
+async function mountWithGroups(count: number, translate: Translate = t, onClose?: () => void) {
+  let call = 0
+  stubFetch(() => {
+    call += 1
+    return Promise.resolve(
+      jsonResponse({ requestId: `r${call}`, text: `结果 ${call}`, durationMs: 1 }),
+    )
+  })
+  await mount('把这句话改得更礼貌', {
+    t: translate,
+    ...(onClose === undefined ? {} : { onClose }),
+  })
+  await waitFor(
+    () => document.querySelector('select option[value="user-basic"]') !== null,
+    '模板列表加载',
+  )
+  await act(async () => {
+    findButton(translate('action.start'))?.click()
+  })
+  await waitFor(() => findButton(translate('action.continueOptimize')) !== undefined, '第 1 组完成')
+  for (let index = 1; index < count; index += 1) {
+    await act(async () => {
+      findButton(translate('action.start'))?.click()
+    })
+    await waitFor(
+      () => document.querySelectorAll('.dsh-po-history').length === index,
+      `第 ${index + 1} 组完成`,
+    )
+  }
+  return { callCount: () => call }
+}
+
+test('历史区默认折叠，展开可见多组且顺序与标识正确', async () => {
+  await mountWithGroups(3, tZh)
+  const details = document.querySelector<HTMLDetailsElement>('#dsh-po-history')
+  assert.ok(details !== null, '应有历史区')
+  assert.equal(details.open, false, '默认折叠')
+
+  await act(async () => {
+    details.querySelector('summary')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })
+  assert.equal(details.open, true, '点摘要后展开')
+
+  const entries = [...details.querySelectorAll('.dsh-po-history')]
+  assert.equal(entries.length, 2, '当前第 3 组，历史应有 2 组')
+  const labels = entries.map(
+    (entry) => entry.querySelector('.dsh-po-group-title span')?.textContent,
+  )
+  assert.deepEqual(labels, ['优化组 1', '优化组 2'], '历史组顺序与标识正确')
+  for (const entry of entries) {
+    assert.equal(entry.querySelectorAll('[role="group"] button').length, 1, '每组应有 1 个版本')
+  }
+
+  await act(async () => {
+    details.querySelector('summary')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })
+  assert.equal(details.open, false, '再次点摘要后收起')
+})
+
+test('历史组只读：可查看并复制任意版本，无替换/继续优化', async () => {
+  const clipboard = stubClipboard()
+  try {
+    let call = 0
+    stubFetch(() => {
+      call += 1
+      return Promise.resolve(
+        jsonResponse({ requestId: `r${call}`, text: `结果 ${call}`, durationMs: 1 }),
+      )
+    })
+    await mount('把这句话改得更礼貌', { t: tZh })
+    await waitFor(
+      () => document.querySelector('select option[value="user-basic"]') !== null,
+      '模板列表加载',
+    )
+    // 组 1 的 v1。
+    await act(async () => {
+      findButton(tZh('action.start'))?.click()
+    })
+    await waitFor(() => findButton(tZh('action.continueOptimize')) !== undefined, '组 1 v1 完成')
+    // 组 1 的 v2：继续优化追加。
+    await act(async () => {
+      findButton(tZh('action.continueOptimize'))?.click()
+    })
+    const textarea = document.querySelector<HTMLTextAreaElement>('#dsh-po-iterate-direction')
+    assert.ok(textarea !== null, '应有方向输入框')
+    const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(textarea), 'value')?.set
+    assert.ok(typeof setter === 'function')
+    await act(async () => {
+      setter.call(textarea, '更短一些')
+      Simulate.change(textarea)
+    })
+    await act(async () => {
+      findButton(tZh('iterate.confirm'))?.click()
+    })
+    await waitFor(
+      () => document.querySelectorAll('.dsh-po-compare .dsh-po-versions button').length >= 2,
+      '组 1 v2 完成',
+    )
+    // 组 2 的 v1：把组 1 挤入历史。
+    await act(async () => {
+      findButton(tZh('action.start'))?.click()
+    })
+    await waitFor(() => document.querySelector('#dsh-po-history') !== null, '历史区出现')
+
+    const details = document.querySelector<HTMLDetailsElement>('#dsh-po-history')
+    assert.ok(details !== null)
+    await act(async () => {
+      details.querySelector('summary')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    const entry = details.querySelector('.dsh-po-history')
+    assert.ok(entry !== null, '应有历史组条目')
+
+    const versionButtons = [...entry.querySelectorAll<HTMLButtonElement>('[role="group"] button')]
+    assert.equal(versionButtons.length, 2, '历史组应有 2 个版本可供查看')
+
+    const buttonTexts = [...entry.querySelectorAll('button')].map((button) => button.textContent)
+    assert.equal(buttonTexts.includes(tZh('action.replace')), false, '历史组不应出现替换')
+    assert.equal(
+      buttonTexts.includes(tZh('action.continueOptimize')),
+      false,
+      '历史组不应出现继续优化',
+    )
+
+    await act(async () => {
+      entry.querySelectorAll<HTMLButtonElement>('[role="group"] button')[0]?.click()
+    })
+    await act(async () => {
+      findButtonIn(entry, tZh('action.copy'))?.click()
+    })
+    assert.equal(clipboard.writes.at(-1), '结果 1', '可复制历史 v1 全文')
+
+    await act(async () => {
+      entry.querySelectorAll<HTMLButtonElement>('[role="group"] button')[1]?.click()
+    })
+    await act(async () => {
+      findButtonIn(entry, tZh('action.copy'))?.click()
+    })
+    assert.equal(clipboard.writes.at(-1), '结果 2', '可复制历史 v2 全文')
+
+    assert.equal(call, 3, '历史查看与复制不应重发请求')
+  } finally {
+    clipboard.restore()
+  }
+})
+
+test('关闭卡片清空优化组与历史并触发 onClose', async () => {
+  let closed = 0
+  await mountWithGroups(2, t, () => {
+    closed += 1
+  })
+  assert.ok(document.querySelector('#dsh-po-history') !== null, '关闭前应有历史区')
+  await act(async () => {
+    findButton('action.close')?.click()
+  })
+  assert.equal(closed, 1, '应触发 onClose')
+  assert.equal(document.querySelector('#dsh-po-history'), null, '历史区应清空')
+  assert.equal(document.querySelectorAll('.dsh-po-group-title').length, 0, '优化组标题应清空')
 })

@@ -167,6 +167,23 @@ describe('reduceCard', () => {
     assert.equal(state.pendingRun, undefined)
   })
 
+  it('close 清空全部优化组、版本与历史（TC-65）', () => {
+    let state = reduceCard(reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 }), {
+      type: 'done',
+      text: '结果 1',
+      at: 2,
+    })
+    state = reduceCard(state, { type: 'start', request: REQUEST, at: 3 })
+    state = reduceCard(state, { type: 'done', text: '结果 2', at: 4 })
+    assert.equal(state.groups.length, 2)
+    assert.ok(state.activeGroupId !== undefined)
+
+    state = reduceCard(state, { type: 'close' })
+    assert.equal(state.phase, 'closed')
+    assert.equal(state.groups.length, 0)
+    assert.equal(state.activeGroupId, undefined)
+  })
+
   it('running 中收到 reject 时清空在途请求并进入 error', () => {
     const state = reduceCard(reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 }), {
       type: 'reject',
