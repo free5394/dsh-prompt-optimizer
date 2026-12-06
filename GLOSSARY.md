@@ -54,9 +54,9 @@ _Avoid_: 历史记录、旧结果、备份组、归档。
 
 _Avoid_: 类型、场景、kind。
 
-## 模板（BuiltinTemplate / TemplateSummary）
+## 模板（TemplateDescriptor / TemplateSummary）
 
-一段元提示词正文加元信息，是优化的策略载体（`src/server/templates.ts` 的 `BuiltinTemplate`）。列表接口只外泄摘要 `TemplateSummary`（`src/shared/api.ts`），正文留在 Host 侧。
+一段元提示词正文加元信息，是优化的策略载体（`src/server/templates.ts` 的 `TemplateDescriptor`）。列表接口只外泄摘要 `TemplateSummary`（`src/shared/api.ts`），正文留在 Host 侧。
 
 _Avoid_: 预设、prompt、配置。
 
@@ -68,7 +68,7 @@ _Avoid_: 组装、拼接、模板填充。
 
 ## 探针（ProbeResult / ProbeStatus）
 
-对宿主契约的一次可判定检查，四态：`pass` / `fail` / `unknown` / `skipped`（状态 `ProbeStatus`、结果结构 `ProbeResult`，均在 `src/shared/probes.ts`）。`unknown` 表示句柄存在但未验证行为，不等于通过。
+对宿主契约的一次可判定检查，四态：`pass` / `fail` / `unknown` / `skipped`（均在 `src/shared/probes.ts`）。`unknown` 表示句柄存在但未验证行为，不等于通过。
 
 _Avoid_: 测试、自检、健康检查（那指整体状态）。
 

@@ -1,8 +1,8 @@
 # 编码与评审标准（判断类）
 
-本文件供**评审阶段**读取，只收机器检查覆盖不了的**判断类**规则。能由脚本判定的规则不写在这里——它们在仓库门禁里，跑 `pnpm run verify:full` 即可覆盖：格式、oxlint、类型、单测、`check-spec-paths`、`check-spec-config`、locale 键与构建。
+本文件供**评审阶段**读取，只收机器检查覆盖不了的**判断类**规则。能由脚本判定的规则不写在这里——它们在仓库门禁里，跑 `pnpm run verify:full` 即可覆盖（步骤与顺序以 `package.json` 的 `verify` 为准）。
 
-编写代码前的通用准则见 `~/.agents/docs/coding-guidelines.md`；门禁脚本细节见 `CONTRIBUTING.md`。
+通用编码准则与门禁细节见 `CONTRIBUTING.md`；本文件只补充机器检查覆盖不了的判断项。
 
 ## 评审要守的判断项
 
@@ -17,4 +17,4 @@
 ## 不写在这里
 
 - 任何可用脚本判定的规则（格式、导入形状、文件落位、命名正则）→ 进 `lint` / `probe:quality` / CI。
-- 提交信息格式 → 见 `~/.agents/docs/git-commit-guidelines.md`。
+- 提交信息格式与粒度 → 见 `AGENTS.md`「质量门」。
