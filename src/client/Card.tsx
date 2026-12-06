@@ -982,7 +982,7 @@ export function Card(props: CardProps) {
 
           {state.phase === 'done' && hasHistory ? (
             <div className="dsh-po-card__section">
-              <details className="dsh-po-details">
+              <details id="dsh-po-history" className="dsh-po-details">
                 <summary className="dsh-po-card__label">
                   {t('history.title', { count: historyGroups.length })}
                 </summary>
