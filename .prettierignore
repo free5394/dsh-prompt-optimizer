@@ -14,6 +14,9 @@ pnpm-lock.yaml
 # husky 运行时目录（自动生成）
 .husky/_
 
+# 一次性原型（throwaway 产物，不进质量门）
+prototype/
+
 # Markdown 不进机器格式化（规格 D7）
 *.md
 docs/
