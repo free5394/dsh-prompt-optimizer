@@ -228,7 +228,7 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
     case 'mode':
       return { ...state, mode: event.mode }
     case 'start': {
-      // 倒计时归零或「立即开始」时也允许从 COUNTDOWN 直接进入 RUNNING。
+      // 倒计时归零后从 COUNTDOWN 直接进入 RUNNING（倒计时只由首次打开布防）。
       if (!canStart(state) && state.phase !== 'countdown') return state
       const previous = activeGroup(state)
       return {

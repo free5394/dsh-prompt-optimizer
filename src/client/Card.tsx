@@ -1098,19 +1098,20 @@ export function Card(props: CardProps) {
                             </option>
                           </optgroup>
                         ) : null}
-                        {customIterate.length > 0 ? (
-                          <optgroup label={t('iterate.group.custom')}>
-                            {customIterate.map((template) => (
+                        <optgroup label={t('iterate.group.custom')}>
+                          {customIterate.length > 0 ? (
+                            customIterate.map((template) => (
                               <option key={template.id} value={template.id}>
                                 {templateName(template, language)}
                               </option>
-                            ))}
-                          </optgroup>
-                        ) : null}
+                            ))
+                          ) : (
+                            <option value="" disabled>
+                              {t('iterate.noCustom')}
+                            </option>
+                          )}
+                        </optgroup>
                       </select>
-                      {customIterate.length === 0 ? (
-                        <p className="dsh-po-card__hint">{t('iterate.noCustom')}</p>
-                      ) : null}
                     </div>
                     <div className="dsh-po-card__section">
                       <label className="dsh-po-card__label" htmlFor="dsh-po-iterate-direction">
