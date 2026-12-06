@@ -20,7 +20,8 @@
  * 第 9–12 项验样式缩进与文案键两条配置自检；第 13–18 项验 `scripts/check-host-deps.mjs`
  * 本身（造坏夹具证明拦得住、好夹具证明不误判）；第 19–20 项验 `scripts/check-spec-paths.mjs`；
  * 第 21–28 项补四个曾静默失效的分支：at-rule 块级跳过（含字符串花括号）、缺 `plugins`、
- * 宿主包子路径、规格路径的行号后缀与「（未创建）」粒度。
+ * 宿主包子路径、规格路径的行号后缀与「（未创建）」粒度；第 29 项验「（未创建）标记却
+ * 文件已存在」被拦（陈旧计划标记必须回收）。
  */
 
 import { spawnSync } from 'node:child_process'
@@ -405,6 +406,23 @@ function main() {
     '规格路径检查只对紧邻（未创建）的路径免检',
     markerRun.status !== 0 && /src\/ghost2\.ts/.test(markerRun.output),
     `exit=${markerRun.status}`,
+  )
+
+  // 29. 规格路径：带「（未创建）」标记但文件已存在，属于过期标记，必须拦下
+  const staleMarkerDir = join(workDir, 'spec-paths-stale-marker')
+  mkdirSync(join(staleMarkerDir, 'src'), { recursive: true })
+  mkdirSync(join(staleMarkerDir, 'docs', 'spec'), { recursive: true })
+  writeFileSync(join(staleMarkerDir, 'src', 'real.ts'), 'export const real = 1\n', 'utf8')
+  writeFileSync(
+    join(staleMarkerDir, 'docs', 'spec', '09-plan.md'),
+    '# 计划\n\n| T-01 | 任务 | — | `src/real.ts`（未创建） | 1 |\n',
+    'utf8',
+  )
+  const staleMarkerRun = run(bins.specPathsGate, ['--root', staleMarkerDir])
+  check(
+    '规格路径检查拦下「（未创建）标记但文件已存在」',
+    staleMarkerRun.status !== 0 && /已存在/.test(staleMarkerRun.output),
+    `exit=${staleMarkerRun.status}`,
   )
 }
 

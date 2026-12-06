@@ -13,9 +13,10 @@
  * 目录引用跳过——本检查只管文件是否存在，不判目录；以 `/` 结尾的直接忽略，
  * 不带斜杠但解析到目录的（如 `src/client`）按 `statSync().isFile()` 跳过、不计入检查项。
  *
- * 两条免检通道：
+ * 免检通道与反向校验：
  * - 路径所在反引号之后（到下一个反引号或行尾）含 `（未创建）` 或 `（计划）`：
- *   该路径是尚未落地的计划，只跳过这一个 code span；
+ *   该路径是尚未落地的计划，只跳过这一个 code span；但若该路径此刻**文件已存在**，
+ *   说明计划已落地、标记过期，直接报错要求移除标记——否则陈旧标记永远无人回收。
  * - 路径带行号后缀（`src/index.ts:42`、`src/index.ts#L42`）：剥掉后缀再判。
  *
  * 只看 `docs/spec/`：那是随代码一起演进的活规格。`docs/plans/`、`docs/reviews/`、
@@ -55,8 +56,8 @@ function candidatePaths(line) {
     if (raw.endsWith('/')) continue
     // 免检标记只作用于紧跟其后的这一个 code span，不能顺手放过同一行里的真实路径。
     const trailingText = line.slice(match.index + match[0].length).split('`')[0]
-    if (PLANNED_MARKERS.some((marker) => trailingText.includes(marker))) continue
-    found.push(raw.replace(LINE_SUFFIX, ''))
+    const planned = PLANNED_MARKERS.some((marker) => trailingText.includes(marker))
+    found.push({ path: raw.replace(LINE_SUFFIX, ''), planned })
   }
   return found
 }
@@ -73,9 +74,19 @@ function main() {
     for (let index = 0; index < lines.length; index += 1) {
       const line = lines[index]
 
-      for (const path of candidatePaths(line)) {
+      for (const { path, planned } of candidatePaths(line)) {
         const full = join(repoRoot, path)
-        if (!existsSync(full)) {
+        const exists = existsSync(full)
+        if (planned) {
+          // 计划标记却文件已存在：实现已落地、标记过期，必须回收。
+          if (exists && statSync(full).isFile()) {
+            problems.push(
+              `docs/spec/${name}:${index + 1} 把 ${path} 标为（未创建）/（计划），但该文件已存在；请移除标记`,
+            )
+          }
+          continue
+        }
+        if (!exists) {
           problems.push(`docs/spec/${name}:${index + 1} 指向 ${path}，但该文件不存在`)
           continue
         }
