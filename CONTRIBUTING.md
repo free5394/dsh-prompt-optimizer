@@ -76,13 +76,13 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 
 ## 评审
 
-代码评审（`/code-review`）分 Standards 与 Spec 两轴，评审方以本文件、`AGENTS.md` 与编码准则为规范来源。除既有规范，判据须含：
+代码评审（`/code-review`）分 Standards 与 Spec 两轴，评审方以本文件、`AGENTS.md` 与 `~/.agents/docs/coding-guidelines.md` 为规范来源。除既有规范，判据须含：
 
 - **测试区分度**：新增或修改的测试必须能区分它声称覆盖的生产改动——回退该改动（注释掉新增分支/字段）后，对应测试应转红；回退后仍绿说明该用例只测了既有行为，需改断言入口或补用例。属判断项，由评审人看 diff 判定，不做机械门禁。
 
 ## 门禁自检
 
-`pnpm run probe:quality` 在 `.scratch/quality-probe/<pid>/` 里造夹具，逐层确认门禁真的拦得住，二十九项里任何一项不合预期就退出码 1：已格式化文件放行、未格式化文件被拦、`a == b` 被 `eqeqeq` 拦、`let` 被自动改成 `const`、正确类型被放行、类型错误被项目 `tsconfig` 拦、插件没加载的规则被自检拦、真实配置不被误判、`STYLES` 的 2 空格缩进放行、4 空格缩进被拦、文案键登记齐全时放行、未登记的新键被拦、漏进 `SERVER_EXTERNALS` 的宿主包被拦、值导入却标 optional peer 的宿主包被拦、一致声明被放行、真实仓库被放行、值再导出漏进 `SERVER_EXTERNALS` 被拦、仅类型再导出被放行、规格点名的源码路径不存在被拦、真实规格不被误判、at-rule 块内行跳过且块外仍检查（含字符串里的花括号不干扰深度）、有生效规则却缺 `plugins` 被拦、宿主包子路径声明齐全被放行、子路径缺 peer 被拦、`#L` 行号后缀可剥、「（未创建）」只放过紧邻路径、带「（未创建）」标记却文件已存在会被拦。夹具跑的是仓库自己的 `.prettierrc.json`、`.oxlintrc.json` 和继承根 `tsconfig.json` 的临时配置——验的是「配置能不能拦住问题」，不是工具自身的正确性。
+`pnpm run probe:quality` 在 `.scratch/quality-probe/<pid>/` 里造夹具，逐层确认门禁真的拦得住，三十项里任何一项不合预期就退出码 1：已格式化文件放行、未格式化文件被拦、`a == b` 被 `eqeqeq` 拦、`let` 被自动改成 `const`、正确类型被放行、类型错误被项目 `tsconfig` 拦、插件没加载的规则被自检拦、真实配置不被误判、`STYLES` 的 2 空格缩进放行、4 空格缩进被拦、文案键登记齐全时放行、未登记的新键被拦、漏进 `SERVER_EXTERNALS` 的宿主包被拦、值导入却标 optional peer 的宿主包被拦、一致声明被放行、真实仓库被放行、值再导出漏进 `SERVER_EXTERNALS` 被拦、仅类型再导出被放行、规格点名的源码路径不存在被拦、真实规格不被误判、at-rule 块内行跳过且块外仍检查（含字符串里的花括号不干扰深度）、有生效规则却缺 `plugins` 被拦、宿主包子路径声明齐全被放行、子路径缺 peer 被拦、`#L` 行号后缀可剥、「（未创建）」只放过紧邻路径、带「（未创建）」标记却文件已存在会被拦、标记仍在且文件确实不存在则放行。夹具跑的是仓库自己的 `.prettierrc.json`、`.oxlintrc.json` 和继承根 `tsconfig.json` 的临时配置——验的是「配置能不能拦住问题」，不是工具自身的正确性。
 
 三项仍无自动证据：`test` 与 `build`（输入是本仓库的测试与源码，造必失败的断言只能证明 `node --test` 自己会红）、`pre-commit` 只改暂存文件、CI 命令序列——后两条要真跑 git 提交，属集成行为，靠流程与 CI 现场保证。夹具全在 `.scratch/` 下（不入库；`.prettierignore` 忽略该目录，脚本用空的 `--ignore-path` 绕开），跑完自删。
 

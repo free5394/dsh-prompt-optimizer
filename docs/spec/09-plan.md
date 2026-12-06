@@ -73,7 +73,7 @@
 
 ### M5 客户端
 
-> 实现落位说明：状态机（含优化组、版本链、继续优化、历史恢复、倒计时与 STOPPING 过渡）并入 `src/shared/card.ts`；卡片界面（模板选择、方向输入、上下对照、版本条、继续优化模态框、历史优化区）并入 `src/client/Card.tsx`；组件级错误边界在 `src/client/ErrorBoundary.tsx`；i18n 在 `src/client/locale.ts`；SSE 解析在 `src/shared/sse.ts`。T-28/T-43/T-44 的产出未单独拆文件、内联在 `src/client/Card.tsx`，T-34 已建 `src/client/ErrorBoundary.tsx`。
+> 实现落位说明：状态机（含优化组、版本链、继续优化、历史恢复、`armCountdown`）并入 `src/shared/card.ts`；倒计时展示与卡片界面（模板选择、方向输入、上下对照、版本条、继续优化模态框、历史优化区）并入 `src/client/Card.tsx`；组件级错误边界在 `src/client/ErrorBoundary.tsx`；i18n 在 `src/client/locale.ts`；SSE 解析在 `src/shared/sse.ts`。T-28/T-43/T-44 的产出未单独拆文件、内联在 `src/client/Card.tsx`；T-34 的 ErrorBoundary 已建，HTTP 失败重试与非流式回退另行跟进。
 
 | 编号 | 任务                                                                             | 依赖                 | 产出                                                                       | 预估 |
 | ---- | -------------------------------------------------------------------------------- | -------------------- | -------------------------------------------------------------------------- | ---- |

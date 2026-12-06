@@ -56,8 +56,8 @@ function candidatePaths(line) {
     if (raw.endsWith('/')) continue
     // 免检标记只作用于紧跟其后的这一个 code span，不能顺手放过同一行里的真实路径。
     const trailingText = line.slice(match.index + match[0].length).split('`')[0]
-    const planned = PLANNED_MARKERS.some((marker) => trailingText.includes(marker))
-    found.push({ path: raw.replace(LINE_SUFFIX, ''), planned })
+    const marker = PLANNED_MARKERS.find((item) => trailingText.includes(item))
+    found.push({ path: raw.replace(LINE_SUFFIX, ''), marker })
   }
   return found
 }
@@ -74,14 +74,15 @@ function main() {
     for (let index = 0; index < lines.length; index += 1) {
       const line = lines[index]
 
-      for (const { path, planned } of candidatePaths(line)) {
+      for (const { path, marker } of candidatePaths(line)) {
         const full = join(repoRoot, path)
         const exists = existsSync(full)
-        if (planned) {
+        const isFile = exists && statSync(full).isFile()
+        if (marker !== undefined) {
           // 计划标记却文件已存在：实现已落地、标记过期，必须回收。
-          if (exists && statSync(full).isFile()) {
+          if (isFile) {
             problems.push(
-              `docs/spec/${name}:${index + 1} 把 ${path} 标为（未创建）/（计划），但该文件已存在；请移除标记`,
+              `docs/spec/${name}:${index + 1} 把 ${path} 标为${marker}，但该文件已存在；请移除该标记`,
             )
           }
           continue
@@ -91,7 +92,7 @@ function main() {
           continue
         }
         // 目录引用（如 `src/client`）不是源码文件，不算一处检查项。
-        if (!statSync(full).isFile()) continue
+        if (!isFile) continue
         checked += 1
       }
     }
@@ -100,8 +101,8 @@ function main() {
   if (problems.length > 0) {
     for (const problem of problems) console.error(`[check-spec-paths] ${problem}`)
     console.error(
-      '[check-spec-paths] 规格与代码布局漂移了：把路径改成实际位置，' +
-        '或给尚未创建的计划路径加「（未创建）」标记。',
+      '[check-spec-paths] 规格与代码布局漂移了：路径不存在就改成实际位置（确实尚未创建才加「（未创建）」标记）；' +
+        '带「（未创建）」/「（计划）」标记但文件已存在的，请移除该标记。',
     )
     process.exit(1)
   }
