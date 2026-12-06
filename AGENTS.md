@@ -1,5 +1,9 @@
 # AGENTS.md
 
+## 仓库现状（导航）
+
+- 产品已进入实现阶段：实现见 `src/` 与下方「代码地图」，行为规格见 `docs/spec/`（活文档，需随代码回写），单次任务规格见 `docs/specs/`。新开 worktree 先 `pnpm install` 再跑门禁。
+
 ## Git 与分支纪律
 
 - `main` 受 ruleset `protect-main` 保护：禁止 force push、禁止删除、要求线性历史；普通快进推送仍允许。
