@@ -18,13 +18,12 @@
 | `stream`            | `boolean`        | `true`                                | —                                                                                           | 每次请求时                   | FR-14    |
 | `modelOverride`     | `string \| null` | `null`                                | 形如 `provider/model`；`null` 表示使用会话默认模型                                          | 每次请求时                   | FR-22    |
 | `countdownSeconds`  | `number`         | `5`                                   | `0–60` 的整数；`0` = 立即开始                                                               | 打开卡片时读取一次，不热更新 | FR-33    |
-| `autoStart`         | `boolean`        | `true`                                | —                                                                                           | 打开卡片时读取一次，不热更新 | FR-34    |
 
 **校验规则**：
 
 - 数值越界由 schemastery 在保存时拒绝，并在设置页显示范围提示。
-- `countdownSeconds` 与 `autoStart` 同时满足「打开即发起」的条件是：`autoStart === true && countdownSeconds === 0`。
-- 倒计时与 `autoStart` 只在打开卡片时决定首次请求；`DONE` 态点「开始优化」新建组时**不再倒计时**，直接发起。
+- `countdownSeconds` 决定首次打开是否倒计时：`0` 表示立即开始，`>0` 进入倒计时。
+- 倒计时只在首次打开时有；`DONE` 态点「开始优化」新建组时**不再倒计时**，直接发起。
 - 卡片内不提供任何配置修改入口（D-11）。
 
 ## 2. 客户端卡片状态模型（仅说明）
