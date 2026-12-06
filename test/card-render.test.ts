@@ -746,8 +746,8 @@ function findButtonIn(root: ParentNode, label: string): HTMLButtonElement | unde
   return [...root.querySelectorAll('button')].find((button) => button.textContent === label)
 }
 
-/** 连续新建 count 个优化组（每组一个 v1），返回累计请求计数。 */
-async function mountWithGroups(count: number, translate: Translate = t, onClose?: () => void) {
+/** 让优化请求按调用次序返回「结果 1/2/3…」，返回累计请求计数读取器。 */
+function stubSequentialResults() {
   let call = 0
   stubFetch(() => {
     call += 1
@@ -755,6 +755,12 @@ async function mountWithGroups(count: number, translate: Translate = t, onClose?
       jsonResponse({ requestId: `r${call}`, text: `结果 ${call}`, durationMs: 1 }),
     )
   })
+  return { callCount: () => call }
+}
+
+/** 连续新建 count 个优化组（每组一个 v1），返回累计请求计数。 */
+async function mountWithGroups(count: number, translate: Translate = t, onClose?: () => void) {
+  const seq = stubSequentialResults()
   await mount('把这句话改得更礼貌', {
     t: translate,
     ...(onClose === undefined ? {} : { onClose }),
@@ -776,7 +782,7 @@ async function mountWithGroups(count: number, translate: Translate = t, onClose?
       `第 ${index + 1} 组完成`,
     )
   }
-  return { callCount: () => call }
+  return seq
 }
 
 test('历史区默认折叠，展开可见多组且顺序与标识正确', async () => {
@@ -808,14 +814,8 @@ test('历史区默认折叠，展开可见多组且顺序与标识正确', async
 
 test('历史组只读：可查看并复制任意版本，无替换/继续优化', async () => {
   const clipboard = stubClipboard()
+  const seq = stubSequentialResults()
   try {
-    let call = 0
-    stubFetch(() => {
-      call += 1
-      return Promise.resolve(
-        jsonResponse({ requestId: `r${call}`, text: `结果 ${call}`, durationMs: 1 }),
-      )
-    })
     await mount('把这句话改得更礼貌', { t: tZh })
     await waitFor(
       () => document.querySelector('select option[value="user-basic"]') !== null,
@@ -886,13 +886,13 @@ test('历史组只读：可查看并复制任意版本，无替换/继续优化'
     })
     assert.equal(clipboard.writes.at(-1), '结果 2', '可复制历史 v2 全文')
 
-    assert.equal(call, 3, '历史查看与复制不应重发请求')
+    assert.equal(seq.callCount(), 3, '历史查看与复制不应重发请求')
   } finally {
     clipboard.restore()
   }
 })
 
-test('关闭卡片清空优化组与历史并触发 onClose', async () => {
+test('关闭卡片触发 onClose 并移除历史与结果 DOM（清空由状态层单测覆盖）', async () => {
   let closed = 0
   await mountWithGroups(2, t, () => {
     closed += 1
@@ -902,6 +902,45 @@ test('关闭卡片清空优化组与历史并触发 onClose', async () => {
     findButton('action.close')?.click()
   })
   assert.equal(closed, 1, '应触发 onClose')
-  assert.equal(document.querySelector('#dsh-po-history'), null, '历史区应清空')
-  assert.equal(document.querySelectorAll('.dsh-po-group-title').length, 0, '优化组标题应清空')
+  assert.equal(document.querySelector('#dsh-po-history'), null, '历史区应移除')
+  assert.equal(document.querySelectorAll('.dsh-po-group-title').length, 0, '结果区应移除')
+})
+
+test('恢复历史组为当前：原当前组进历史、标题与选中同步', async () => {
+  await mountWithGroups(2, tZh)
+  const details = document.querySelector<HTMLDetailsElement>('#dsh-po-history')
+  assert.ok(details !== null, '应有历史区')
+  await act(async () => {
+    details.querySelector('summary')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })
+  // 初始：当前为优化组 2，历史为优化组 1。
+  assert.equal(
+    document
+      .querySelector('.dsh-po-compare .dsh-po-group-title span')
+      ?.textContent?.includes('优化组 2'),
+    true,
+    '当前应为优化组 2',
+  )
+  const restore = findButtonIn(details, tZh('history.restore'))
+  assert.ok(restore !== undefined, '历史组应有恢复为当前')
+  await act(async () => {
+    restore.click()
+  })
+  // 恢复后：当前变优化组 1，结果为其 v1；原当前组（优化组 2）进入历史。
+  assert.equal(
+    document
+      .querySelector('.dsh-po-compare .dsh-po-group-title span')
+      ?.textContent?.includes('优化组 1'),
+    true,
+    '恢复后当前应为优化组 1',
+  )
+  assert.equal(
+    document.querySelector('pre.dsh-po-preview--result')?.textContent,
+    '结果 1',
+    '恢复后展示优化组 1 的结果',
+  )
+  const historyLabels = [
+    ...document.querySelectorAll('#dsh-po-history .dsh-po-group-title span'),
+  ].map((node) => node.textContent)
+  assert.deepEqual(historyLabels, ['优化组 2'], '原当前组进入历史')
 })
