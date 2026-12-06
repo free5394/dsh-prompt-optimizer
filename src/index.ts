@@ -2,7 +2,7 @@
  * 服务端插件入口。
  *
  * 承担五件事：
- * 1. 提供 7 项配置的 schemastery 描述，让宿主设置页能渲染并持久化默认值；
+ * 1. 提供 6 项配置的 schemastery 描述，让宿主设置页能渲染并持久化默认值；
  * 2. 注册 `GET /templates`、`POST /reload`、`POST /optimize` 三条业务路由；
  * 3. 保留 issue #1 的两条只读契约探针路由；
  * 4. 注册模型工具 `optimize_prompt`，与 `/optimize` 共用一条优化管线；
@@ -80,7 +80,7 @@ export const PROBE_STREAM_PATH = '/dsh-prompt-optimizer/probe/stream'
 /** 配置类型与 {@link PromptOptimizerConfig} 同形；单独声明便于宿主生成表单。 */
 export type Config = PromptOptimizerConfig
 
-/** 七项配置的 schemastery 描述；默认值来自共享常量。 */
+/** 六项配置的 schemastery 描述；默认值来自共享常量。 */
 export const Config = z.object({
   defaultTemplateId: z
     .string()
@@ -114,12 +114,7 @@ export const Config = z.object({
     .min(0)
     .max(60)
     .default(CONFIG_DEFAULTS.countdownSeconds)
-    .description('「开始优化」的默认倒计时秒数')
-    .volatile(),
-  autoStart: z
-    .boolean()
-    .default(CONFIG_DEFAULTS.autoStart)
-    .description('打开卡片后是否自动开始倒计时')
+    .description('首次打开卡片时的倒计时秒数')
     .volatile(),
 })
 

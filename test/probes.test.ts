@@ -51,7 +51,7 @@ describe('draftsMatch', () => {
 })
 
 describe('CONFIG_DEFAULTS', () => {
-  it('七项默认值与规格一致', () => {
+  it('六项默认值与规格一致', () => {
     assert.deepEqual(CONFIG_KEYS, [
       'defaultTemplateId',
       'templateDir',
@@ -59,7 +59,6 @@ describe('CONFIG_DEFAULTS', () => {
       'stream',
       'modelOverride',
       'countdownSeconds',
-      'autoStart',
     ])
     assert.deepEqual(CONFIG_DEFAULTS, {
       defaultTemplateId: 'user-basic',
@@ -68,7 +67,6 @@ describe('CONFIG_DEFAULTS', () => {
       stream: true,
       modelOverride: null,
       countdownSeconds: 5,
-      autoStart: true,
     })
   })
 })

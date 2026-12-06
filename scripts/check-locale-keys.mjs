@@ -12,8 +12,9 @@
  * 1. `zh` 的每个键必须在 `06-ui.md` 里出现过，或在 `BASELINE` 里（历史缺口）。
  *    新增键不得进 `BASELINE`——那是「旧账」名单，不是许可名单。
  * 2. `zh` 与 `en` 的键集合必须一致：只加一边，另一个语言会静默回退。
- * 3. 文档里有、`zh` 里没有的键只提示、不算失败：那是尚未实现的票（迭代、版本条
- *    等），提前把文案定下来是规格的正常做法。
+ * 3. 文档里有、`zh` 里没有的键：默认提示；但只允许出现在 `PENDING_ALLOWLIST`
+ *    （冻结的「尚未实现」名单）里。出现新的文档独有键即失败——否则退役一个键、只从
+ *    locale 删掉而忘了删规格行，会以「pending」名义静默留在规格里（#49 实测）。
  *
  * 不覆盖：同一键在两种语言里的措辞差异，以及文档表格里非键名的字面量。
  */
@@ -52,14 +53,12 @@ const BASELINE = new Set([
   'card.close',
   'config.conflict',
   'config.failed',
-  'config.field.autoStart',
   'config.field.countdownSeconds',
   'config.field.defaultTemplateId',
   'config.field.maxInputChars',
   'config.field.modelOverride',
   'config.field.stream',
   'config.field.templateDir',
-  'config.hint.autoStart',
   'config.hint.countdownSeconds',
   'config.hint.defaultTemplateId',
   'config.hint.maxInputChars',
@@ -85,6 +84,24 @@ const BASELINE = new Set([
   'state.ready',
   'state.stillGenerating',
   'state.waiting',
+])
+
+/**
+ * 冻结的「文档里有、locale 里还没有」名单。
+ *
+ * 这些是规格提前定稿、实现尚未落地的键（或文档引用的代码标识），属于已知欠账。
+ * 只有这份名单内的文档独有键允许存在；出现新的即失败，防止「退役一个键、只删
+ * locale 不删规格行」悄悄滑进 pending。名单里的键一旦进了 locale 或从文档消失，
+ * 会被 `stalePending` 提示删除。
+ */
+const PENDING_ALLOWLIST = new Set([
+  'conversation.input.left',
+  'document.body',
+  'done.text',
+  'plugins.bundle.config',
+  'settings.title',
+  'state.history',
+  'template.builtin',
 ])
 
 /**
@@ -140,6 +157,7 @@ function main() {
   const problems = []
   const pending = []
   const staleBaseline = []
+  const stalePending = []
 
   for (const key of zhKeys) {
     if (documented.has(key)) continue
@@ -149,7 +167,18 @@ function main() {
   for (const key of zhKeys) if (!enKeys.has(key)) problems.push(`${key}（zh 有、en 没有）`)
   for (const key of enKeys) if (!zhKeys.has(key)) problems.push(`${key}（en 有、zh 没有）`)
   for (const key of documented) if (!zhKeys.has(key)) pending.push(key)
+  // 文档独有键只允许出现在冻结名单里；否则退役键会借 pending 名义留在规格中。
+  for (const key of pending) {
+    if (!PENDING_ALLOWLIST.has(key)) {
+      problems.push(
+        `${key}（06-ui.md 有、zh 没有，且不在 PENDING_ALLOWLIST）：删掉这条文档键，或补中英文案`,
+      )
+    }
+  }
   for (const key of BASELINE) if (documented.has(key) || !zhKeys.has(key)) staleBaseline.push(key)
+  for (const key of PENDING_ALLOWLIST) {
+    if (zhKeys.has(key) || !documented.has(key)) stalePending.push(key)
+  }
 
   if (problems.length > 0) {
     for (const problem of problems) console.error(`[check-locale-keys] ${problem}`)
@@ -164,12 +193,17 @@ function main() {
   )
   if (pending.length > 0) {
     console.log(
-      `[check-locale-keys] 文档里另有 ${pending.length} 条尚未实现：${pending.join('、')}`,
+      `[check-locale-keys] 文档里另有 ${pending.length} 条尚未实现（均在 PENDING_ALLOWLIST）：${pending.join('、')}`,
     )
   }
   if (staleBaseline.length > 0) {
     console.log(
       `[check-locale-keys] BASELINE 里这几条已经不需要了，可以删：${staleBaseline.join('、')}`,
+    )
+  }
+  if (stalePending.length > 0) {
+    console.log(
+      `[check-locale-keys] PENDING_ALLOWLIST 里这几条已经落地或不再出现，可以删：${stalePending.join('、')}`,
     )
   }
 }

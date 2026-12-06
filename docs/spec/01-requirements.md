@@ -66,13 +66,13 @@
 
 ### 2.5 系统集成
 
-| 编号  | 需求                                                                                                                                       | 优先级 |
-| ----- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------ |
-| FR-22 | 向模型注册工具 `optimize_prompt`，参数为 `prompt`、`mode`、`templateId?`、`direction?`                                                     | P0     |
-| FR-23 | 工具与 HTTP 接口共用同一模板库与同一模型调用实现                                                                                           | P1     |
-| FR-24 | 设置页展示 **7 个**配置项：`defaultTemplateId`、`templateDir`、`maxInputChars`、`stream`、`modelOverride`、`countdownSeconds`、`autoStart` | P1     |
-| FR-25 | 提供中英双语 locale，覆盖插件标题、描述与全部界面文案                                                                                      | P1     |
-| FR-26 | 提供插件图标（`./icon` 导出，≤ 256 KiB）                                                                                                   | P2     |
+| 编号  | 需求                                                                                                                          | 优先级 |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------- | ------ |
+| FR-22 | 向模型注册工具 `optimize_prompt`，参数为 `prompt`、`mode`、`templateId?`、`direction?`                                        | P0     |
+| FR-23 | 工具与 HTTP 接口共用同一模板库与同一模型调用实现                                                                              | P1     |
+| FR-24 | 设置页展示 **6 个**配置项：`defaultTemplateId`、`templateDir`、`maxInputChars`、`stream`、`modelOverride`、`countdownSeconds` | P1     |
+| FR-25 | 提供中英双语 locale，覆盖插件标题、描述与全部界面文案                                                                         | P1     |
+| FR-26 | 提供插件图标（`./icon` 导出，≤ 256 KiB）                                                                                      | P2     |
 
 ### 2.6 错误处理
 

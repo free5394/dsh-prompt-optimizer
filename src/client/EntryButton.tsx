@@ -144,7 +144,6 @@ function EntryButtonView({
     defaultTemplateId: CONFIG_DEFAULTS.defaultTemplateId,
     stream: CONFIG_DEFAULTS.stream,
     countdownSeconds: CONFIG_DEFAULTS.countdownSeconds,
-    autoStart: CONFIG_DEFAULTS.autoStart,
   }
 
   return (
@@ -198,7 +197,6 @@ function EntryButtonView({
             maxInputChars={runtime.maxInputChars}
             streaming={runtime.stream}
             countdownSeconds={runtime.countdownSeconds}
-            autoStart={runtime.autoStart}
             onClose={() => setSnapshot(null)}
           />
         </ErrorBoundary>

@@ -54,7 +54,6 @@ function readRuntimeConfig(ctx: ClientContext): RuntimeConfig {
     defaultTemplateId: CONFIG_DEFAULTS.defaultTemplateId,
     stream: CONFIG_DEFAULTS.stream,
     countdownSeconds: CONFIG_DEFAULTS.countdownSeconds,
-    autoStart: CONFIG_DEFAULTS.autoStart,
   }
   try {
     const handle = ctx.configForms?.get<Record<string, unknown>>('dsh-prompt-optimizer')
@@ -72,7 +71,6 @@ function readRuntimeConfig(ctx: ClientContext): RuntimeConfig {
         typeof value.countdownSeconds === 'number'
           ? value.countdownSeconds
           : fallback.countdownSeconds,
-      autoStart: typeof value.autoStart === 'boolean' ? value.autoStart : fallback.autoStart,
     }
   } catch {
     return fallback

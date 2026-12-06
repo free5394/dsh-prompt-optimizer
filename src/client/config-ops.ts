@@ -18,7 +18,7 @@ export interface FieldSpec {
 /**
  * 表单渲染的字段；顺序同时决定渲染顺序与写操作顺序。
  *
- * 顺序与 `docs/spec/06-ui.md` §11 的 7 项设置一致。`countdownSeconds`、`autoStart`
+ * 顺序与 `docs/spec/06-ui.md` §11 的 6 项设置一致。`countdownSeconds`
  * 由卡片首次打开时的倒计时接线消费：改动后下次打开卡片生效，无需重启。
  */
 export const FIELDS: readonly FieldSpec[] = [
@@ -28,7 +28,6 @@ export const FIELDS: readonly FieldSpec[] = [
   { key: 'stream', kind: 'toggle' },
   { key: 'modelOverride', kind: 'text' },
   { key: 'countdownSeconds', kind: 'number', min: 0, max: 60 },
-  { key: 'autoStart', kind: 'toggle' },
 ]
 
 /** 草稿：文本字段存字符串，开关存布尔。 */
@@ -109,7 +108,6 @@ export function configFromValues(
     stream: typeof values.stream === 'boolean' ? values.stream : fallback.stream,
     modelOverride: normalizedModel,
     countdownSeconds: count('countdownSeconds'),
-    autoStart: typeof values.autoStart === 'boolean' ? values.autoStart : fallback.autoStart,
   }
 }
 

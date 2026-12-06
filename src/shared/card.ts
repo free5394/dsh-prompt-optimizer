@@ -70,7 +70,6 @@ export interface CardState {
   readonly snapshot: DraftSnapshot
   readonly templateId: string
   readonly mode: OptimizeMode
-  readonly direction: string
   readonly templates: readonly TemplateSummary[]
   readonly groups: readonly OptimizationGroup[]
   readonly activeGroupId?: string
@@ -90,7 +89,6 @@ export type CardEvent =
   | { readonly type: 'templates'; readonly templates: readonly TemplateSummary[] }
   | { readonly type: 'template'; readonly templateId: string }
   | { readonly type: 'mode'; readonly mode: OptimizeMode }
-  | { readonly type: 'direction'; readonly direction: string }
   | { readonly type: 'start'; readonly request: OptimizeRequestBody; readonly at: number }
   /** DONE 继续优化：在当前组追加版本；`request` 的 prompt 为选中版本全文。 */
   | { readonly type: 'iterate'; readonly request: OptimizeRequestBody; readonly at: number }
@@ -128,7 +126,6 @@ export function createCardState(
     snapshot,
     templateId: config.templateId,
     mode: config.mode,
-    direction: '',
     templates: [],
     groups: [],
     streamBuffer: '',
@@ -230,10 +227,8 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
       return { ...state, templateId: event.templateId }
     case 'mode':
       return { ...state, mode: event.mode }
-    case 'direction':
-      return { ...state, direction: event.direction }
     case 'start': {
-      // 倒计时归零或「立即开始」时也允许从 COUNTDOWN 直接进入 RUNNING。
+      // 倒计时归零后从 COUNTDOWN 直接进入 RUNNING（倒计时只由首次打开布防）。
       if (!canStart(state) && state.phase !== 'countdown') return state
       const previous = activeGroup(state)
       return {
@@ -354,9 +349,13 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
     case 'replaced':
       return { ...state, replacedAt: event.at }
     case 'close':
+      // 关闭即丢弃全部优化组、版本与历史（TC-65）。卡片本身也会被卸载，
+      // 这里显式清空是为了让「关闭清空」在状态层可断言，不依赖卸载时机。
       return {
         ...state,
         phase: 'closed',
+        groups: [],
+        activeGroupId: undefined,
         streamBuffer: '',
         pendingRun: undefined,
         requestId: undefined,
