@@ -99,9 +99,9 @@ function main() {
     console.error('[check-spec-config] 03-data-model.md 找不到「## 1. 配置项」小节')
     process.exit(1)
   }
-  problems.push(...diff('03-data-model §1', tableKeys(sec1, /^\|\s*`([a-zA-Z0-9]+)`/), keys))
+  problems.push(...diff('03-data-model §1', tableKeys(sec1, /^\|\s*`([A-Za-z0-9_-]+)`/), keys))
 
-  // 01 需求 FR-24（存在则校验）
+  // 01 需求 FR-24（存在则校验；文件存在但缺 FR-24 行即失败）
   const requirements = readOrNull(join(repoRoot, 'docs', 'spec', '01-requirements.md'))
   if (requirements !== null) {
     const fr24 = requirements.split('\n').find((line) => /^\|\s*FR-24\s*\|/.test(line))
@@ -109,13 +109,13 @@ function main() {
       console.error('[check-spec-config] 01-requirements.md 找不到 FR-24 行')
       process.exit(1)
     }
-    const listed = [...fr24.matchAll(/`([a-zA-Z0-9]+)`/g)]
+    const listed = [...fr24.matchAll(/`([A-Za-z0-9_-]+)`/g)]
       .map((m) => m[1])
       .filter((token) => /^[a-z]/.test(token))
     problems.push(...diff('01-requirements FR-24', listed, keys))
   }
 
-  // 06 UI §11 设置页（存在则校验）
+  // 06 UI §11 设置页（存在则校验；文件存在但缺 §11 小节即失败）
   const ui = readOrNull(join(repoRoot, 'docs', 'spec', '06-ui.md'))
   if (ui !== null) {
     const sec11 = section(ui, '## 11. 设置页')
@@ -123,7 +123,9 @@ function main() {
       console.error('[check-spec-config] 06-ui.md 找不到「## 11. 设置页」小节')
       process.exit(1)
     }
-    problems.push(...diff('06-ui §11', tableKeys(sec11, /^\|\s*\d+\s*\|\s*`([a-zA-Z0-9]+)`/), keys))
+    problems.push(
+      ...diff('06-ui §11', tableKeys(sec11, /^\|\s*\d+\s*\|\s*`([A-Za-z0-9_-]+)`/), keys),
+    )
   }
 
   if (problems.length > 0) {
