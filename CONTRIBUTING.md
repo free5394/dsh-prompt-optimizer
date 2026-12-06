@@ -76,9 +76,7 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 
 ## 评审
 
-代码评审（`/code-review`）分 Standards 与 Spec 两轴，评审方以本文件、`AGENTS.md` 与 `~/.agents/docs/coding-guidelines.md` 为规范来源。除既有规范，判据须含：
-
-- **测试区分度**：新增或修改的测试必须能区分它声称覆盖的生产改动——回退该改动（注释掉新增分支/字段）后，对应测试应转红；回退后仍绿说明该用例只测了既有行为，需改断言入口或补用例。属判断项，由评审人看 diff 判定，不做机械门禁。
+代码评审（`/code-review`）分 Standards 与 Spec 两轴。判断类标准（含测试区分度）集中在根目录 `CODING_STANDARDS.md`；机器可判定的部分由 `lint` 与 `verify` 覆盖，不在那里重复。
 
 ## 门禁自检
 
