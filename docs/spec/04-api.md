@@ -288,7 +288,6 @@ X-Accel-Buffering: no
 | `stream`            | 客户端默认流式开关（请求体 `stream` 优先） |
 | `modelOverride`     | 模型解析覆盖项                             |
 | `countdownSeconds`  | 仅客户端使用，接口层不读取                 |
-| `autoStart`         | 仅客户端使用，接口层不读取                 |
 
 ## 9. 包清单契约
 
