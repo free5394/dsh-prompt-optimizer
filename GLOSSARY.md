@@ -20,7 +20,7 @@ _Avoid_: 原文、初始值、input。
 
 ## 卡片相位（CardPhase）
 
-卡片在 `empty` / `ready` / `running` / `done` / `error` / `closed` 之间的取值（`src/shared/card.ts:12`）。由纯函数 reducer 迁移，界面只派发事件、渲染结果。
+卡片在 `empty` / `ready` / `countdown` / `running` / `stopping` / `done` / `error` / `closed` 八个相位之间的取值（`src/shared/card.ts:12`）。由纯函数 reducer 迁移，界面只派发事件、渲染结果。
 
 _Avoid_: 状态（单独使用时指 `CardState` 整体）、模式（那是 `OptimizeMode`）。
 
@@ -41,6 +41,12 @@ _Avoid_: 迭代结果、副本、第 N 次。
 复制、替换回输入框、继续优化三个动作共同的作用对象（`src/shared/card.ts:103`）。ADR-007：结果只读，动作统一基于选中版本。
 
 _Avoid_: 当前结果、激活版本。
+
+## 历史优化（History）
+
+当前组之外的已完成优化组：`groups` 中 `id !== activeGroupId` 的那些组。默认折叠展示，可展开查看、可「恢复为当前」；「折叠上一次结果」即把上一次的当前优化组移入历史并默认收起，不是新状态或新结构。
+
+_Avoid_: 历史记录、旧结果、备份组、归档。
 
 ## 优化模式（OptimizeMode）
 
