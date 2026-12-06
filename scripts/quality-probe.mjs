@@ -52,6 +52,7 @@ const bins = {
   localeGate: join(repoRoot, 'scripts', 'check-locale-keys.mjs'),
   hostDepsGate: join(repoRoot, 'scripts', 'check-host-deps.mjs'),
   specPathsGate: join(repoRoot, 'scripts', 'check-spec-paths.mjs'),
+  specConfigGate: join(repoRoot, 'scripts', 'check-spec-config.mjs'),
 }
 
 function run(bin, args) {
@@ -209,6 +210,25 @@ function main() {
     `exit=${localeNewRun.status}`,
   )
 
+  // 新：文档独有、又不在 PENDING_ALLOWLIST 的键必须拦下——退役键别借 pending 混过去
+  const localeDocGhost = fixture(
+    'docs-ghost.md',
+    '| `a.b` | 中文 | English |\n| `a.ghost` | 幽灵 | Ghost |\n',
+  )
+  const localeGhostRun = run(bins.localeGate, [
+    '--zh',
+    localeZhOk,
+    '--en',
+    localeEnOk,
+    '--doc',
+    localeDocGhost,
+  ])
+  check(
+    '文案键层拦下「文档独有且不在白名单的新键」',
+    localeGhostRun.status !== 0 && /a\.ghost/.test(localeGhostRun.output),
+    `exit=${localeGhostRun.status}`,
+  )
+
   // 13–18. 宿主包一致性：optional peer、漏 external、值再导出、仅类型再导出，各造一次
   const hostDepsFixture = (
     name,
@@ -312,6 +332,47 @@ function main() {
 
   const specPathsReal = run(bins.specPathsGate, [])
   check('规格路径检查放行真实仓库', specPathsReal.status === 0, `exit=${specPathsReal.status}`)
+
+  // 29–30. 规格配置项漂移：03 §1 / FR-24 / 06 §11 与 CONFIG_KEYS 不一致必须拦下
+  const specConfigFixture = (name, { drift }) => {
+    const dir = join(workDir, name)
+    mkdirSync(join(dir, 'src', 'shared'), { recursive: true })
+    mkdirSync(join(dir, 'docs', 'spec'), { recursive: true })
+    writeFileSync(
+      join(dir, 'src', 'shared', 'config.ts'),
+      "export const CONFIG_KEYS = ['alpha', 'beta'] as const\n",
+      'utf8',
+    )
+    const tableRows = drift ? '| `alpha` |\n| `ghost` |\n' : '| `alpha` |\n| `beta` |\n'
+    writeFileSync(
+      join(dir, 'docs', 'spec', '03-data-model.md'),
+      `# 03\n\n## 1. 配置项（Config）\n\n| 键 |\n| - |\n${tableRows}\n## 2. 其它\n`,
+      'utf8',
+    )
+    writeFileSync(
+      join(dir, 'docs', 'spec', '01-requirements.md'),
+      '| FR-24 | 设置页展示两项：`alpha`、`beta` | P1 |\n',
+      'utf8',
+    )
+    const uiRows = drift ? '| 1 | `alpha` |\n' : '| 1 | `alpha` |\n| 2 | `beta` |\n'
+    writeFileSync(
+      join(dir, 'docs', 'spec', '06-ui.md'),
+      `# 06\n\n## 11. 设置页\n\n| 顺序 | 键 |\n| - | - |\n${uiRows}\n## 12. 其它\n`,
+      'utf8',
+    )
+    return dir
+  }
+
+  const specConfigDrift = specConfigFixture('spec-config-drift', { drift: true })
+  const specConfigDriftRun = run(bins.specConfigGate, ['--root', specConfigDrift])
+  check(
+    '规格配置项检查拦下「与 CONFIG_KEYS 不一致」',
+    specConfigDriftRun.status !== 0 && /ghost/.test(specConfigDriftRun.output),
+    `exit=${specConfigDriftRun.status}`,
+  )
+
+  const specConfigReal = run(bins.specConfigGate, [])
+  check('规格配置项检查放行真实仓库', specConfigReal.status === 0, `exit=${specConfigReal.status}`)
 
   // 21–22. at-rule 块内跳过，块外继续检查：一行 @media 不能关掉整份文件的缩进检查
   const stylesMedia = fixture(
