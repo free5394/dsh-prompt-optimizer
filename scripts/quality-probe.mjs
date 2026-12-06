@@ -21,6 +21,8 @@
  * 本身（造坏夹具证明拦得住、好夹具证明不误判）；第 19–20 项验 `scripts/check-spec-paths.mjs`；
  * 第 21–28 项补四个曾静默失效的分支：at-rule 块级跳过（含字符串花括号）、缺 `plugins`、
  * 宿主包子路径、规格路径的行号后缀与「（未创建）」粒度。
+ * 另补：文案键「文档独有且不在 PENDING_ALLOWLIST」、`check-spec-config.mjs` 规格配置项
+ * 一致性的正反两条。最终项数以运行输出的 `results.length` 为准。
  */
 
 import { spawnSync } from 'node:child_process'
@@ -333,7 +335,7 @@ function main() {
   const specPathsReal = run(bins.specPathsGate, [])
   check('规格路径检查放行真实仓库', specPathsReal.status === 0, `exit=${specPathsReal.status}`)
 
-  // 29–30. 规格配置项漂移：03 §1 / FR-24 / 06 §11 与 CONFIG_KEYS 不一致必须拦下
+  // 规格配置项漂移：03 §1 / FR-24 / 06 §11 与 CONFIG_KEYS 不一致必须拦下
   const specConfigFixture = (name, { drift }) => {
     const dir = join(workDir, name)
     mkdirSync(join(dir, 'src', 'shared'), { recursive: true })
