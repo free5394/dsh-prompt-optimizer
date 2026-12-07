@@ -20,7 +20,7 @@ _Avoid_: 原文、初始值、input。
 
 ## 卡片相位（CardPhase）
 
-卡片在 `empty` / `ready` / `countdown` / `running` / `stopping` / `done` / `error` / `closed` 八个相位之间的取值（`src/shared/card.ts` 的 `CardPhase`）。由纯函数 reducer 迁移，界面只派发事件、渲染结果。
+卡片在 `ready` / `countdown` / `running` / `stopping` / `done` / `error` / `closed` 七个相位之间的取值（`src/shared/card.ts` 的 `CardPhase`）。空草稿由入口拦截、不进入卡片，故无 `empty` 相位；由纯函数 reducer 迁移，界面只派发事件、渲染结果。
 
 _Avoid_: 状态（单独使用时指 `CardState` 整体）、模式（那是 `OptimizeMode`）。
 
