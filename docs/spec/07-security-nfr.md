@@ -117,21 +117,18 @@
 | 构建体积   | `dist/` ≤ 200 KB（NFR-10）             | 零第三方运行时依赖；图标内联 SVG；不引入 markdown/高亮库                         |
 | 运行时依赖 | 仅宿主提供的 React 与 `@deepseek-ai/*` | `peerDependencies` 声明，打包时 external                                         |
 | 模板列表   | ≤ 50 个模板时首屏 < 50 ms              | 内存索引，按 mtime 决定是否重扫                                                  |
-| 流式渲染   | 每帧 ≤ 16 ms                           | 增量文本按 `requestAnimationFrame` 合并刷新，避免每 token 重渲染                 |
-| 长文本     | 20000 字符下卡片不卡顿                 | 结果区滚动容器 + `content-visibility: auto`；不做语法高亮                        |
-| 倒计时     | 误差 ≤ 200 ms（NFR-11）                | 基于 `performance.now()` 计算截止时间，`setInterval(250ms)` 刷新显示             |
+| 流式渲染   | 每帧 ≤ 16 ms                           | 实现手段不限（增量文本合并刷新即可，不要求特定 API）                             |
+| 长文本     | 20000 字符下卡片不卡顿                 | 结果区滚动容器；不做语法高亮                                                     |
+| 倒计时     | 误差 ≤ 200 ms（NFR-11）                | 以截止时间戳重算剩余整秒，不依赖 tick 累加                                       |
 | 内存       | 关闭卡片后无引用泄漏                   | 清空全部优化组/版本链；清理计时器、`AbortController`、`ResizeObserver`、事件监听 |
 
 ## 10. 日志规范
 
-| 级别    | 场景                    | 字段                                                                                  |
-| ------- | ----------------------- | ------------------------------------------------------------------------------------- |
-| `debug` | 模板扫描、配置读取      | `event`, `templateCount`, `userTemplateCount`, `durationMs`                           |
-| `info`  | 一次优化开始/结束       | `requestId`, `templateId`, `mode`, `inputChars`, `outputChars`, `durationMs`, `model` |
-| `warn`  | 用户模板被跳过、id 冲突 | `file`, `reason`, `templateId`                                                        |
-| `error` | 模型失败、未预期异常    | `requestId`, `code`, `message`（不含原文与结果）, `stack`（仅 debug 构建）            |
+本期只实现 `warn` 级别（模板文件被跳过、模板 id 冲突），字段 `file`、`reason`、`templateId`。
 
-**禁止**：日志中出现 `prompt`、`originalPrompt`、`result`、`text` 等正文字段；如需关联，记录 `sha256(text).slice(0,8)` 前缀，且仅在 `debug` 级别。
+`debug` / `info` / `error` 三个级别与结构化字段（`requestId`、`inputChars`、`durationMs`、`model`、`stack`）登记为后续增强，当前未实现。
+
+**禁止**：日志中出现 `prompt`、`originalPrompt`、`result`、`text` 等正文字段（任何级别）。
 
 ## 11. 威胁清单
 

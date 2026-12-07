@@ -56,6 +56,10 @@ const bins = {
   hostDepsGate: join(repoRoot, 'scripts', 'check-host-deps.mjs'),
   specPathsGate: join(repoRoot, 'scripts', 'check-spec-paths.mjs'),
   specConfigGate: join(repoRoot, 'scripts', 'check-spec-config.mjs'),
+  specCardStateGate: join(repoRoot, 'scripts', 'check-spec-card-state.mjs'),
+  specErrorsGate: join(repoRoot, 'scripts', 'check-spec-errors.mjs'),
+  docsCountsGate: join(repoRoot, 'scripts', 'check-docs-counts.mjs'),
+  jsdomPreloadGate: join(repoRoot, 'scripts', 'check-jsdom-preload.mjs'),
 }
 
 function run(bin, args) {
@@ -186,7 +190,7 @@ function main() {
   const stylesBadRun = run(bins.stylesGate, ['--file', stylesBad])
   check(
     '样式缩进层拦下 4 空格缩进',
-    stylesBadRun.status !== 0 && /第 3 行/.test(stylesBadRun.output),
+    stylesBadRun.status !== 0 && /color: red/.test(stylesBadRun.output),
     `exit=${stylesBadRun.status}`,
   )
 
@@ -230,6 +234,144 @@ function main() {
     '文案键层拦下「文档独有且不在白名单的新键」',
     localeGhostRun.status !== 0 && /a\.ghost/.test(localeGhostRun.output),
     `exit=${localeGhostRun.status}`,
+  )
+
+  // 值级比对：键对上但文案正文写错必须拦下——键集门禁看不见这种漂移
+  const docValueMismatch = fixture(
+    'docs-value-mismatch.md',
+    '## 7. 文案表\n\n| 键 | 中文 | 英文 |\n| --- | --- | --- |\n| `a.b` | 中文写错 | English |\n\n## 8. 样式约束\n',
+  )
+  const valueMismatchRun = run(bins.localeGate, [
+    '--zh',
+    localeZhOk,
+    '--en',
+    localeEnOk,
+    '--doc',
+    docValueMismatch,
+  ])
+  check(
+    '文案键层拦下「键对但文案正文不一致」',
+    valueMismatchRun.status !== 0 && /a\.b/.test(valueMismatchRun.output),
+    `exit=${valueMismatchRun.status}`,
+  )
+
+  const docValueOk = fixture(
+    'docs-value-ok.md',
+    '## 7. 文案表\n\n| 键 | 中文 | 英文 |\n| --- | --- | --- |\n| `a.b` | 中文 | English |\n\n## 8. 样式约束\n',
+  )
+  const valueOkRun = run(bins.localeGate, [
+    '--zh',
+    localeZhOk,
+    '--en',
+    localeEnOk,
+    '--doc',
+    docValueOk,
+  ])
+  check('文案键层放行「键与文案正文都一致」', valueOkRun.status === 0, `exit=${valueOkRun.status}`)
+
+  // 文档计数：CONTRIBUTING/AGENTS 里的手写计数必须与 package.json、probe 实际值一致
+  const countsRoot = join(workDir, 'counts-root')
+  mkdirSync(join(countsRoot, 'scripts'), { recursive: true })
+  writeFileSync(
+    join(countsRoot, 'package.json'),
+    JSON.stringify({
+      scripts: {
+        lint: 'node scripts/check-alpha.mjs && node scripts/check-beta.mjs',
+        verify: 'a && b && c',
+      },
+    }),
+    'utf8',
+  )
+  writeFileSync(
+    join(countsRoot, 'scripts', 'quality-probe.mjs'),
+    'function main() {\n  check("一", true)\n  check("二", true)\n  check("三", true)\n}\n',
+    'utf8',
+  )
+  // 计数只认顶部机器可读块，正文措辞随便改都不影响——夹具直接造这个块。
+  // 表里必须列出 lint 链的两个脚本，否则「表漏列」检查会拦下。
+  const countsContributing = (gates, probes, steps) =>
+    [
+      '# 贡献指南',
+      '',
+      `<!-- gate-counts: gates=${gates} probes=${probes} steps=${steps} -->`,
+      '',
+      '| 脚本 | 管什么 | 漏了会怎样 |',
+      '| --- | --- | --- |',
+      '| `check-alpha.mjs` | 甲 | 甲 |',
+      '| `check-beta.mjs` | 乙 | 乙 |',
+      '',
+    ].join('\n')
+  writeFileSync(join(countsRoot, 'CONTRIBUTING.md'), countsContributing(2, 3, 3), 'utf8')
+
+  const countsOkRun = run(bins.docsCountsGate, ['--root', countsRoot])
+  check('文档计数层放行一致的计数', countsOkRun.status === 0, `exit=${countsOkRun.status}`)
+
+  writeFileSync(join(countsRoot, 'CONTRIBUTING.md'), countsContributing(5, 3, 3), 'utf8')
+  const countsBadRun = run(bins.docsCountsGate, ['--root', countsRoot])
+  check(
+    '文档计数层拦下「门禁条数与 lint 链不符」',
+    countsBadRun.status !== 0 && /gates/.test(countsBadRun.output),
+    `exit=${countsBadRun.status}`,
+  )
+
+  writeFileSync(join(countsRoot, 'CONTRIBUTING.md'), countsContributing(2, 9, 3), 'utf8')
+  const countsProbeBadRun = run(bins.docsCountsGate, ['--root', countsRoot])
+  check(
+    '文档计数层拦下「探针项数与实际不符」',
+    countsProbeBadRun.status !== 0 && /probes/.test(countsProbeBadRun.output),
+    `exit=${countsProbeBadRun.status}`,
+  )
+
+  writeFileSync(join(countsRoot, 'CONTRIBUTING.md'), countsContributing(2, 3, 5), 'utf8')
+  const countsStepBadRun = run(bins.docsCountsGate, ['--root', countsRoot])
+  check(
+    '文档计数层拦下「verify 步数与 package.json 不符」',
+    countsStepBadRun.status !== 0 && /steps/.test(countsStepBadRun.output),
+    `exit=${countsStepBadRun.status}`,
+  )
+
+  // 缺块与「字段写坏」必须报不同的错，断言咬「找不到」才证明走的是缺块分支
+  writeFileSync(join(countsRoot, 'CONTRIBUTING.md'), '# 贡献指南\n\n没有计数块。\n', 'utf8')
+  const countsMissingRun = run(bins.docsCountsGate, ['--root', countsRoot])
+  check(
+    '文档计数层拦下「缺 gate-counts 块」',
+    countsMissingRun.status !== 0 && /找不到 gate-counts/.test(countsMissingRun.output),
+    `exit=${countsMissingRun.status}`,
+  )
+
+  // 字段顺序写反：解析不该依赖书写顺序，但缺字段要报「缺字段」而不是「找不到块」
+  writeFileSync(
+    join(countsRoot, 'CONTRIBUTING.md'),
+    countsContributing(2, 3, 3).replace(
+      '<!-- gate-counts: gates=2 probes=3 steps=3 -->',
+      '<!-- gate-counts: probes=3 gates=2 steps=3 -->',
+    ),
+    'utf8',
+  )
+  const countsReorderedRun = run(bins.docsCountsGate, ['--root', countsRoot])
+  check(
+    '文档计数层不因字段顺序写反而误报缺块',
+    countsReorderedRun.status === 0,
+    `exit=${countsReorderedRun.status}`,
+  )
+
+  // 门禁脚本表漏列某个脚本：行数对上但条目错位，必须拦下
+  const tableGap = [
+    '# 贡献指南',
+    '',
+    '<!-- gate-counts: gates=2 probes=3 steps=3 -->',
+    '',
+    '| 脚本 | 管什么 | 漏了会怎样 |',
+    '| --- | --- | --- |',
+    '| `check-alpha.mjs` | 甲 | 甲 |',
+    '',
+  ]
+  writeFileSync(join(countsRoot, 'CONTRIBUTING.md'), tableGap.join('\n'), 'utf8')
+  const countsTableGapRun = run(bins.docsCountsGate, ['--root', countsRoot])
+  check(
+    '文档计数层拦下「门禁脚本表漏列脚本」',
+    countsTableGapRun.status !== 0 && /check-beta\.mjs/.test(countsTableGapRun.output),
+    `exit=${countsTableGapRun.status}`,
   )
 
   // 13–18. 宿主包一致性：optional peer、漏 external、值再导出、仅类型再导出，各造一次
@@ -396,7 +538,7 @@ function main() {
   const stylesMediaTailRun = run(bins.stylesGate, ['--file', stylesMediaTail])
   check(
     '样式缩进层在 at-rule 之后仍拦下块外 4 空格',
-    stylesMediaTailRun.status !== 0 && /第 8 行/.test(stylesMediaTailRun.output),
+    stylesMediaTailRun.status !== 0 && /color: blue/.test(stylesMediaTailRun.output),
     `exit=${stylesMediaTailRun.status}`,
   )
 
@@ -407,7 +549,7 @@ function main() {
   const stylesMediaStringRun = run(bins.stylesGate, ['--file', stylesMediaString])
   check(
     '样式缩进层不被字符串里的花括号带偏 at-rule 深度',
-    stylesMediaStringRun.status !== 0 && /第 6 行/.test(stylesMediaStringRun.output),
+    stylesMediaStringRun.status !== 0 && /color: blue/.test(stylesMediaStringRun.output),
     `exit=${stylesMediaStringRun.status}`,
   )
 
@@ -484,7 +626,7 @@ function main() {
   const staleMarkerRun = run(bins.specPathsGate, ['--root', staleMarkerDir])
   check(
     '规格路径检查拦下「（未创建）标记但文件已存在」',
-    staleMarkerRun.status !== 0 && /已存在/.test(staleMarkerRun.output),
+    staleMarkerRun.status !== 0 && /src\/real\.ts/.test(staleMarkerRun.output),
     `exit=${staleMarkerRun.status}`,
   )
 
@@ -501,6 +643,144 @@ function main() {
     '规格路径检查放行「（未创建）且确实不存在」',
     plannedOkRun.status === 0,
     `exit=${plannedOkRun.status}`,
+  )
+
+  // 31–32. 规格状态模型：CardState 多出一个代码没有的字段要拦下，真实仓库放行
+  const cardStateDrift = join(workDir, 'spec-card-state-drift')
+  mkdirSync(join(cardStateDrift, 'docs', 'spec'), { recursive: true })
+  mkdirSync(join(cardStateDrift, 'src', 'shared'), { recursive: true })
+  const realSpec = readFileSync(join(repoRoot, 'docs', 'spec', '03-data-model.md'), 'utf8')
+  writeFileSync(
+    join(cardStateDrift, 'docs', 'spec', '03-data-model.md'),
+    realSpec.replace('  stopped?: boolean;', '  stopped?: boolean;\n  ghost?: string;'),
+    'utf8',
+  )
+  writeFileSync(
+    join(cardStateDrift, 'src', 'shared', 'card.ts'),
+    readFileSync(join(repoRoot, 'src', 'shared', 'card.ts'), 'utf8'),
+    'utf8',
+  )
+  const cardStateDriftRun = run(bins.specCardStateGate, ['--root', cardStateDrift])
+  check(
+    '规格状态模型拦下「规格字段与 card.ts 不一致」',
+    cardStateDriftRun.status !== 0 && /ghost/.test(cardStateDriftRun.output),
+    `exit=${cardStateDriftRun.status}`,
+  )
+
+  const cardStateReal = run(bins.specCardStateGate, [])
+  check('规格状态模型放行真实仓库', cardStateReal.status === 0, `exit=${cardStateReal.status}`)
+
+  // 33–34. 规格错误码数量：表行数与 ERROR_CODES 不一致要拦下，真实仓库放行
+  const errDrift = join(workDir, 'spec-errors-drift')
+  mkdirSync(join(errDrift, 'docs', 'spec'), { recursive: true })
+  mkdirSync(join(errDrift, 'src', 'shared'), { recursive: true })
+  writeFileSync(
+    join(errDrift, 'src', 'shared', 'errors.ts'),
+    "export const ERROR_CODES = ['E_A', 'E_B'] as const\n",
+    'utf8',
+  )
+  writeFileSync(
+    join(errDrift, 'docs', 'spec', '03-data-model.md'),
+    '# 03\n\n## 5. 错误码\n\n| 码 | HTTP |\n| - | - |\n| `E_A` | 400 |\n\n## 6. 其它\n',
+    'utf8',
+  )
+  const errDriftRun = run(bins.specErrorsGate, ['--root', errDrift])
+  check(
+    '规格错误码检查拦下「表行数与 ERROR_CODES 不一致」',
+    errDriftRun.status !== 0 && /ERROR_CODES/.test(errDriftRun.output),
+    `exit=${errDriftRun.status}`,
+  )
+
+  const errReal = run(bins.specErrorsGate, [])
+  check('规格错误码检查放行真实仓库', errReal.status === 0, `exit=${errReal.status}`)
+
+  // jsdom 预加载：命令缺 --import、jsdom 缺失或排在 react 之后，都必须拦下。
+  // 断言的证据是「点名了哪个文件」，不咬中文措辞——措辞会改，文件不会。
+  const jsdomRoot = join(workDir, 'jsdom-root')
+  mkdirSync(join(jsdomRoot, 'test'), { recursive: true })
+  const jsdomScripts = (preload) => ({
+    scripts: {
+      test: 'pnpm run test:dot',
+      'test:one': `node --import tsx ${preload}--test --test-timeout=30000`,
+      'test:list': `node --import tsx ${preload}--test --test-timeout=30000 test/*.test.ts`,
+      'test:dot': `node --import tsx ${preload}--test --test-reporter=dot --test-timeout=30000 test/*.test.ts`,
+    },
+  })
+  const withPreload = '--import ./test/jsdom.ts '
+  const writeJsdomCase = (content, preload = withPreload) => {
+    writeFileSync(join(jsdomRoot, 'package.json'), JSON.stringify(jsdomScripts(preload)), 'utf8')
+    writeFileSync(join(jsdomRoot, 'test', 'x.test.ts'), content, 'utf8')
+    return run(bins.jsdomPreloadGate, ['--root', jsdomRoot])
+  }
+  const caseBody = (jsdom, react) => [...jsdom, ...react, '', "test('x', () => {})", ''].join('\n')
+  const JSDOM = "import { dom } from './jsdom.ts'"
+  const REACT = "import { createRoot } from 'react-dom/client'"
+
+  const jsdomOkRun = writeJsdomCase(caseBody([JSDOM], [REACT]))
+  check(
+    'jsdom 顺序检查放行「预加载齐全且 jsdom 在前」',
+    jsdomOkRun.status === 0,
+    `exit=${jsdomOkRun.status}`,
+  )
+
+  const jsdomNoPreloadRun = writeJsdomCase(caseBody([JSDOM], [REACT]), '')
+  check(
+    'jsdom 顺序检查拦下「测试命令缺 --import」',
+    jsdomNoPreloadRun.status !== 0 && jsdomNoPreloadRun.output.includes('test:one'),
+    `exit=${jsdomNoPreloadRun.status}`,
+  )
+
+  const jsdomOrderRun = writeJsdomCase(caseBody([REACT], [JSDOM]))
+  check(
+    'jsdom 顺序检查拦下「jsdom 排在 react-dom 之后」',
+    jsdomOrderRun.status !== 0 && jsdomOrderRun.output.includes('x.test.ts'),
+    `exit=${jsdomOrderRun.status}`,
+  )
+
+  // 多行 import：prettier 的 printWidth 100 会把长 import 折行，折了也必须认得出
+  const jsdomMultilineRun = writeJsdomCase(
+    [
+      'import {',
+      '  createRoot,',
+      "} from 'react-dom/client'",
+      JSDOM,
+      '',
+      "test('x', () => {})",
+      '',
+    ].join('\n'),
+  )
+  check(
+    'jsdom 顺序检查拦下「多行 import 里的 react-dom」',
+    jsdomMultilineRun.status !== 0 && jsdomMultilineRun.output.includes('x.test.ts'),
+    `exit=${jsdomMultilineRun.status}`,
+  )
+
+  // 再导出同样会触发被导出模块求值
+  const jsdomReexportRun = writeJsdomCase(
+    caseBody(["export { createRoot } from 'react-dom/client'"], [JSDOM]),
+  )
+  check(
+    'jsdom 顺序检查拦下「export … from react-dom」',
+    jsdomReexportRun.status !== 0 && jsdomReexportRun.output.includes('x.test.ts'),
+    `exit=${jsdomReexportRun.status}`,
+  )
+
+  // 完全没 import jsdom：这是「顺序倒置」之外的另一条分支
+  const jsdomMissingRun = writeJsdomCase(caseBody([], [REACT]))
+  check(
+    'jsdom 顺序检查拦下「import 了 react 却没 import jsdom」',
+    jsdomMissingRun.status !== 0 && jsdomMissingRun.output.includes('x.test.ts'),
+    `exit=${jsdomMissingRun.status}`,
+  )
+
+  // 类型导入在运行时被擦除，不该算 React 侧
+  const jsdomTypeOnlyRun = writeJsdomCase(
+    caseBody(["import type { ReactNode } from 'react'", JSDOM], [REACT]),
+  )
+  check(
+    'jsdom 顺序检查不误报「import type 在 jsdom 之前」',
+    jsdomTypeOnlyRun.status === 0,
+    `exit=${jsdomTypeOnlyRun.status}`,
   )
 }
 

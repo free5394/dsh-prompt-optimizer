@@ -47,44 +47,7 @@ const KEY_RE = /^[a-z][a-zA-Z0-9]*(\.[a-zA-Z0-9]+)+$/
  * 加一条就能绕过检查。守住这条线靠评审看 diff。已补进文档或已从 locale 删除的条目
  * 会被 `staleBaseline` 打印出来提醒清理。
  */
-const BASELINE = new Set([
-  'action.copied',
-  'action.openSettings',
-  'card.close',
-  'config.conflict',
-  'config.failed',
-  'config.field.countdownSeconds',
-  'config.field.defaultTemplateId',
-  'config.field.maxInputChars',
-  'config.field.modelOverride',
-  'config.field.stream',
-  'config.field.templateDir',
-  'config.hint.countdownSeconds',
-  'config.hint.defaultTemplateId',
-  'config.hint.maxInputChars',
-  'config.hint.modelOverride',
-  'config.hint.stream',
-  'config.hint.templateDir',
-  'config.intro',
-  'config.invalidModel',
-  'config.invalidNumber',
-  'config.loading',
-  'config.readonly',
-  'config.required',
-  'config.save',
-  'config.saved',
-  'config.saving',
-  'config.title',
-  'config.unavailable',
-  'entry.ariaLabel',
-  'error.code',
-  'state.done',
-  'state.emptyHint',
-  'state.error',
-  'state.ready',
-  'state.stillGenerating',
-  'state.waiting',
-])
+const BASELINE = new Set([])
 
 /**
  * 冻结的「文档里有、locale 里还没有」名单。
@@ -99,26 +62,23 @@ const PENDING_ALLOWLIST = new Set([
   'document.body',
   'done.text',
   'plugins.bundle.config',
-  'settings.title',
-  'state.history',
-  'template.builtin',
 ])
 
 /**
- * 递归取叶子字符串键，按点号拼接。
+ * 递归取叶子字符串键值对，按点号拼接路径。
  *
  * 与运行时 `src/client/locale.ts` 的 flatten 有一处刻意的差异：那边丢弃 `meta`
  * 对象（宿主清单用，不进 `LocaleDict`），这里展开成 `meta.title` / `meta.description`
  * ——规格表 §7 末尾就登记了这两条。除此之外口径一致。
  */
-function collectKeys(source, prefix = '') {
-  const keys = []
+function walkLeaves(source, prefix = '') {
+  const entries = []
   for (const [key, value] of Object.entries(source)) {
     const path = prefix === '' ? key : `${prefix}.${key}`
-    if (typeof value === 'string') keys.push(path)
-    else if (value !== null && typeof value === 'object') keys.push(...collectKeys(value, path))
+    if (typeof value === 'string') entries.push([path, value])
+    else if (value !== null && typeof value === 'object') entries.push(...walkLeaves(value, path))
   }
-  return keys
+  return entries
 }
 
 function readJson(path) {
@@ -130,18 +90,20 @@ function readJson(path) {
   }
 }
 
-/**
- * 文档里登记过的键：全文任意位置的反引号片段都算，不限于表格首列——规格正文引用
- * 某个键（「只在 `history.readonly` 时显示」）同样是登记。
- */
-function collectDocumentedKeys() {
-  let text
+function readDoc() {
   try {
-    text = readFileSync(docPath, 'utf8')
+    return readFileSync(docPath, 'utf8')
   } catch (error) {
     console.error(`[check-locale-keys] 读不出 ${docPath}：${error.message}`)
     process.exit(1)
   }
+}
+
+/**
+ * 文档里登记过的键：全文任意位置的反引号片段都算，不限于表格首列——规格正文引用
+ * 某个键（「只在 `history.readonly` 时显示」）同样是登记。
+ */
+function collectDocumentedKeys(text) {
   const keys = new Set()
   for (const match of text.matchAll(/`([^`\n]+)`/g)) {
     if (KEY_RE.test(match[1])) keys.add(match[1])
@@ -149,10 +111,62 @@ function collectDocumentedKeys() {
   return keys
 }
 
+/**
+ * §7 文案表里的键与中英两列的值。
+ *
+ * 键集比对只能证明「登记过」，证明不了「写对」：§7 是权威来源，locale 是运行时
+ * 词典，两边的文案正文必须逐字一致。2026-12-07 复盘时这项比对尚不存在，只能靠
+ * 人眼扫表。
+ *
+ * 文档没有 `## 7.` 这一节时返回 null，由调用方跳过（夹具里的小文档不必造整张表）。
+ * 有这一节却一行也没解析出来时返回空数组——那是表格形状变了，必须显性失败，
+ * 不能当「没有表」静默放行。
+ */
+function collectDocumentedValues(text) {
+  const lines = text.split(/\r?\n/)
+  const start = lines.findIndex((line) => line.startsWith('## 7. '))
+  if (start === -1) return null
+  let end = lines.length
+  for (let i = start + 1; i < lines.length; i += 1) {
+    if (lines[i].startsWith('## ')) {
+      end = i
+      break
+    }
+  }
+  const rows = []
+  const malformed = []
+  for (let i = start; i < end; i += 1) {
+    const line = lines[i]
+    if (!line.startsWith('|')) continue
+    const cells = line
+      .split('|')
+      .slice(1, -1)
+      .map((cell) => cell.trim())
+    const key = cells[0]?.match(/^`([^`]+)`$/)?.[1]
+    if (key === undefined || !KEY_RE.test(key)) continue
+    if (cells.length !== 3) {
+      malformed.push({ key, line: i + 1, cells: cells.length })
+      continue
+    }
+    rows.push({
+      key,
+      line: i + 1,
+      zh: cells[1].replace(/\\\|/g, '|'),
+      en: cells[2].replace(/\\\|/g, '|'),
+    })
+  }
+  return { rows, malformed }
+}
+
 function main() {
-  const zhKeys = new Set(collectKeys(readJson(zhPath)))
-  const enKeys = new Set(collectKeys(readJson(enPath)))
-  const documented = collectDocumentedKeys()
+  const zhSource = readJson(zhPath)
+  const enSource = readJson(enPath)
+  const docText = readDoc()
+  const zhKeys = new Set(walkLeaves(zhSource).map(([key]) => key))
+  const enKeys = new Set(walkLeaves(enSource).map(([key]) => key))
+  const documented = collectDocumentedKeys(docText)
+  const zhValues = Object.fromEntries(walkLeaves(zhSource))
+  const enValues = Object.fromEntries(walkLeaves(enSource))
 
   const problems = []
   const pending = []
@@ -180,6 +194,33 @@ function main() {
     if (zhKeys.has(key) || !documented.has(key)) stalePending.push(key)
   }
 
+  // 值级比对：§7 的中英两列必须与 locale 词典逐字一致。
+  const documentedValues = collectDocumentedValues(docText)
+  let valueChecked = 0
+  if (documentedValues === null) {
+    console.log('[check-locale-keys] 文档没有 §7 文案表，跳过值级比对')
+  } else {
+    for (const row of documentedValues.malformed) {
+      problems.push(
+        `06-ui.md 第 ${row.line} 行的 ${row.key} 分成 ${row.cells} 列（应为 3 列）：表格形状变了，值级比对会漏掉这一行`,
+      )
+    }
+    for (const row of documentedValues.rows) {
+      if (!(row.key in zhValues)) continue
+      valueChecked += 1
+      if (row.zh !== zhValues[row.key]) {
+        problems.push(
+          `${row.key}（第 ${row.line} 行中文与 locale/zh.json 不一致）：文档写「${row.zh}」，词典是「${zhValues[row.key]}」`,
+        )
+      }
+      if (row.key in enValues && row.en !== enValues[row.key]) {
+        problems.push(
+          `${row.key}（第 ${row.line} 行英文与 locale/en.json 不一致）：文档写「${row.en}」，词典是「${enValues[row.key]}」`,
+        )
+      }
+    }
+  }
+
   if (problems.length > 0) {
     for (const problem of problems) console.error(`[check-locale-keys] ${problem}`)
     console.error('[check-locale-keys] 文案键与规格文档对不上，先补文档或补另一种语言再提交。')
@@ -189,7 +230,8 @@ function main() {
   const noted = zhKeys.size - [...zhKeys].filter((key) => !documented.has(key)).length
   console.log(
     `[check-locale-keys] ${zhKeys.size} 条文案：${noted} 条已登记、` +
-      `${zhKeys.size - noted} 条属历史缺口（BASELINE ${BASELINE.size} 条）`,
+      `${zhKeys.size - noted} 条属历史缺口（BASELINE ${BASELINE.size} 条）、` +
+      `${valueChecked} 条中英值与 §7 一致`,
   )
   if (pending.length > 0) {
     console.log(

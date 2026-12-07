@@ -25,11 +25,15 @@
 
 ## 2. 路由总表
 
-| 方法   | 路径                              | 用途                          | 成功响应                                                                   |
-| ------ | --------------------------------- | ----------------------------- | -------------------------------------------------------------------------- |
-| `GET`  | `/dsh-prompt-optimizer/templates` | 获取内置 + 用户模板清单与分组 | `200 application/json`                                                     |
-| `POST` | `/dsh-prompt-optimizer/optimize`  | 执行一次优化                  | `200 text/event-stream`（默认）或 `200 application/json`（`stream=false`） |
-| `POST` | `/dsh-prompt-optimizer/reload`    | 强制重扫用户模板目录，幂等    | `200 application/json`                                                     |
+| 方法   | 路径                                 | 用途                               | 成功响应                                                                   |
+| ------ | ------------------------------------ | ---------------------------------- | -------------------------------------------------------------------------- |
+| `GET`  | `/dsh-prompt-optimizer/templates`    | 获取内置 + 用户模板清单与分组      | `200 application/json`                                                     |
+| `POST` | `/dsh-prompt-optimizer/optimize`     | 执行一次优化                       | `200 text/event-stream`（默认）或 `200 application/json`（`stream=false`） |
+| `POST` | `/dsh-prompt-optimizer/reload`       | 强制重扫用户模板目录，幂等         | `200 application/json`                                                     |
+| `GET`  | `/dsh-prompt-optimizer/probe`        | 探针：返回宿主能力与模型可用性快照 | `200 application/json`                                                     |
+| `GET`  | `/dsh-prompt-optimizer/probe/stream` | 探针：返回一次 SSE 流骨架          | `200 text/event-stream`                                                    |
+
+`/probe` 与 `/probe/stream` 仅供 `scripts/ui-*-probe.mjs` 验证前端行为使用，不属于对外契约，可随探针脚本演进而调整。
 
 路由通过 `ctx.webServer.register({ kind: 'exact', path, handler })` 注册；`handler(req, res)` 签名遵循宿主 `IncomingMessage` / `ServerResponse`。
 
@@ -199,15 +203,15 @@ X-Accel-Buffering: no
 { "code": "E_TOO_LONG", "message": "内容超出 20000 字符上限", "requestId": "req_..." }
 ```
 
-| 错误码           | HTTP  | 触发条件                                           | 可重试                      | 客户端文案键          |
-| ---------------- | ----- | -------------------------------------------------- | --------------------------- | --------------------- |
-| `E_BAD_REQUEST`  | `400` | JSON 非法、字段缺失/类型错误、枚举越界、模板不存在 | 否                          | `error.badRequest`    |
-| `E_AUTH`         | `403` | 宿主 `requestRejection` 判定会话无效               | 否（刷新页面）              | `error.auth`          |
-| `E_NO_MODEL`     | `409` | 无可用模型，或 `modelOverride` 指向不可用模型      | 否（去设置）                | `error.noModel`       |
-| `E_TOO_LONG`     | `413` | `prompt` 字符数超过 `maxInputChars`                | 否                          | `error.tooLong`       |
-| `E_ABORTED`      | `499` | 客户端主动停止或断开                               | —（非错误，用户可重新开始） | —（静默丢弃，不展示） |
-| `E_MODEL_FAILED` | `502` | 模型调用失败、流中断、上游 4xx/5xx                 | 是（重试）                  | `error.modelFailed`   |
-| `E_INTERNAL`     | `500` | 插件内部未预期异常（兜底，不属于六类用户错误）     | 是                          | `error.internal`      |
+| 错误码           | HTTP  | 触发条件                                                                                       | 可重试                      | 客户端文案键          |
+| ---------------- | ----- | ---------------------------------------------------------------------------------------------- | --------------------------- | --------------------- |
+| `E_BAD_REQUEST`  | `400` | JSON 非法、字段缺失/类型错误、枚举越界、模板不存在                                             | 否                          | `error.badRequest`    |
+| `E_AUTH`         | `403` | 宿主 `requestRejection` 判定会话无效（原样返回宿主状态码，不带统一错误体；客户端按状态码映射） | 否（刷新页面）              | `error.auth`          |
+| `E_NO_MODEL`     | `409` | 无可用模型，或 `modelOverride` 指向不可用模型                                                  | 否（去设置）                | `error.noModel`       |
+| `E_TOO_LONG`     | `413` | `prompt` 字符数超过 `maxInputChars`                                                            | 否                          | `error.tooLong`       |
+| `E_ABORTED`      | `499` | 客户端主动停止或断开                                                                           | —（非错误，用户可重新开始） | —（静默丢弃，不展示） |
+| `E_MODEL_FAILED` | `502` | 模型调用失败、流中断、上游 4xx/5xx                                                             | 是（重试）                  | `error.modelFailed`   |
+| `E_INTERNAL`     | `500` | 插件内部未预期异常（兜底，不属于六类用户错误）                                                 | 是                          | `error.internal`      |
 
 **错误优先级**：鉴权 > 参数 > 长度 > 模板/模型解析 > 模型调用。一次请求只返回第一个命中的错误。
 
@@ -311,7 +315,8 @@ X-Accel-Buffering: no
     "@deepseek-ai/dsh": ">=0.2.2-rc.5",
     "@deepseek-ai/cordis": ">=4.1.0 <5",
     "@deepseek-ai/dsh-tools": ">=0.2.2-rc.5",
-    "@deepseek-ai/dsh-error": ">=0.2.2-rc.5"
+    "@deepseek-ai/dsh-error": ">=0.2.2-rc.5",
+    "@deepseek-ai/schemastery": ">=3.19.0 <4"
   },
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
@@ -323,6 +328,8 @@ X-Accel-Buffering: no
   }
 }
 ```
+
+> 以上为示意，字段以仓库实际 `package.json` 为准；`exports` 实际使用 `{ "types": ..., "default": ... }` 形式以导出 `.d.ts`，并额外导出 `./package.json`。
 
 ### 9.2 `cordis.patch.yml`
 

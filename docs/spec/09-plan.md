@@ -4,7 +4,7 @@
 > 最后更新：2026-12-05
 > 上游依赖：`04-api.md`、`05-templates.md`、`06-ui.md`、`07-security-nfr.md`、`08-acceptance.md`
 
-本文件把规格拆成可执行任务，给出里程碑、依赖、预估、风险与编码启动条件。**本阶段不执行任何任务**；任务只在用户明确下达「开始编写代码」后启动。
+本文件把规格拆成可执行任务，给出里程碑、依赖、预估、风险与编码启动条件。编码已在 `src/` 落地；本文件用于任务与里程碑追溯，不再作为启动闸门。
 
 ## 1. 里程碑总表
 
@@ -60,7 +60,7 @@
 | T-16 | 模型解析：`modelOverride` 优先，否则 `agentDefaultModel.currentSelection()`；不可用抛 `E_NO_MODEL` | T-05             | `src/server/pipeline.ts` | 0.25 |
 | T-17 | SSE 编码器：四类事件、keep-alive、`req.on('close')` abort、帧大小限制                              | T-13             | `src/shared/sse.ts`      | 0.5  |
 | T-18 | `POST /optimize` 主流程：校验 → 模板 → 模型 → 流式转发 → 聚合                                      | T-14、T-16、T-17 | 路由实现                 | 0.5  |
-| T-19 | 错误映射：六类错误 + `E_INTERNAL`，HTTP 状态与文案                                                 | T-18             | `src/shared/errors.ts`   | 0.25 |
+| T-19 | 错误映射：7 个错误码（六类用户可见 + `E_ABORTED`），HTTP 状态与文案                                | T-18             | `src/shared/errors.ts`   | 0.25 |
 | T-20 | 接口测试：mock `ctx.llm.stream`，覆盖正常/超长/无模型/中止                                         | T-18、T-19       | `test/routes.test.ts`    | 0.5  |
 
 ### M4 工具
@@ -81,9 +81,9 @@
 | T-25 | 入口按钮：图标、`aria-label`、Tooltip、`phase !== 'plain'` 禁用                  | T-24                 | `src/client/EntryButton.tsx`                                               | 0.25 |
 | T-26 | 卡片容器：portal、定位、遮罩、焦点管理                                           | T-25                 | `src/client/Card.tsx`                                                      | 0.5  |
 | T-27 | 状态机：8 态迁移、`draftRev` 快照、优化组/版本链/`pendingRun` 不变量、清理副作用 | T-26                 | `src/shared/card.ts`                                                       | 0.75 |
-| T-28 | 倒计时：时间戳计算、立即开始、停止、后台节流                                     | T-27                 | `src/client/Card.tsx`（倒计时内联）                                        | 0.25 |
+| T-28 | 倒计时：时间戳计算、停止、后台节流                                               | T-27                 | `src/client/Card.tsx`（倒计时内联）                                        | 0.25 |
 | T-29 | SSE 客户端：`fetch` + `ReadableStream` 解析、AbortController                     | T-27                 | `src/shared/sse.ts`、`src/client/api.ts`                                   | 0.5  |
-| T-30 | 上下结果区（原始可折叠 + 当前选中版本）+ 版本条 + 复制                           | T-29                 | `src/client/Card.tsx`                                                      | 0.75 |
+| T-30 | 上下结果区（原文固定展开 + 当前选中版本）+ 版本条 + 复制                         | T-29                 | `src/client/Card.tsx`                                                      | 0.75 |
 | T-31 | 替换：`setDraft`、`draftRev` 校验、已替换回显                                    | T-30                 | `src/client/Card.tsx`                                                      | 0.25 |
 | T-32 | 模板选择器 + 优化方向输入                                                        | T-26                 | `src/client/Card.tsx`                                                      | 0.5  |
 | T-33 | i18n：locale 加载、键校验、语言切换                                              | T-24                 | `src/client/locale.ts`                                                     | 0.25 |
@@ -135,7 +135,7 @@ T-01 → T-02 → T-04 → T-05 → T-08 → T-10 → T-11 → T-13 → T-17 →
 
 ## 5. 编码启动条件
 
-以下条件**全部满足**后才进入编码阶段：
+以下条件为进入编码阶段的历史闸门，现已全部满足（编码已落地），保留用于追溯：
 
 1. 用户明确下达「开始编写代码」或等价指令。
 2. `docs/spec/` 全部文档状态由 `draft` 改为 `approved`（用户逐份确认或一次性确认）。
@@ -144,7 +144,7 @@ T-01 → T-02 → T-04 → T-05 → T-08 → T-10 → T-11 → T-13 → T-17 →
 5. TypeScript 7 可用性确认（T-02 已完成，结论见 ADR-009），或用户同意回退 TypeScript 5。
 6. 7 个模板正文通过人工审阅（中英对照、无 AGPL 雷同）。
 
-未满足上述条件时，任何「先写一点代码试试」的请求都视为对规格的偏离，需先回到文档。
+以上条件已全部满足；后续变更按 §7 分支与提交纪律执行。
 
 ## 6. 完成定义（DoD）
 
@@ -166,12 +166,12 @@ T-01 → T-02 → T-04 → T-05 → T-08 → T-10 → T-11 → T-13 → T-17 →
 
 ## 7. 版本与分支
 
-| 项     | 规则                                                             |
-| ------ | ---------------------------------------------------------------- |
-| 版本号 | 首版 `0.1.0`；规格变更不改版本，行为变更升 minor                 |
-| 分支   | 在 `main` 上以 `feat/<主题>` 短分支开发，完成后合并回 `main`     |
-| 提交   | Conventional Commits；中文 summary；不 push、不改历史            |
-| 发布   | 首版只支持本地 `plugin_manager install_bundle`；市场发布另行准备 |
+| 项     | 规则                                                                       |
+| ------ | -------------------------------------------------------------------------- |
+| 版本号 | 首版 `0.1.0`；规格变更不改版本，行为变更升 minor                           |
+| 分支   | 在 `dsh-*` / `feat/<主题>` 分支开发，经 PR 合入 `main`，由人工 squash 合并 |
+| 提交   | Conventional Commits；中文 summary；不 push、不改历史                      |
+| 发布   | 首版只支持本地 `plugin_manager install_bundle`；市场发布另行准备           |
 
 ## 8. 与其他文档的关系
 

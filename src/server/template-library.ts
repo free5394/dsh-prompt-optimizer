@@ -8,7 +8,7 @@
  * - 目录内容变化（mtime/size）后自动重扫，`reload()` 可强制重扫。
  */
 
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { lstatSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
 import type {
@@ -55,6 +55,15 @@ const ALLOWED_VARIABLES = new Set([
 ])
 
 const BUILTIN_IDS = new Set(BUILTIN_TEMPLATES.map((template) => template.id))
+
+/** 不跟随符号链接：模板目录可能被指向任意路径。读不到视为非链接。 */
+function isSymlink(path: string): boolean {
+  try {
+    return lstatSync(path).isSymbolicLink()
+  } catch {
+    return false
+  }
+}
 
 /** 模板文件校验失败；消息直接进 `errors[].message`。 */
 class TemplateFileError extends Error {}
@@ -195,6 +204,9 @@ function directorySignature(dir: string): string {
     }
 
     try {
+      if (isSymlink(join(dir, name))) {
+        continue
+      }
       const stat = statSync(join(dir, name))
       if (stat.isFile()) {
         parts.push(`${name}:${String(stat.mtimeMs)}:${String(stat.size)}`)
@@ -235,6 +247,9 @@ function scan(
     let text: string
 
     try {
+      if (isSymlink(path)) {
+        continue
+      }
       const stat = statSync(path)
       if (!stat.isFile()) {
         continue

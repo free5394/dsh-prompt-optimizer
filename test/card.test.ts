@@ -50,6 +50,7 @@ describe('createCardState', () => {
   it('空草稿进入 empty，非空进入 ready', () => {
     assert.equal(createCardState({ text: '  ', rev: 0 }, CONFIG).phase, 'empty')
     assert.equal(createCardState(SNAPSHOT, CONFIG).phase, 'ready')
+    assert.equal(createCardState(SNAPSHOT, CONFIG).direction, '')
   })
 })
 
@@ -59,6 +60,12 @@ describe('reduceCard', () => {
     assert.equal(state.phase, 'running')
     assert.equal(state.pendingRun?.request.prompt, SNAPSHOT.text)
     assert.equal(canStart(state), false)
+  })
+
+  it('direction 事件更新下一次新建组的方向，不改相位', () => {
+    const state = reduceCard(ready(), { type: 'direction', direction: '更正式' })
+    assert.equal(state.direction, '更正式')
+    assert.equal(state.phase, 'ready')
   })
 
   it('delta 只追加到 running 状态', () => {
