@@ -132,6 +132,7 @@ node scripts/ui-config-probe.mjs http://127.0.0.1:3080 .scratch/ui-probe
 ## 格式边界
 
 - 机器裁决代码与配置的风格：`.prettierrc.json`（无分号、单引号、行宽 100、多行结构补尾逗号）、`.prettierignore` 定义扫描面。
+- **两个忽略清单，改一个要同时想另一个。** `.prettierignore` 管代码与配置（它排除 `*.md` 与 `docs/`，所以 `pnpm run format` 不碰文档）；`.prettierignore.md` 只管 Markdown，且必须**自包含**——`--ignore-path` 会**替换**默认清单而不是追加，所以代码侧那几条要在它里面重抄一遍。新增一个该被两边都忽略的目录时，两个文件都得加，否则代码与文档的扫描面会分叉。
 - **Markdown 走同一条门禁，但只处理改到的文件。** `pnpm run format:md` 写入、`pnpm run format:md:check` 只读校验，`format:md:check` 已并入 `verify`，所以 `pre-push` 与 CI 都会跑。参数固定两个：`--prose-wrap preserve`（段落内换行一字不动）、`--embedded-language-formatting off`（围栏内示例代码不改），忽略清单是自包含的 `.prettierignore.md`，其中排除 `docs/spec/templates/`（模板正文与 `src/server/templates.ts` 手工同步）。
 - **`format:md` 默认全仓，给路径就只排这些文件**（`pnpm run format:md -- docs/spec/04-api.md`）。全仓重排是显式动作，不该是「排一下我改的文档」的副作用——2026-12-05 就因为写死的两个 glob 误改了两份无关文档。`pre-commit` 里由 `lint-staged` 直接调 `scripts/format-md.mjs`（暂存文件作为参数传入），参数只在 `FIXED_ARGS` 一处维护，两处排出同一种结果。
 - 没装格式化插件的编辑器靠 `.editorconfig` 对齐（缩进、换行、去尾随空白）。
