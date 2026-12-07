@@ -88,7 +88,7 @@ interface CardState {
   phase: CardPhase;
   snapshot: DraftSnapshot;     // 打开时的草稿快照，全部优化组共用
   templateId: string;          // 下一次「开始优化」的模板；DONE 态可改
-  mode: 'user' | 'system';     // 主下拉只有 user/system；iterate 只在继续优化使用
+  mode: OptimizeMode;          // 主下拉只会取 user/system；iterate 只在继续优化使用
   direction: string;           // 下一次「开始优化」的方向；空串表示未填
   templates: TemplateSummary[];// 服务端返回的模板清单（含内置与用户模板）
   groups: OptimizationGroup[]; // 按创建顺序保存，含历史组；仅内存
