@@ -2,9 +2,9 @@
 /**
  * 校验 `CONTRIBUTING.md` 与 `AGENTS.md` 里手写的门禁计数。
  *
- * 那两个数字是 `package.json` 与 `scripts/quality-probe.mjs` 的手写缓存：
- * 「八条自检」对应 `lint` 串里的 `check-*.mjs` 个数，「三十七项」对应探针的
- * `check()` 条数，「六步」对应 `verify` 的步骤数。2026-12-07 加两道规格门禁时，
+ * 那几个数字是 `package.json` 与 `scripts/quality-probe.mjs` 的手写缓存：
+ * 「N 条自检」对应 `lint` 串里的 `check-*.mjs` 个数，「N 项里任何一项」对应探针的
+ * `check()` 条数，「N 步」对应 `verify` 的步骤数。2026-12-07 加两道规格门禁时，
  * 计数漂移是靠人工评审才发现的——没有任何检查守着它。这里把它变成一条命令。
  *
  * 判定：
@@ -21,16 +21,11 @@ import { readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-
-/** `--root` 覆盖仓库根，便于用夹具验证检查器本身。 */
-function argRoot() {
-  const index = process.argv.indexOf('--root')
-  if (index === -1 || !process.argv[index + 1]) return repoRoot
-  return resolve(process.cwd(), process.argv[index + 1])
-}
-
-const root = argRoot()
+const rootArgIndex = process.argv.indexOf('--root')
+const root =
+  rootArgIndex > -1 && process.argv[rootArgIndex + 1]
+    ? resolve(process.cwd(), process.argv[rootArgIndex + 1])
+    : resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 const DIGITS = { 零: 0, 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 }
 
@@ -42,9 +37,6 @@ function toNumber(text) {
   for (const char of text) {
     if (char === '十') {
       total += (current === 0 ? 1 : current) * 10
-      current = 0
-    } else if (char === '百') {
-      total += (current === 0 ? 1 : current) * 100
       current = 0
     } else if (char in DIGITS) {
       current = DIGITS[char]
@@ -88,7 +80,8 @@ function main() {
     join(root, 'scripts/quality-probe.mjs'),
     'scripts/quality-probe.mjs',
   )
-  const probeCount = [...probeSource.matchAll(/^\s*check\(/gm)].length
+  // 只数 `main()` 体内两空格缩进的调用；分支里嵌套的 check 缩进更深，不算一层。
+  const probeCount = [...probeSource.matchAll(/^ {2}check\(/gm)].length
   if (probeCount === 0) {
     console.error('[check-docs-counts] scripts/quality-probe.mjs 里找不到任何顶层 check( 调用')
     process.exit(1)

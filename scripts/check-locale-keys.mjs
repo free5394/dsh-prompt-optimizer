@@ -65,20 +65,20 @@ const PENDING_ALLOWLIST = new Set([
 ])
 
 /**
- * 递归取叶子字符串键，按点号拼接。
+ * 递归取叶子字符串键值对，按点号拼接路径。
  *
  * 与运行时 `src/client/locale.ts` 的 flatten 有一处刻意的差异：那边丢弃 `meta`
  * 对象（宿主清单用，不进 `LocaleDict`），这里展开成 `meta.title` / `meta.description`
  * ——规格表 §7 末尾就登记了这两条。除此之外口径一致。
  */
-function collectKeys(source, prefix = '') {
-  const keys = []
+function walkLeaves(source, prefix = '') {
+  const entries = []
   for (const [key, value] of Object.entries(source)) {
     const path = prefix === '' ? key : `${prefix}.${key}`
-    if (typeof value === 'string') keys.push(path)
-    else if (value !== null && typeof value === 'object') keys.push(...collectKeys(value, path))
+    if (typeof value === 'string') entries.push([path, value])
+    else if (value !== null && typeof value === 'object') entries.push(...walkLeaves(value, path))
   }
-  return keys
+  return entries
 }
 
 function readJson(path) {
@@ -90,18 +90,20 @@ function readJson(path) {
   }
 }
 
-/**
- * 文档里登记过的键：全文任意位置的反引号片段都算，不限于表格首列——规格正文引用
- * 某个键（「只在 `history.readonly` 时显示」）同样是登记。
- */
-function collectDocumentedKeys() {
-  let text
+function readDoc() {
   try {
-    text = readFileSync(docPath, 'utf8')
+    return readFileSync(docPath, 'utf8')
   } catch (error) {
     console.error(`[check-locale-keys] 读不出 ${docPath}：${error.message}`)
     process.exit(1)
   }
+}
+
+/**
+ * 文档里登记过的键：全文任意位置的反引号片段都算，不限于表格首列——规格正文引用
+ * 某个键（「只在 `history.readonly` 时显示」）同样是登记。
+ */
+function collectDocumentedKeys(text) {
   const keys = new Set()
   for (const match of text.matchAll(/`([^`\n]+)`/g)) {
     if (KEY_RE.test(match[1])) keys.add(match[1])
@@ -116,17 +118,11 @@ function collectDocumentedKeys() {
  * 词典，两边的文案正文必须逐字一致。2026-12-07 复盘时这项比对尚不存在，只能靠
  * 人眼扫表。
  *
- * 只解析 `## 7.` 到下一个 `## ` 之间的三列表格；文档没有这一节时返回 null，
- * 由调用方跳过（夹具里的小文档不必造整张表）。
+ * 文档没有 `## 7.` 这一节时返回 null，由调用方跳过（夹具里的小文档不必造整张表）。
+ * 有这一节却一行也没解析出来时返回空数组——那是表格形状变了，必须显性失败，
+ * 不能当「没有表」静默放行。
  */
-function collectDocumentedValues() {
-  let text
-  try {
-    text = readFileSync(docPath, 'utf8')
-  } catch (error) {
-    console.error(`[check-locale-keys] 读不出 ${docPath}：${error.message}`)
-    process.exit(1)
-  }
+function collectDocumentedValues(text) {
   const lines = text.split(/\r?\n/)
   const start = lines.findIndex((line) => line.startsWith('## 7. '))
   if (start === -1) return null
@@ -138,6 +134,7 @@ function collectDocumentedValues() {
     }
   }
   const rows = []
+  const malformed = []
   for (let i = start; i < end; i += 1) {
     const line = lines[i]
     if (!line.startsWith('|')) continue
@@ -145,9 +142,12 @@ function collectDocumentedValues() {
       .split('|')
       .slice(1, -1)
       .map((cell) => cell.trim())
-    if (cells.length !== 3) continue
-    const key = cells[0].match(/^`([^`]+)`$/)?.[1]
+    const key = cells[0]?.match(/^`([^`]+)`$/)?.[1]
     if (key === undefined || !KEY_RE.test(key)) continue
+    if (cells.length !== 3) {
+      malformed.push({ key, line: i + 1, cells: cells.length })
+      continue
+    }
     rows.push({
       key,
       line: i + 1,
@@ -155,32 +155,18 @@ function collectDocumentedValues() {
       en: cells[2].replace(/\\\|/g, '|'),
     })
   }
-  return rows
-}
-
-/**
- * 键 → 值。`locale/*.json` 用的是扁平点号键（`"state.done": "已完成"`），
- * 所以按 `collectKeys` 拼出来的路径查，而不是把键再按点号拆开下钻。
- */
-function collectValues(source, prefix = '') {
-  const entries = []
-  for (const [key, value] of Object.entries(source)) {
-    const path = prefix === '' ? key : `${prefix}.${key}`
-    if (typeof value === 'string') entries.push([path, value])
-    else if (value !== null && typeof value === 'object')
-      entries.push(...collectValues(value, path))
-  }
-  return entries
+  return { rows, malformed }
 }
 
 function main() {
   const zhSource = readJson(zhPath)
   const enSource = readJson(enPath)
-  const zhKeys = new Set(collectKeys(zhSource))
-  const enKeys = new Set(collectKeys(enSource))
-  const documented = collectDocumentedKeys()
-  const zhValues = Object.fromEntries(collectValues(zhSource))
-  const enValues = Object.fromEntries(collectValues(enSource))
+  const docText = readDoc()
+  const zhKeys = new Set(walkLeaves(zhSource).map(([key]) => key))
+  const enKeys = new Set(walkLeaves(enSource).map(([key]) => key))
+  const documented = collectDocumentedKeys(docText)
+  const zhValues = Object.fromEntries(walkLeaves(zhSource))
+  const enValues = Object.fromEntries(walkLeaves(enSource))
 
   const problems = []
   const pending = []
@@ -209,12 +195,17 @@ function main() {
   }
 
   // 值级比对：§7 的中英两列必须与 locale 词典逐字一致。
-  const documentedValues = collectDocumentedValues()
+  const documentedValues = collectDocumentedValues(docText)
   let valueChecked = 0
   if (documentedValues === null) {
     console.log('[check-locale-keys] 文档没有 §7 文案表，跳过值级比对')
   } else {
-    for (const row of documentedValues) {
+    for (const row of documentedValues.malformed) {
+      problems.push(
+        `06-ui.md 第 ${row.line} 行的 ${row.key} 分成 ${row.cells} 列（应为 3 列）：表格形状变了，值级比对会漏掉这一行`,
+      )
+    }
+    for (const row of documentedValues.rows) {
       if (!(row.key in zhValues)) continue
       valueChecked += 1
       if (row.zh !== zhValues[row.key]) {

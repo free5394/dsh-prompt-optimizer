@@ -27,7 +27,7 @@
  */
 
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, copyFileSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -271,16 +271,16 @@ function main() {
   // 文档计数：CONTRIBUTING/AGENTS 里的手写计数必须与 package.json、probe 实际值一致
   const countsRoot = join(workDir, 'counts-root')
   mkdirSync(join(countsRoot, 'scripts'), { recursive: true })
-  fixture(
-    'counts-package.json',
+  writeFileSync(
+    join(countsRoot, 'package.json'),
     JSON.stringify({
       scripts: {
         lint: 'node scripts/check-alpha.mjs && node scripts/check-beta.mjs',
         verify: 'a && b && c',
       },
     }),
+    'utf8',
   )
-  copyFileSync(join(workDir, 'counts-package.json'), join(countsRoot, 'package.json'))
   writeFileSync(
     join(countsRoot, 'scripts', 'quality-probe.mjs'),
     'function main() {\n  check("一", true)\n  check("二", true)\n  check("三", true)\n}\n',
@@ -309,6 +309,23 @@ function main() {
     '文档计数层拦下「自检条数与 lint 链不符」',
     countsBadRun.status !== 0 && /条自检/.test(countsBadRun.output),
     `exit=${countsBadRun.status}`,
+  )
+
+  writeFileSync(join(countsRoot, 'CONTRIBUTING.md'), countsContributing(2, 9), 'utf8')
+  const countsProbeBadRun = run(bins.docsCountsGate, ['--root', countsRoot])
+  check(
+    '文档计数层拦下「探针项数与实际不符」',
+    countsProbeBadRun.status !== 0 && /项里任何一项/.test(countsProbeBadRun.output),
+    `exit=${countsProbeBadRun.status}`,
+  )
+
+  writeFileSync(join(countsRoot, 'CONTRIBUTING.md'), countsContributing(2, 3), 'utf8')
+  writeFileSync(join(countsRoot, 'AGENTS.md'), countsAgents(5), 'utf8')
+  const countsStepBadRun = run(bins.docsCountsGate, ['--root', countsRoot])
+  check(
+    '文档计数层拦下「verify 步数与 package.json 不符」',
+    countsStepBadRun.status !== 0 && /步/.test(countsStepBadRun.output),
+    `exit=${countsStepBadRun.status}`,
   )
 
   // 13–18. 宿主包一致性：optional peer、漏 external、值再导出、仅类型再导出，各造一次
