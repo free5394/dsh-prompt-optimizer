@@ -93,7 +93,9 @@ function main() {
     problems.push(`03-data-model §5 错误码表 ${rows03} 行，源码 ERROR_CODES ${n} 项`)
 
   const api = readOrNull(join(repoRoot, 'docs', 'spec', '04-api.md'))
-  if (api !== null) {
+  if (api === null) {
+    problems.push('读不到 docs/spec/04-api.md')
+  } else {
     const sec6 = section(api, '## 6. ')
     if (sec6 === null) {
       problems.push('04-api.md 找不到「## 6.」小节')
@@ -110,7 +112,10 @@ function main() {
   ]
   for (const [label, rel, re] of claims) {
     const text = readOrNull(join(repoRoot, rel))
-    if (text === null) continue
+    if (text === null) {
+      problems.push(`${label} 读不到 ${rel}`)
+      continue
+    }
     const line = findLine(text, re)
     const claimed = claimedCount(line)
     if (claimed === null) problems.push(`${label} 找不到「N 个错误码」的表述`)
