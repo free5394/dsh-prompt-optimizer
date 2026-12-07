@@ -19,6 +19,7 @@
 - `lint` 再跑 `scripts/check-host-deps.mjs`：`src/` 里**值导入**的 `@deepseek-ai/*` 必须同时是 peerDependency（且非 optional）、devDependency 和 `scripts/build.mjs` 的 `SERVER_EXTERNALS` 成员。漏一处就会「缺包时悄悄跑起来」或「打包带进第二份宿主代码」。`import type`、`export type … from` 不计；内联 `import { type X }` 混写会被保守地按值导入处理。
 - `lint` 再跑 `scripts/check-spec-paths.mjs`：`docs/spec/*.md` 里反引号包住的 `src/`、`test/`、`scripts/` 路径必须真实存在（含通配符的条目除外；「（未创建）」标记只放过紧邻它的那一个路径，不放过同一行其它路径；若标记的路径已存在，说明标记过期，检查会报错要求移除）。规格是活文档，实现换了分层就要回写，否则照规格找不到文件。
 - `lint` 再跑 `scripts/check-spec-config.mjs`：`docs/spec/03-data-model.md` §1 配置表、`01-requirements.md` FR-24、`06-ui.md` §11 设置表的配置键集合必须与 `src/shared/config.ts` 的 `CONFIG_KEYS` 一致。改配置项后漏回写这三处规格会被拦下（#49 移除 `autoStart` 后的漂移就是靠人工才发现的）。
+- `lint` 再跑 `scripts/check-spec-card-state.mjs`：`03-data-model.md` §2 的 `CardState` / `PendingRun` / `DraftSnapshot` 字段集与 `CardPhase` 字面量必须与 `src/shared/card.ts` 一致；`scripts/check-spec-errors.mjs`：`src/shared/errors.ts` 的 `ERROR_CODES` 项数必须等于 `03` §5、`04` §6 表行数，并与 `00` S-09 / `01` FR-27 / `09` T-19 的「N 个错误码」表述一致。
 - `lint` 另有两条配置自检：`check-styles-indent.mjs`（`src/client/styles.ts` 的 `STYLES` 模板字符串只允许 0/2 空格缩进——Prettier 与 `.editorconfig` 都不进模板字符串）、`check-locale-keys.mjs`（`locale/zh.json` 的每个键都要登记进 `docs/spec/06-ui.md`，且中英成对）。以上自检都靠 `pnpm run probe:quality` 的夹具证明拦得住。
 - 机器裁决代码与配置的风格；Markdown 也走同一道门（`format:md:check` 在 `verify` 里），参数是 `proseWrap: preserve` + 围栏内代码不动。`format:md` 默认全仓，给路径就只排这些文件。细节见 `CONTRIBUTING.md`。
 - 门禁自检：`pnpm run probe:quality` 造违规夹具逐层验证「拦得住」，CI 在 `verify` 之后跑它。
