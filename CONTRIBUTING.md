@@ -30,22 +30,22 @@ pnpm install
 
 ## 常用命令
 
-| 命令                       | 作用                                                                                                                                     | 量级     |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | -------- |
-| `pnpm run verify`          | 一次跑完全部门禁（六步，定义见 `package.json`）                                                                                          | 约 6 s   |
-| `pnpm run verify:full`     | `verify` + 门禁自检，与 CI 的完整序列一致                                                                                                | 约 9 s   |
-| `pnpm run format`          | 全量格式化（按 `.prettierignore` 限定范围）                                                                                              | 约 1 s   |
-| `pnpm run format:check`    | 只检查不修改，CI 与 `verify` 用的就是它                                                                                                  | 约 1.5 s |
-| `pnpm run format:md`       | 排版 Markdown；给路径只排这些文件，不给则全仓                                                                                            | 约 1 s   |
-| `pnpm run format:md:check` | 只读校验 Markdown 排版，已并入 `verify`                                                                                                  | 约 1 s   |
-| `pnpm run lint`            | 9 条自检（规则、宿主包、规格路径、规格配置项、规格状态模型、规格错误码、样式缩进、文案键、文档计数）+ oxlint（`src`、`test`、`scripts`） | 约 1 s   |
-| `pnpm run probe:quality`   | 门禁自检：造违规夹具逐层验证「拦得住」                                                                                                   | 约 3 s   |
-| `pnpm run typecheck`       | `tsc --noEmit`                                                                                                                           | 约 1 s   |
-| `pnpm test`                | `node --test` 跑 `test/*.test.ts`，只打进度点（失败仍打印完整断言）                                                                      | 约 0.8 s |
-| `pnpm run test:list`       | 同上，逐条列用例名（排查单个失败时用）                                                                                                   | 约 0.8 s |
-| `pnpm run test:one <file>` | 只跑指定测试文件，例如 `pnpm run test:one test/card.test.ts`                                                                             | 约 0.3 s |
-| `pnpm run test:dot`        | 同上，只打进度点；失败仍打印完整断言与位置                                                                                               | 约 0.8 s |
-| `pnpm run build`           | `dist/index.js` 与 `dist/client.js`                                                                                                      | 约 1.9 s |
+| 命令                       | 作用                                                                   | 量级     |
+| -------------------------- | ---------------------------------------------------------------------- | -------- |
+| `pnpm run verify`          | 一次跑完全部门禁（六步，定义见 `package.json`）                        | 约 6 s   |
+| `pnpm run verify:full`     | `verify` + 门禁自检，与 CI 的完整序列一致                              | 约 9 s   |
+| `pnpm run format`          | 全量格式化（按 `.prettierignore` 限定范围）                            | 约 1 s   |
+| `pnpm run format:check`    | 只检查不修改，CI 与 `verify` 用的就是它                                | 约 1.5 s |
+| `pnpm run format:md`       | 排版 Markdown；给路径只排这些文件，不给则全仓                          | 约 1 s   |
+| `pnpm run format:md:check` | 只读校验 Markdown 排版，已并入 `verify`                                | 约 1 s   |
+| `pnpm run lint`            | 9 条自检（逐条见下文「门禁脚本」）+ oxlint（`src`、`test`、`scripts`） | 约 1 s   |
+| `pnpm run probe:quality`   | 门禁自检：造违规夹具逐层验证「拦得住」                                 | 约 3 s   |
+| `pnpm run typecheck`       | `tsc --noEmit`                                                         | 约 1 s   |
+| `pnpm test`                | `node --test` 跑 `test/*.test.ts`，只打进度点（失败仍打印完整断言）    | 约 0.8 s |
+| `pnpm run test:list`       | 同上，逐条列用例名（排查单个失败时用）                                 | 约 0.8 s |
+| `pnpm run test:one <file>` | 只跑指定测试文件，例如 `pnpm run test:one test/card.test.ts`           | 约 0.3 s |
+| `pnpm run test:dot`        | 同上，只打进度点；失败仍打印完整断言与位置                             | 约 0.8 s |
+| `pnpm run build`           | `dist/index.js` 与 `dist/client.js`                                    | 约 1.9 s |
 
 `pnpm run verify` 是唯一需要记住的基线命令：本地钩子、CI 与人工验收都以它为基础。六步的顺序以 `package.json` 里 `verify` 的定义为准（本文与 `AGENTS.md` 只做摘要，改顺序请只改 `package.json`，避免多处漂移）。`pre-push` 跑 `verify:full`（`verify` + 门禁自检），与 CI 完整序列一致。
 
@@ -95,17 +95,17 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 
 `pnpm run lint` 串起 9 个自检脚本，各有各的失败模式：
 
-| 脚本                        | 管什么                                                                                                                                           | 漏了会怎样                                                                                                      |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
-| `check-lint-rules.mjs`      | 配置里每条规则都要写插件前缀（`eslint/eqeqeq`），且插件在 `plugins` 里（`eslint` 除外）                                                          | oxlint 漏列插件时规则可见但不触发；裸规则名直接报错。`categories` 展开的规则不在自检范围                        |
-| `check-host-deps.mjs`       | `src/` 里**值导入**的 `@deepseek-ai/*` 必须同时是 peerDependency（非 optional）、devDependency 和 `scripts/build.mjs` 的 `SERVER_EXTERNALS` 成员 | 「缺包时悄悄跑起来」或「打包带进第二份宿主代码」。`import type` 不计；内联 `import { type X }` 混写按值导入处理 |
-| `check-spec-paths.mjs`      | `docs/spec/*.md` 里反引号包住的 `src/`、`test/`、`scripts/` 路径必须存在                                                                         | 规格是活文档，实现换了分层没回写就找不到文件。「（未创建）」只放过紧邻的那一个路径；标记过期会报错要求移除      |
-| `check-spec-config.mjs`     | `03-data-model.md` §1、`01-requirements.md` FR-24、`06-ui.md` §11 的配置键集合 == `src/shared/config.ts` 的 `CONFIG_KEYS`                        | 改配置项漏回写三处规格（#49 移除 `autoStart` 后的漂移靠人工才发现）                                             |
-| `check-spec-card-state.mjs` | `03-data-model.md` §2 的 `CardState`/`PendingRun`/`DraftSnapshot` 字段集与 `CardPhase` 字面量 == `src/shared/card.ts`                            | 状态模型字段漂移，规格读起来像另一套实现                                                                        |
-| `check-spec-errors.mjs`     | `ERROR_CODES` 项数 == `03` §5、`04` §6 表行数，并与 `00` S-09 / `01` FR-27 / `09` T-19 的「N 个错误码」一致                                      | 三处口径互斥（曾有「六类/7 码」并存）                                                                           |
-| `check-styles-indent.mjs`   | `src/client/styles.ts` 的 `STYLES` 模板字符串只允许 0/2 空格缩进                                                                                 | Prettier 与 `.editorconfig` 都不进模板字符串，缩进没人管                                                        |
-| `check-locale-keys.mjs`     | `locale/zh.json` 每个键登记进 `06-ui.md`、中英成对、§7 表中英文案与词典逐字一致                                                                  | 键在文案写错，或退役键借 pending 名义留在规格里                                                                 |
-| `check-docs-counts.mjs`     | 本文与 `AGENTS.md` 写的自检条数、探针项数、`verify` 步数 == `package.json` 与 `scripts/quality-probe.mjs` 的实际值                               | 手写计数漂移，只能靠人眼发现                                                                                    |
+| 脚本                        | 管什么                                                                                                                                           | 漏了会怎样                                                                                                                              |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `check-lint-rules.mjs`      | 配置里每条规则都要写插件前缀（`eslint/eqeqeq`、`typescript/ban-ts-comment`），且插件在 `plugins` 里（`eslint` 除外）                             | oxlint 漏列插件时规则可见但不触发；裸规则名直接报错。`categories` 展开的规则不在自检范围                                                |
+| `check-host-deps.mjs`       | `src/` 里**值导入**的 `@deepseek-ai/*` 必须同时是 peerDependency（非 optional）、devDependency 和 `scripts/build.mjs` 的 `SERVER_EXTERNALS` 成员 | 「缺包时悄悄跑起来」或「打包带进第二份宿主代码」。`import type` 与 `export type … from` 不计；内联 `import { type X }` 混写按值导入处理 |
+| `check-spec-paths.mjs`      | `docs/spec/*.md` 里反引号包住的 `src/`、`test/`、`scripts/` 路径必须存在（含通配符的条目除外）                                                   | 规格是活文档，实现换了分层没回写就找不到文件。「（未创建）」只放过紧邻它的那一个路径，不放过同一行其它路径；标记过期会报错要求移除      |
+| `check-spec-config.mjs`     | `03-data-model.md` §1、`01-requirements.md` FR-24、`06-ui.md` §11 的配置键集合 == `src/shared/config.ts` 的 `CONFIG_KEYS`                        | 改配置项漏回写三处规格（#49 移除 `autoStart` 后的漂移靠人工才发现）                                                                     |
+| `check-spec-card-state.mjs` | `03-data-model.md` §2 的 `CardState`/`PendingRun`/`DraftSnapshot` 字段集与 `CardPhase` 字面量 == `src/shared/card.ts`                            | 状态模型字段漂移，规格读起来像另一套实现                                                                                                |
+| `check-spec-errors.mjs`     | `ERROR_CODES` 项数 == `03` §5、`04` §6 表行数，并与 `00` S-09 / `01` FR-27 / `09` T-19 的「N 个错误码」一致                                      | 三处口径互斥（曾有「六类/7 码」并存）                                                                                                   |
+| `check-styles-indent.mjs`   | `src/client/styles.ts` 的 `STYLES` 模板字符串只允许 0/2 空格缩进                                                                                 | Prettier 与 `.editorconfig` 都不进模板字符串，缩进没人管                                                                                |
+| `check-locale-keys.mjs`     | `locale/zh.json` 每个键登记进 `06-ui.md`、中英成对、§7 表中英文案与词典逐字一致                                                                  | 键在文案写错，或退役键借 pending 名义留在规格里                                                                                         |
+| `check-docs-counts.mjs`     | 本文写的自检条数、探针项数，与两文件共同写的 `verify` 步数，== `package.json` 与 `scripts/quality-probe.mjs` 的实际值                            | 手写计数漂移，只能靠人眼发现                                                                                                            |
 
 ## 门禁自检
 
