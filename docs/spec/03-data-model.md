@@ -28,15 +28,14 @@
 
 ## 2. 客户端卡片状态模型（仅说明）
 
-> **与需求目标的一致性（OQ-17，2026-12-07）**：本节按**当前 `src/shared/card.ts` 实现模型**描述（`CardPhase` 仍含 `empty`、`CardState` 仍含 `direction`），以保证 `check-spec-card-state` 与代码对齐。`docs/requirements.md` 的目标是移除 `EMPTY` 相位与常驻 `direction`；该变更落实现时，本节随之同步（见 `11-open-questions.md` OQ-17）。
+> **与实现对齐（2026-12-08）**：`CardPhase` 已移除 `EMPTY`、`CardState` 已移除常驻 `direction`、`ResultVersion` 新增 `edited`；本节与 `src/shared/card.ts` 一致（OQ-17 已关闭）。
 
 ```ts
 // 仅用于说明，不用于实现
 // 相位命名：规格用大写语义名，实现中 `CardPhase` 为对应小写字面量（`'ready'` …）。
-// `EMPTY` 已于 2026-12-07 移除：空草稿只弹 toast、不打开卡片（需求 §3.2）；代码侧待实现（OQ-17）。
+// 空草稿由入口拦截、不打开卡片（需求 §3.2），故无 `EMPTY` 相位。
 
 type CardPhase =
-  | 'EMPTY'      // 草稿为空（当前实现保留；需求目标移除，见 OQ-17）
   | 'READY'      // 等待手动开始（模板列表就绪前、停止或出错后）
   | 'COUNTDOWN'  // 倒计时中
   | 'RUNNING'    // 请求进行中
@@ -93,7 +92,6 @@ interface CardState {
   snapshot: DraftSnapshot;     // 打开时的草稿快照，全部优化组共用
   templateId: string;          // 下一次「开始优化」的模板；DONE 态可改
   mode: OptimizeMode;          // 主下拉只会取 user/system；iterate 只在继续优化使用
-  direction: string;           // 当前实现保留；需求目标移除（方向改由继续优化设置界面本地状态承载，OQ-17）
   templates: TemplateSummary[];// 服务端返回的模板清单（含内置与用户模板）
   groups: OptimizationGroup[]; // 按创建顺序保存，含历史组；仅内存
   activeGroupId?: string;      // 当前组；DONE 或 iterate 运行中非空；new-group 运行中缺省
