@@ -109,10 +109,78 @@ function collectDocumentedKeys() {
   return keys
 }
 
+/**
+ * §7 文案表里的键与中英两列的值。
+ *
+ * 键集比对只能证明「登记过」，证明不了「写对」：§7 是权威来源，locale 是运行时
+ * 词典，两边的文案正文必须逐字一致。2026-12-07 复盘时这项比对尚不存在，只能靠
+ * 人眼扫表。
+ *
+ * 只解析 `## 7.` 到下一个 `## ` 之间的三列表格；文档没有这一节时返回 null，
+ * 由调用方跳过（夹具里的小文档不必造整张表）。
+ */
+function collectDocumentedValues() {
+  let text
+  try {
+    text = readFileSync(docPath, 'utf8')
+  } catch (error) {
+    console.error(`[check-locale-keys] 读不出 ${docPath}：${error.message}`)
+    process.exit(1)
+  }
+  const lines = text.split(/\r?\n/)
+  const start = lines.findIndex((line) => line.startsWith('## 7. '))
+  if (start === -1) return null
+  let end = lines.length
+  for (let i = start + 1; i < lines.length; i += 1) {
+    if (lines[i].startsWith('## ')) {
+      end = i
+      break
+    }
+  }
+  const rows = []
+  for (let i = start; i < end; i += 1) {
+    const line = lines[i]
+    if (!line.startsWith('|')) continue
+    const cells = line
+      .split('|')
+      .slice(1, -1)
+      .map((cell) => cell.trim())
+    if (cells.length !== 3) continue
+    const key = cells[0].match(/^`([^`]+)`$/)?.[1]
+    if (key === undefined || !KEY_RE.test(key)) continue
+    rows.push({
+      key,
+      line: i + 1,
+      zh: cells[1].replace(/\\\|/g, '|'),
+      en: cells[2].replace(/\\\|/g, '|'),
+    })
+  }
+  return rows
+}
+
+/**
+ * 键 → 值。`locale/*.json` 用的是扁平点号键（`"state.done": "已完成"`），
+ * 所以按 `collectKeys` 拼出来的路径查，而不是把键再按点号拆开下钻。
+ */
+function collectValues(source, prefix = '') {
+  const entries = []
+  for (const [key, value] of Object.entries(source)) {
+    const path = prefix === '' ? key : `${prefix}.${key}`
+    if (typeof value === 'string') entries.push([path, value])
+    else if (value !== null && typeof value === 'object')
+      entries.push(...collectValues(value, path))
+  }
+  return entries
+}
+
 function main() {
-  const zhKeys = new Set(collectKeys(readJson(zhPath)))
-  const enKeys = new Set(collectKeys(readJson(enPath)))
+  const zhSource = readJson(zhPath)
+  const enSource = readJson(enPath)
+  const zhKeys = new Set(collectKeys(zhSource))
+  const enKeys = new Set(collectKeys(enSource))
   const documented = collectDocumentedKeys()
+  const zhValues = Object.fromEntries(collectValues(zhSource))
+  const enValues = Object.fromEntries(collectValues(enSource))
 
   const problems = []
   const pending = []
@@ -140,6 +208,28 @@ function main() {
     if (zhKeys.has(key) || !documented.has(key)) stalePending.push(key)
   }
 
+  // 值级比对：§7 的中英两列必须与 locale 词典逐字一致。
+  const documentedValues = collectDocumentedValues()
+  let valueChecked = 0
+  if (documentedValues === null) {
+    console.log('[check-locale-keys] 文档没有 §7 文案表，跳过值级比对')
+  } else {
+    for (const row of documentedValues) {
+      if (!(row.key in zhValues)) continue
+      valueChecked += 1
+      if (row.zh !== zhValues[row.key]) {
+        problems.push(
+          `${row.key}（第 ${row.line} 行中文与 locale/zh.json 不一致）：文档写「${row.zh}」，词典是「${zhValues[row.key]}」`,
+        )
+      }
+      if (row.key in enValues && row.en !== enValues[row.key]) {
+        problems.push(
+          `${row.key}（第 ${row.line} 行英文与 locale/en.json 不一致）：文档写「${row.en}」，词典是「${enValues[row.key]}」`,
+        )
+      }
+    }
+  }
+
   if (problems.length > 0) {
     for (const problem of problems) console.error(`[check-locale-keys] ${problem}`)
     console.error('[check-locale-keys] 文案键与规格文档对不上，先补文档或补另一种语言再提交。')
@@ -149,7 +239,8 @@ function main() {
   const noted = zhKeys.size - [...zhKeys].filter((key) => !documented.has(key)).length
   console.log(
     `[check-locale-keys] ${zhKeys.size} 条文案：${noted} 条已登记、` +
-      `${zhKeys.size - noted} 条属历史缺口（BASELINE ${BASELINE.size} 条）`,
+      `${zhKeys.size - noted} 条属历史缺口（BASELINE ${BASELINE.size} 条）、` +
+      `${valueChecked} 条中英值与 §7 一致`,
   )
   if (pending.length > 0) {
     console.log(

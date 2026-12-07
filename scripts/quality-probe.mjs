@@ -27,7 +27,7 @@
  */
 
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, copyFileSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -58,6 +58,7 @@ const bins = {
   specConfigGate: join(repoRoot, 'scripts', 'check-spec-config.mjs'),
   specCardStateGate: join(repoRoot, 'scripts', 'check-spec-card-state.mjs'),
   specErrorsGate: join(repoRoot, 'scripts', 'check-spec-errors.mjs'),
+  docsCountsGate: join(repoRoot, 'scripts', 'check-docs-counts.mjs'),
 }
 
 function run(bin, args) {
@@ -232,6 +233,82 @@ function main() {
     '文案键层拦下「文档独有且不在白名单的新键」',
     localeGhostRun.status !== 0 && /a\.ghost/.test(localeGhostRun.output),
     `exit=${localeGhostRun.status}`,
+  )
+
+  // 值级比对：键对上但文案正文写错必须拦下——键集门禁看不见这种漂移
+  const docValueMismatch = fixture(
+    'docs-value-mismatch.md',
+    '## 7. 文案表\n\n| 键 | 中文 | 英文 |\n| --- | --- | --- |\n| `a.b` | 中文写错 | English |\n\n## 8. 样式约束\n',
+  )
+  const valueMismatchRun = run(bins.localeGate, [
+    '--zh',
+    localeZhOk,
+    '--en',
+    localeEnOk,
+    '--doc',
+    docValueMismatch,
+  ])
+  check(
+    '文案键层拦下「键对但文案正文不一致」',
+    valueMismatchRun.status !== 0 && /a\.b/.test(valueMismatchRun.output),
+    `exit=${valueMismatchRun.status}`,
+  )
+
+  const docValueOk = fixture(
+    'docs-value-ok.md',
+    '## 7. 文案表\n\n| 键 | 中文 | 英文 |\n| --- | --- | --- |\n| `a.b` | 中文 | English |\n\n## 8. 样式约束\n',
+  )
+  const valueOkRun = run(bins.localeGate, [
+    '--zh',
+    localeZhOk,
+    '--en',
+    localeEnOk,
+    '--doc',
+    docValueOk,
+  ])
+  check('文案键层放行「键与文案正文都一致」', valueOkRun.status === 0, `exit=${valueOkRun.status}`)
+
+  // 文档计数：CONTRIBUTING/AGENTS 里的手写计数必须与 package.json、probe 实际值一致
+  const countsRoot = join(workDir, 'counts-root')
+  mkdirSync(join(countsRoot, 'scripts'), { recursive: true })
+  fixture(
+    'counts-package.json',
+    JSON.stringify({
+      scripts: {
+        lint: 'node scripts/check-alpha.mjs && node scripts/check-beta.mjs',
+        verify: 'a && b && c',
+      },
+    }),
+  )
+  copyFileSync(join(workDir, 'counts-package.json'), join(countsRoot, 'package.json'))
+  writeFileSync(
+    join(countsRoot, 'scripts', 'quality-probe.mjs'),
+    'function main() {\n  check("一", true)\n  check("二", true)\n  check("三", true)\n}\n',
+    'utf8',
+  )
+  const countsContributing = (gates, probes) =>
+    [
+      `| \`pnpm run lint\` | ${gates}条自检（规则、宿主包）+ oxlint |`,
+      '',
+      `\`pnpm run probe:quality\` 逐层确认门禁真的拦得住，${probes}项里任何一项不合预期就退出码 1。`,
+      '',
+      '| `scripts` | 门禁（`check-alpha.mjs`、`check-beta.mjs`） |',
+      '',
+    ].join('\n')
+  const countsAgents = (steps) =>
+    `- 一次跑全：\`pnpm run verify:full\`；${steps}步内容与顺序以 \`package.json\` 为准。\n`
+  writeFileSync(join(countsRoot, 'CONTRIBUTING.md'), countsContributing(2, 3), 'utf8')
+  writeFileSync(join(countsRoot, 'AGENTS.md'), countsAgents(3), 'utf8')
+
+  const countsOkRun = run(bins.docsCountsGate, ['--root', countsRoot])
+  check('文档计数层放行一致的计数', countsOkRun.status === 0, `exit=${countsOkRun.status}`)
+
+  writeFileSync(join(countsRoot, 'CONTRIBUTING.md'), countsContributing(5, 3), 'utf8')
+  const countsBadRun = run(bins.docsCountsGate, ['--root', countsRoot])
+  check(
+    '文档计数层拦下「自检条数与 lint 链不符」',
+    countsBadRun.status !== 0 && /条自检/.test(countsBadRun.output),
+    `exit=${countsBadRun.status}`,
   )
 
   // 13–18. 宿主包一致性：optional peer、漏 external、值再导出、仅类型再导出，各造一次
