@@ -47,44 +47,7 @@ const KEY_RE = /^[a-z][a-zA-Z0-9]*(\.[a-zA-Z0-9]+)+$/
  * 加一条就能绕过检查。守住这条线靠评审看 diff。已补进文档或已从 locale 删除的条目
  * 会被 `staleBaseline` 打印出来提醒清理。
  */
-const BASELINE = new Set([
-  'action.copied',
-  'action.openSettings',
-  'card.close',
-  'config.conflict',
-  'config.failed',
-  'config.field.countdownSeconds',
-  'config.field.defaultTemplateId',
-  'config.field.maxInputChars',
-  'config.field.modelOverride',
-  'config.field.stream',
-  'config.field.templateDir',
-  'config.hint.countdownSeconds',
-  'config.hint.defaultTemplateId',
-  'config.hint.maxInputChars',
-  'config.hint.modelOverride',
-  'config.hint.stream',
-  'config.hint.templateDir',
-  'config.intro',
-  'config.invalidModel',
-  'config.invalidNumber',
-  'config.loading',
-  'config.readonly',
-  'config.required',
-  'config.save',
-  'config.saved',
-  'config.saving',
-  'config.title',
-  'config.unavailable',
-  'entry.ariaLabel',
-  'error.code',
-  'state.done',
-  'state.emptyHint',
-  'state.error',
-  'state.ready',
-  'state.stillGenerating',
-  'state.waiting',
-])
+const BASELINE = new Set([])
 
 /**
  * 冻结的「文档里有、locale 里还没有」名单。
@@ -99,9 +62,6 @@ const PENDING_ALLOWLIST = new Set([
   'document.body',
   'done.text',
   'plugins.bundle.config',
-  'settings.title',
-  'state.history',
-  'template.builtin',
 ])
 
 /**

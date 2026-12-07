@@ -56,6 +56,8 @@ const bins = {
   hostDepsGate: join(repoRoot, 'scripts', 'check-host-deps.mjs'),
   specPathsGate: join(repoRoot, 'scripts', 'check-spec-paths.mjs'),
   specConfigGate: join(repoRoot, 'scripts', 'check-spec-config.mjs'),
+  specCardStateGate: join(repoRoot, 'scripts', 'check-spec-card-state.mjs'),
+  specErrorsGate: join(repoRoot, 'scripts', 'check-spec-errors.mjs'),
 }
 
 function run(bin, args) {
@@ -502,6 +504,55 @@ function main() {
     plannedOkRun.status === 0,
     `exit=${plannedOkRun.status}`,
   )
+
+  // 31–32. 规格状态模型：CardState 多出一个代码没有的字段要拦下，真实仓库放行
+  const cardStateDrift = join(workDir, 'spec-card-state-drift')
+  mkdirSync(join(cardStateDrift, 'docs', 'spec'), { recursive: true })
+  mkdirSync(join(cardStateDrift, 'src', 'shared'), { recursive: true })
+  const realSpec = readFileSync(join(repoRoot, 'docs', 'spec', '03-data-model.md'), 'utf8')
+  writeFileSync(
+    join(cardStateDrift, 'docs', 'spec', '03-data-model.md'),
+    realSpec.replace('  stopped?: boolean;', '  stopped?: boolean;\n  ghost?: string;'),
+    'utf8',
+  )
+  writeFileSync(
+    join(cardStateDrift, 'src', 'shared', 'card.ts'),
+    readFileSync(join(repoRoot, 'src', 'shared', 'card.ts'), 'utf8'),
+    'utf8',
+  )
+  const cardStateDriftRun = run(bins.specCardStateGate, ['--root', cardStateDrift])
+  check(
+    '规格状态模型拦下「规格字段与 card.ts 不一致」',
+    cardStateDriftRun.status !== 0 && /ghost/.test(cardStateDriftRun.output),
+    `exit=${cardStateDriftRun.status}`,
+  )
+
+  const cardStateReal = run(bins.specCardStateGate, [])
+  check('规格状态模型放行真实仓库', cardStateReal.status === 0, `exit=${cardStateReal.status}`)
+
+  // 33–34. 规格错误码数量：表行数与 ERROR_CODES 不一致要拦下，真实仓库放行
+  const errDrift = join(workDir, 'spec-errors-drift')
+  mkdirSync(join(errDrift, 'docs', 'spec'), { recursive: true })
+  mkdirSync(join(errDrift, 'src', 'shared'), { recursive: true })
+  writeFileSync(
+    join(errDrift, 'src', 'shared', 'errors.ts'),
+    "export const ERROR_CODES = ['E_A', 'E_B'] as const\n",
+    'utf8',
+  )
+  writeFileSync(
+    join(errDrift, 'docs', 'spec', '03-data-model.md'),
+    '# 03\n\n## 5. 错误码\n\n| 码 | HTTP |\n| - | - |\n| `E_A` | 400 |\n\n## 6. 其它\n',
+    'utf8',
+  )
+  const errDriftRun = run(bins.specErrorsGate, ['--root', errDrift])
+  check(
+    '规格错误码检查拦下「表行数与 ERROR_CODES 不一致」',
+    errDriftRun.status !== 0 && /E_B|2 项|行/.test(errDriftRun.output),
+    `exit=${errDriftRun.status}`,
+  )
+
+  const errReal = run(bins.specErrorsGate, [])
+  check('规格错误码检查放行真实仓库', errReal.status === 0, `exit=${errReal.status}`)
 }
 
 let crashed = null
