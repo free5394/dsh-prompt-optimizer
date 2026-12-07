@@ -51,6 +51,12 @@ pnpm install
 
 `verify:full` 在 `verify` 之后追加 `probe:quality`，与 CI 的完整序列一致；改过门禁脚本或 `.oxlintrc.json` 时必须跑它，否则「检查器自己失效」不会被发现。
 
+### jsdom 测试要先把 DOM 全局装好
+
+`react-dom` 在**模块求值那一刻**就判定 `canUseDOM`；判定失败会退回 IE9 的 `propertychange` polyfill 分支，在 `focusin`/`focusout` 上调用 jsdom 不提供的 `attachEvent`/`detachEvent`，每次输入都往 stderr 刷 `TypeError`，`Simulate.change` 也不保证生效。
+
+所以凡是渲染 React 组件的测试，把 `import './jsdom.ts'`（或 `import { dom } from './jsdom.ts'`）写在 `react` / `react-dom` 的 import **之前**：ESM 按声明顺序求值，前者先跑，全局就在 `react-dom` 判定前装好了。`test/jsdom.ts` 统一提供 `window`、`document` 与常用构造函数，并带 `data-composer-card` 容器；`card-layout` 这类不渲染 React 的文件也走同一份，避免三份各写一遍 `Object.assign(globalThis, …)`。
+
 ## 提交时会发生什么
 
 **pre-commit** 只处理暂存文件（`lint-staged.config.mjs`）：先 `oxlint --fix` 修可修项，再 `prettier --write` 收口格式，改好的内容会被重新暂存。
@@ -132,7 +138,7 @@ node scripts/ui-config-probe.mjs http://127.0.0.1:3080 .scratch/ui-probe
 | `src/server`                    | 服务端：HTTP 路由、优化流程、探针                                                                                                                                                                                                                                                                       |
 | `src/client`                    | 浏览器端：卡片、配置表单、API 封装                                                                                                                                                                                                                                                                      |
 | `src/shared`                    | 两端共享：事件、渲染、配置、错误                                                                                                                                                                                                                                                                        |
-| `test`                          | `node:test` 测试，`*.test.ts`                                                                                                                                                                                                                                                                           |
+| `test`                          | `node:test` 测试，`*.test.ts`；jsdom 环境统一走 `test/jsdom.ts`（见下）                                                                                                                                                                                                                                 |
 | `scripts`                       | 构建脚本、门禁自检（`check-lint-rules.mjs`、`check-host-deps.mjs`、`check-spec-paths.mjs`、`check-spec-config.mjs`、`check-spec-card-state.mjs`、`check-spec-errors.mjs`、`check-styles-indent.mjs`、`check-locale-keys.mjs`、`check-docs-counts.mjs`、`format-md.mjs`、`quality-probe.mjs`）、宿主探针 |
 | `docs/specs`、`docs/plans`      | 为什么、怎么改                                                                                                                                                                                                                                                                                          |
 | `docs/spec`                     | 编号体系的产品规格归档                                                                                                                                                                                                                                                                                  |
