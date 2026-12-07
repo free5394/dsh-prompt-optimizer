@@ -28,12 +28,14 @@
 
 ## 2. 客户端卡片状态模型（仅说明）
 
+> **与实现对齐（2026-12-08）**：`CardPhase` 已移除 `EMPTY`、`CardState` 已移除常驻 `direction`、`ResultVersion` 新增 `edited`；本节与 `src/shared/card.ts` 一致（OQ-17 已关闭）。
+
 ```ts
 // 仅用于说明，不用于实现
-// 相位命名：规格用大写语义名，实现中 `CardPhase` 为对应小写字面量（`'empty'` …）。
+// 相位命名：规格用大写语义名，实现中 `CardPhase` 为对应小写字面量（`'ready'` …）。
+// 空草稿由入口拦截、不打开卡片（需求 §3.2），故无 `EMPTY` 相位。
 
 type CardPhase =
-  | 'EMPTY'      // 草稿为空
   | 'READY'      // 等待手动开始（模板列表就绪前、停止或出错后）
   | 'COUNTDOWN'  // 倒计时中
   | 'RUNNING'    // 请求进行中
@@ -50,17 +52,18 @@ interface DraftSnapshot {
 type VersionKind = 'initial' | 'iterate';
 
 interface OptimizeRequest {
-  prompt: string;                          // 新建组=快照；继续优化=选中版本全文
+  prompt: string;                          // 新建组=快照；继续优化=选中版本当前文本（含编辑）
   mode: 'user' | 'system' | 'iterate';
   templateId: string;
-  direction?: string;                      // 新建组可空；继续优化必填
+  direction?: string;                      // 仅 mode=iterate 携带且必填；新建组不发送（需求 §5.1）
   stream: boolean;
 }
 
 interface ResultVersion {
   id: string;
   version: number;                         // 组内 v1..vn，连续递增
-  text: string;
+  text: string;                            // 当前文本：完成后可被就地编辑覆盖
+  edited: boolean;                         // 是否被就地编辑过（仅内存，ADR-010）
   kind: VersionKind;                       // initial=新建组首个版本；iterate=继续优化追加
   baseVersionId: string | null;            // initial 为 null；iterate 为上一版 id
   request: OptimizeRequest;                // 生成本版本时固化的请求（含 direction）
@@ -89,7 +92,6 @@ interface CardState {
   snapshot: DraftSnapshot;     // 打开时的草稿快照，全部优化组共用
   templateId: string;          // 下一次「开始优化」的模板；DONE 态可改
   mode: OptimizeMode;          // 主下拉只会取 user/system；iterate 只在继续优化使用
-  direction: string;           // 下一次「开始优化」的方向；空串表示未填
   templates: TemplateSummary[];// 服务端返回的模板清单（含内置与用户模板）
   groups: OptimizationGroup[]; // 按创建顺序保存，含历史组；仅内存
   activeGroupId?: string;      // 当前组；DONE 或 iterate 运行中非空；new-group 运行中缺省
@@ -107,17 +109,18 @@ interface CardState {
 
 - `phase === 'DONE'` 时 `activeGroupId !== null`，对应组存在、`versions.length >= 1`，且 `selectedVersionId` 指向组内版本。
 - `phase === 'RUNNING' || phase === 'STOPPING'` 时：`pendingRun.kind === 'iterate'` 则 `activeGroupId === pendingRun.groupId !== null`；`kind === 'new-group'` 则 `activeGroupId === null`（旧组已进入历史，由 `pendingRun.rollbackGroupId` 指向）。
-- `phase === 'ERROR' || phase === 'READY' || phase === 'COUNTDOWN' || phase === 'EMPTY'` 时 `activeGroupId === null`。
+- `phase === 'ERROR' || phase === 'READY' || phase === 'COUNTDOWN'` 时 `activeGroupId === null`。
 - `phase === 'ERROR'` 时 `groups.length === 0` 且 `errorCode !== null`；有完整组时的失败留在 `DONE`，`errorCode` 只用于横幅（FR-47）。
 - `phase === 'RUNNING' || phase === 'STOPPING'` 时 `pendingRun !== null` 且 `requestId !== null`；`streamBuffer` 可以为空。
-- `phase === 'READY' || phase === 'COUNTDOWN' || phase === 'EMPTY'` 时 `groups.length === 0`；`READY` / `COUNTDOWN` 只出现在首次开始或首次失败/停止后；已有完整组时停止/失败回到 `DONE`。
+- `phase === 'READY' || phase === 'COUNTDOWN'` 时 `groups.length === 0`；`READY` / `COUNTDOWN` 只出现在首次开始或首次失败/停止后；已有完整组时停止/失败回到 `DONE`。
 - `phase === 'COUNTDOWN'` 时 `countdownEndsAt !== undefined` 且不早于当前时刻。
 - `snapshot` 在整个卡片生命周期内不变；所有优化组共用同一份原文快照。
 - `groups` 内 `id` 唯一，`versions` 内 `id` 唯一；每个组的 `version` 从 1 开始连续递增，`baseVersionId` 必须指向同组前序版本。
 - `pendingRun.kind === 'new-group'` 时 `groupId === null`、`baseVersionId === null`；运行前有当前组则 `rollbackGroupId` / `rollbackVersionId` 均非空且指向该组及其选中版本，无当前组则二者均为 `null`。
 - `pendingRun.kind === 'iterate'` 时 `groupId === activeGroupId`，`baseVersionId === selectedVersionId`（发起时固化），`rollbackGroupId` / `rollbackVersionId` 均为 `null`。
-- `templateId` / `mode` / `direction` 是**下一次新建组**的参数，不是当前组参数；当前组参数以 `group.request` 为准。
-- 继续优化模态框的输入状态是组件本地 UI 状态，不进入 `CardState`；确认时才生成 `PendingRun`。
+- `templateId` / `mode` 是**下一次新建组**的参数，不是当前组参数；当前组参数以 `group.request` 为准。
+- 继续优化设置界面的迭代模板与方向输入是组件本地 UI 状态，不进入 `CardState`；提交时才生成 `PendingRun`。
+- `ResultVersion.text` 是该版本当前文本，`DONE` 态下本次优化可被就地编辑覆盖并置 `edited=true`；历史组不可编辑。编辑不改 `version`、不改 `phase`、不触发请求（ADR-010、FR-48）。
 
 ## 3. 渲染视图模型（仅说明）
 
@@ -125,15 +128,16 @@ interface CardState {
 // 仅用于说明，不用于实现
 
 interface CompareView {
-  original: string;       // 原文全文，来自打开卡片时的草稿快照
-  result: string;         // 当前选中版本全文
-  version: number;        // 当前选中版本号 vN
-  versionCount: number;   // 当前组版本总数
+  original: string;       // 原文全文，来自打开卡片时的草稿快照（只读、可折叠、默认折叠）
+  result: string;         // 当前显示版本的当前文本（含就地编辑）
+  version: number;        // 当前显示版本号 vN
+  versionCount: number;   // 当前组版本总数（≥2 才显示版本条）
   groupLabel: string;     // 「优化组 N」或历史组标识
+  editable: boolean;      // 本次优化为 true；历史组为 false（只读）
 }
 ```
 
-上下对照两侧都按纯文本原样渲染：按 `\n` 分段，保留空白与换行，不做 trim、不做行级差异计算、不做增删高亮；不提供并排/单栏切换。
+上下对照两侧都按纯文本原样渲染：按 `\n` 分段，保留空白与换行，不做 trim、不做行级差异计算、不做增删高亮；不提供并排/单栏切换。上侧「原始」只读、提供折叠控件且默认折叠、限高内部滚动；下侧在本次优化中可就地编辑，历史组只读（需求 §6、§7.2.5、§8.4.1）。
 
 ## 4. SSE 帧格式
 
@@ -184,29 +188,29 @@ data: <json>
 
 ## 6. 持久化
 
-| 数据                    | 是否持久化 | 说明                                                                 |
-| ----------------------- | ---------- | -------------------------------------------------------------------- |
-| 卡片状态（`CardState`） | 否         | 仅存于客户端内存，刷新或关闭卡片即重置                               |
-| 草稿快照                | 否         | 打开卡片时复制一份字符串，不写文件、不进 URL、不写日志（NFR-09）     |
-| 优化组与版本链          | 否         | 全部组/版本仅在卡片生命周期内存；关闭卡片即丢弃；不设组数/版本数上限 |
-| 优化结果                | 否         | 以 `ResultVersion.text` 存活；替换后进入宿主草稿，由宿主自行管理     |
-| 用户模板                | 是         | 存于 `templateDir` 下的 `*.json`，由用户自行维护                     |
-| 配置项                  | 是         | 由宿主配置系统持久化                                                 |
+| 数据                    | 是否持久化 | 说明                                                                                               |
+| ----------------------- | ---------- | -------------------------------------------------------------------------------------------------- |
+| 卡片状态（`CardState`） | 否         | 仅存于客户端内存，刷新或关闭卡片即重置                                                             |
+| 草稿快照                | 否         | 打开卡片时复制一份字符串，不写文件、不进 URL、不写日志（NFR-09）                                   |
+| 优化组与版本链          | 否         | 全部组/版本仅在卡片生命周期内存；关闭卡片即丢弃；不设组数/版本数上限                               |
+| 优化结果                | 否         | 以 `ResultVersion.text` 存活（含就地编辑结果与 `edited` 标记）；替换后进入宿主草稿，由宿主自行管理 |
+| 用户模板                | 是         | 存于 `templateDir` 下的 `*.json`，由用户自行维护                                                   |
+| 配置项                  | 是         | 由宿主配置系统持久化                                                                               |
 
 ## 7. 与服务端的数据契约
 
-| 字段            | 来源                                                                                              | 说明                                                     |
-| --------------- | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| `prompt`        | 新建组：`snapshot.text`；继续优化：当前选中版本 `text`                                            | 新建组使用打开卡片时的草稿原文；继续优化使用选中版本全文 |
-| `mode`          | 新建组：`CardState.mode`；继续优化：`iterate`                                                     | `user` / `system` / `iterate`                            |
-| `templateId`    | 新建组：`CardState.templateId`；继续优化：模态框选中的 `iterate` 模板（唯一时 `iterate-general`） | 必须存在于模板库；主下拉不含 `iterate`                   |
-| `direction`     | 新建组：`CardState.direction`；继续优化：模态框方向                                               | 新建组可空；`mode=iterate` 时必填（1–500 字符）          |
-| `modelOverride` | 配置项                                                                                            | 可空，空则用会话默认模型                                 |
-| `stream`        | 配置项                                                                                            | 是否使用 SSE                                             |
+| 字段            | 来源                                                                        | 说明                                                           |
+| --------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `prompt`        | 新建组：`snapshot.text`；继续优化：当前显示版本 `text`（含编辑）            | 新建组使用打开卡片时的草稿原文；继续优化使用选中版本的当前文本 |
+| `mode`          | 新建组：`CardState.mode`；继续优化：`iterate`                               | `user` / `system` / `iterate`                                  |
+| `templateId`    | 新建组：`CardState.templateId`；继续优化：`iterate-general`（本轮仅此一项） | 必须存在于模板库；主下拉不含 `iterate`                         |
+| `direction`     | 仅继续优化：设置界面的方向输入                                              | 新建组**不发送**；`mode=iterate` 时必填（1–500 字符）          |
+| `modelOverride` | 配置项                                                                      | 可空，空则用会话默认模型                                       |
+| `stream`        | 配置项                                                                      | 是否使用 SSE                                                   |
 
 响应侧只使用 §4 的 SSE 帧与 §5 的错误码，不额外定义字段。
 
-请求在 `pendingRun` 创建时固化；运行中用户修改主下拉模板、方向或切换历史组，不会改变已发出的请求。优化组、版本号、`selectedVersionId` 等均为客户端概念，不发送给服务端。
+请求在 `pendingRun` 创建时固化；运行中用户修改主下拉模板、就地编辑当前版本或切换历史组，不会改变已发出的请求。优化组、版本号、`selectedVersionId`、`edited` 等均为客户端概念，不发送给服务端。
 
 ## 8. 与其他文档的关系
 
@@ -214,3 +218,4 @@ data: <json>
 - 路由注册与工具契约：`04-api.md`
 - 视觉呈现：`06-ui.md`
 - 验收用例：`08-acceptance.md`
+- 结果可编辑/历史只读的决策：`10-adr.md` ADR-010

@@ -357,12 +357,10 @@ export function Card(props: CardProps) {
       dispatch({ type: 'reject', code: 'E_TOO_LONG' })
       return
     }
-    const direction = state.direction.trim()
     const request: OptimizeRequestBody = {
       prompt: text,
       mode: state.mode,
       templateId: state.templateId,
-      ...(direction === '' ? {} : { direction }),
       stream: streaming,
     }
     await runRequest(request, { type: 'start', request, at: Date.now() })
@@ -370,7 +368,6 @@ export function Card(props: CardProps) {
     dispatch,
     maxInputChars,
     runRequest,
-    state.direction,
     state.mode,
     state.snapshot.text,
     state.templateId,
@@ -581,9 +578,8 @@ export function Card(props: CardProps) {
     state.pendingRun?.kind === 'iterate' ? activeGroupNumber(state) : pendingGroupNumber(state)
   // 生成中（含 STOPPING 过渡）：沿用同一结果视图，避免停止瞬间内容闪空。
   const generating = state.phase === 'running' || state.phase === 'stopping'
-  // 倒计时 / 运行 / 停止过渡期间锁定模板与方向；EMPTY 与 ERROR 也不允许改选。
+  // 倒计时 / 运行 / 停止过渡期间锁定模板；ERROR 也不允许改选。
   const locked =
-    state.phase === 'empty' ||
     state.phase === 'error' ||
     state.phase === 'countdown' ||
     state.phase === 'running' ||
@@ -612,7 +608,6 @@ export function Card(props: CardProps) {
 
   /** 底部主操作区。用分支代替嵌套三元，相位一多才读得顺。 */
   const footerActions = (): ReactNode => {
-    if (state.phase === 'empty') return null
     if (state.phase === 'countdown') {
       return (
         <button type="button" className="dsh-po-btn" onClick={stop}>
@@ -771,47 +766,9 @@ export function Card(props: CardProps) {
             ))}
           </div>
 
-          {state.phase === 'empty' ? null : (
-            <div className="dsh-po-card__section">
-              <label className="dsh-po-card__label" htmlFor="dsh-po-direction">
-                {t('direction.label')}
-              </label>
-              <input
-                id="dsh-po-direction"
-                className="dsh-po-input"
-                type="text"
-                value={state.direction}
-                maxLength={MAX_DIRECTION_CHARS}
-                disabled={!(state.phase === 'ready' || state.phase === 'done')}
-                placeholder={t('direction.placeholder')}
-                onChange={(event) => {
-                  dispatch({ type: 'direction', direction: event.target.value })
-                }}
-              />
-              {charCount(state.direction) > DIRECTION_COUNTER_VISIBLE_AT ? (
-                <span className="dsh-po-counter">
-                  {t('direction.counter', {
-                    count: charCount(state.direction),
-                    max: MAX_DIRECTION_CHARS,
-                  })}
-                </span>
-              ) : null}
-              {state.direction === '' ? (
-                <p className="dsh-po-card__hint">{t('direction.help')}</p>
-              ) : null}
-            </div>
-          )}
-
           {state.phase === 'done' ? null : (
             <div className="dsh-po-card__section">{originalBlock}</div>
           )}
-
-          {state.phase === 'empty' ? (
-            <div className="dsh-po-empty">
-              <p className="dsh-po-empty__title">{t('state.empty')}</p>
-              <p className="dsh-po-card__hint">{t('state.emptyHint')}</p>
-            </div>
-          ) : null}
 
           {state.phase === 'ready' ? (
             <div className="dsh-po-empty">

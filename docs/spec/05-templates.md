@@ -55,12 +55,12 @@ interface MessageTemplate {
 
 ## 3. 变量与渲染
 
-| 变量                  | 出现模板                  | 含义         | 缺失时                                                                     |
-| --------------------- | ------------------------- | ------------ | -------------------------------------------------------------------------- |
-| `originalPrompt`      | 全部 `user-*`、`system-*` | 待优化原文   | 必填；缺失则请求 `E_BAD_REQUEST`                                           |
-| `lastOptimizedPrompt` | `iterate-general`         | 上一版提示词 | 必填；取自请求体 `prompt`（继续优化时客户端传当前选中版本全文）            |
-| `iterateInput`        | `iterate-general`         | 本次修改要求 | 必填；取自请求体 `direction`（继续优化模态框输入），为空则 `E_BAD_REQUEST` |
-| `direction`           | 全部                      | 可选优化方向 | 渲染为空字符串；`iterate-general` 中由 `iterateInput` 取值且必填           |
+| 变量                  | 出现模板                  | 含义         | 缺失时                                                                             |
+| --------------------- | ------------------------- | ------------ | ---------------------------------------------------------------------------------- |
+| `originalPrompt`      | 全部 `user-*`、`system-*` | 待优化原文   | 必填；缺失则请求 `E_BAD_REQUEST`                                                   |
+| `lastOptimizedPrompt` | `iterate-general`         | 上一版提示词 | 必填；取自请求体 `prompt`（继续优化时客户端传当前显示版本当前文本）                |
+| `iterateInput`        | `iterate-general`         | 本次修改要求 | 必填；取自请求体 `direction`（继续优化设置界面的方向输入），为空则 `E_BAD_REQUEST` |
+| `direction`           | 全部                      | 可选优化方向 | 渲染为空字符串；`iterate-general` 中由 `iterateInput` 取值且必填                   |
 
 **变量到请求体的映射**（服务端渲染时按此取值，接口只有一套字段）：
 
@@ -69,7 +69,9 @@ interface MessageTemplate {
 | `user` / `system` | `originalPrompt`      | `direction`                                       |
 | `iterate`         | `lastOptimizedPrompt` | `iterateInput`（必填，同时作为 `direction` 渲染） |
 
-`iterate` 模式没有独立的「原文」概念：继续优化时，客户端把**当前选中版本全文**作为 `prompt`，把模态框里的「本次修改要求」作为 `direction`（`06-ui.md` §10、§14）。主下拉不展示 `iterate` 模板；`mode=iterate` 只由继续优化发起。
+`iterate` 模式没有独立的「原文」概念：继续优化时，客户端把**当前显示版本的当前文本（含就地编辑）**作为 `prompt`，把继续优化设置界面里的「优化方向」作为 `direction`（`06-ui.md` §14）。主下拉不展示 `iterate` 模板；`mode=iterate` 只由继续优化发起。
+
+> 本期迭代模板范围：**只提供内置 `iterate-general`（「通用迭代模板」）一项**，继续优化设置界面以单项下拉呈现；用户自定义的 `mode=iterate` 模板延后到后续版本（需求 §2.2、§5.2）。此外，主卡片已无常驻「优化方向」输入（需求 §5.1），`direction` 只来自继续优化设置界面。
 
 **渲染规则**：
 
@@ -197,6 +199,6 @@ messages = [
 ## 9. 与其他文档的关系
 
 - 模板在请求中的字段：`03-data-model.md` §7、`04-api.md` §4.1
-- 模板选择器、方向输入与继续优化模态框：`06-ui.md` §9、§10、§14
+- 模板选择器与继续优化设置界面：`06-ui.md` §9、§14
 - 模板相关的验收用例：`08-acceptance.md`
 - 未定项：`11-open-questions.md` OQ-10（语言强制）

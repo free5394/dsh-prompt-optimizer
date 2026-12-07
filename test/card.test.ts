@@ -47,10 +47,9 @@ const REQUEST = {
 }
 
 describe('createCardState', () => {
-  it('空草稿进入 empty，非空进入 ready', () => {
-    assert.equal(createCardState({ text: '  ', rev: 0 }, CONFIG).phase, 'empty')
+  it('无论草稿是否为空都进入 ready（空草稿由入口拦截，不打开卡片）', () => {
+    assert.equal(createCardState({ text: '  ', rev: 0 }, CONFIG).phase, 'ready')
     assert.equal(createCardState(SNAPSHOT, CONFIG).phase, 'ready')
-    assert.equal(createCardState(SNAPSHOT, CONFIG).direction, '')
   })
 })
 
@@ -60,12 +59,6 @@ describe('reduceCard', () => {
     assert.equal(state.phase, 'running')
     assert.equal(state.pendingRun?.request.prompt, SNAPSHOT.text)
     assert.equal(canStart(state), false)
-  })
-
-  it('direction 事件更新下一次新建组的方向，不改相位', () => {
-    const state = reduceCard(ready(), { type: 'direction', direction: '更正式' })
-    assert.equal(state.direction, '更正式')
-    assert.equal(state.phase, 'ready')
   })
 
   it('delta 只追加到 running 状态', () => {
@@ -85,6 +78,7 @@ describe('reduceCard', () => {
     assert.equal(state.streamBuffer, '')
     assert.equal(state.groups.length, 1)
     assert.equal(selectedVersion(state)?.text, '完整结果')
+    assert.equal(selectedVersion(state)?.edited, false)
     assert.equal(state.requestId, undefined)
   })
 
@@ -260,6 +254,22 @@ describe('优化组与版本链', () => {
     assert.ok(version !== undefined, '缺少版本')
     return version
   }
+  it('结果可就地编辑：edit 覆盖当前选中版本文本并标记 edited，不改相位与版本号', () => {
+    let state = doneWithGroup()
+    const before = selectedVersion(state)
+    assert.equal(before?.edited, false)
+    state = reduceCard(state, { type: 'edit', text: '结果 1（改）' })
+    assert.equal(state.phase, 'done')
+    assert.equal(selectedVersion(state)?.text, '结果 1（改）')
+    assert.equal(selectedVersion(state)?.edited, true)
+    assert.equal(selectedVersion(state)?.version, before?.version)
+    assert.equal(activeGroupNumber(state), 1)
+  })
+
+  it('非 DONE 时 edit 被忽略', () => {
+    const state = ready()
+    assert.equal(reduceCard(state, { type: 'edit', text: 'x' }), state)
+  })
 
   it('DONE 新建组：旧组保留，新组建 v1 成为当前组', () => {
     let state = doneWithGroup()

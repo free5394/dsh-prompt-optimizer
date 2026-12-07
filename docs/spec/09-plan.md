@@ -73,26 +73,26 @@
 
 ### M5 客户端
 
-> 实现落位说明：状态机（含优化组、版本链、继续优化、历史恢复、`armCountdown`）并入 `src/shared/card.ts`；倒计时展示与卡片界面（模板选择、方向输入、上下对照、版本条、继续优化模态框、历史优化区）并入 `src/client/Card.tsx`；组件级错误边界在 `src/client/ErrorBoundary.tsx`；i18n 在 `src/client/locale.ts`；SSE 解析在 `src/shared/sse.ts`。T-28/T-43/T-44 的产出未单独拆文件、内联在 `src/client/Card.tsx`；T-34 的 ErrorBoundary 已建，非流式回退在 `src/client/api.ts` 按 content-type 判断，自动重试未做（失败只标 `retryable`，由界面的「重试」按钮发起）。
+> 实现落位说明：状态机（含优化组、版本链、继续优化、历史恢复、`armCountdown`）并入 `src/shared/card.ts`；倒计时展示与卡片界面（模板选择、原始提示词折叠、结果编辑、上下对照、版本条、继续优化设置界面、历史优化区）并入 `src/client/Card.tsx`；组件级错误边界在 `src/client/ErrorBoundary.tsx`；i18n 在 `src/client/locale.ts`；SSE 解析在 `src/shared/sse.ts`。T-28/T-43/T-44 的产出未单独拆文件、内联在 `src/client/Card.tsx`；T-34 的 ErrorBoundary 已建，非流式回退在 `src/client/api.ts` 按 content-type 判断，自动重试未做（失败只标 `retryable`，由界面的「重试」按钮发起）。
 
-| 编号 | 任务                                                                             | 依赖                 | 产出                                                                       | 预估 |
-| ---- | -------------------------------------------------------------------------------- | -------------------- | -------------------------------------------------------------------------- | ---- |
-| T-24 | Client 入口：注册 `conversation.input.left` 槽位组件，确认 bundle 由宿主注入     | T-05                 | `src/client/index.tsx`                                                     | 0.5  |
-| T-25 | 入口按钮：图标、`aria-label`、Tooltip、`phase !== 'plain'` 禁用                  | T-24                 | `src/client/EntryButton.tsx`                                               | 0.25 |
-| T-26 | 卡片容器：portal、定位、遮罩、焦点管理                                           | T-25                 | `src/client/Card.tsx`                                                      | 0.5  |
-| T-27 | 状态机：8 态迁移、`draftRev` 快照、优化组/版本链/`pendingRun` 不变量、清理副作用 | T-26                 | `src/shared/card.ts`                                                       | 0.75 |
-| T-28 | 倒计时：时间戳计算、停止、后台节流                                               | T-27                 | `src/client/Card.tsx`（倒计时内联）                                        | 0.25 |
-| T-29 | SSE 客户端：`fetch` + `ReadableStream` 解析、AbortController                     | T-27                 | `src/shared/sse.ts`、`src/client/api.ts`                                   | 0.5  |
-| T-30 | 上下结果区（原文固定展开 + 当前选中版本）+ 版本条 + 复制                         | T-29                 | `src/client/Card.tsx`                                                      | 0.75 |
-| T-31 | 替换：`setDraft`、`draftRev` 校验、已替换回显                                    | T-30                 | `src/client/Card.tsx`                                                      | 0.25 |
-| T-32 | 模板选择器 + 优化方向输入                                                        | T-26                 | `src/client/Card.tsx`                                                      | 0.5  |
-| T-33 | i18n：locale 加载、键校验、语言切换                                              | T-24                 | `src/client/locale.ts`                                                     | 0.25 |
-| T-34 | 错误边界与降级：组件级 ErrorBoundary、HTTP 失败重试、非流式回退                  | T-29                 | `src/client/ErrorBoundary.tsx`                                             | 0.25 |
-| T-35 | 客户端测试：状态机、倒计时、SSE 解析、替换确认、版本/历史/继续优化               | T-27–T-31、T-42–T-44 | `test/card.test.ts`、`test/card-render.test.ts`、`test/client-api.test.ts` | 1    |
-| T-42 | 优化组与版本链：新建组、组内追加版本、版本切换、关闭清理                         | T-27                 | `src/shared/card.ts`                                                       | 0.5  |
-| T-43 | 继续优化模态框：portal、基于版本预览、方向校验、iterate 模板条件显示、焦点与键盘 | T-26、T-42           | `src/client/Card.tsx`（继续优化模态框内联）                                | 0.5  |
-| T-44 | 历史优化区：默认折叠、历史组只读查看/复制、恢复为当前、当前组换入历史            | T-42                 | `src/client/Card.tsx`（历史区内联）                                        | 0.5  |
-| T-45 | 补充测试：继续优化、版本切换、历史恢复/只读、有组失败保留、DONE 控件只影响下次   | T-42–T-44            | `test/card.test.ts`                                                        | 0.5  |
+| 编号 | 任务                                                                                                                | 依赖                 | 产出                                                                       | 预估 |
+| ---- | ------------------------------------------------------------------------------------------------------------------- | -------------------- | -------------------------------------------------------------------------- | ---- |
+| T-24 | Client 入口：注册 `conversation.input.left` 槽位组件，确认 bundle 由宿主注入                                        | T-05                 | `src/client/index.tsx`                                                     | 0.5  |
+| T-25 | 入口按钮：图标、`aria-label`、Tooltip、`phase !== 'plain'` 禁用                                                     | T-24                 | `src/client/EntryButton.tsx`                                               | 0.25 |
+| T-26 | 卡片容器：portal、定位、遮罩、焦点管理                                                                              | T-25                 | `src/client/Card.tsx`                                                      | 0.5  |
+| T-27 | 状态机：8 态迁移、`draftRev` 快照、优化组/版本链/`pendingRun` 不变量、清理副作用                                    | T-26                 | `src/shared/card.ts`                                                       | 0.75 |
+| T-28 | 倒计时：时间戳计算、停止、后台节流                                                                                  | T-27                 | `src/client/Card.tsx`（倒计时内联）                                        | 0.25 |
+| T-29 | SSE 客户端：`fetch` + `ReadableStream` 解析、AbortController                                                        | T-27                 | `src/shared/sse.ts`、`src/client/api.ts`                                   | 0.5  |
+| T-30 | 上下结果区（原文只读可折叠默认折叠 + 当前显示版本可编辑）+ 版本条（≥2 才显示）+ 右下角动作行 + 复制                 | T-29                 | `src/client/Card.tsx`                                                      | 0.75 |
+| T-31 | 替换：`setDraft`、`draftRev` 校验、已替换回显                                                                       | T-30                 | `src/client/Card.tsx`                                                      | 0.25 |
+| T-32 | 模板选择器 + 空输入 toast（常驻方向输入已移除，2026-12-07）                                                         | T-26                 | `src/client/Card.tsx`                                                      | 0.5  |
+| T-33 | i18n：locale 加载、键校验、语言切换                                                                                 | T-24                 | `src/client/locale.ts`                                                     | 0.25 |
+| T-34 | 错误边界与降级：组件级 ErrorBoundary、HTTP 失败重试、非流式回退                                                     | T-29                 | `src/client/ErrorBoundary.tsx`                                             | 0.25 |
+| T-35 | 客户端测试：状态机、倒计时、SSE 解析、替换确认、版本/历史/继续优化                                                  | T-27–T-31、T-42–T-44 | `test/card.test.ts`、`test/card-render.test.ts`、`test/client-api.test.ts` | 1    |
+| T-42 | 优化组与版本链：新建组、组内追加版本、版本切换、关闭清理                                                            | T-27                 | `src/shared/card.ts`                                                       | 0.5  |
+| T-43 | 继续优化设置界面：portal、基于版本预览、方向校验、单项迭代模板下拉、底部仅【提交】、【提交】与标题旁 X 的焦点与键盘 | T-26、T-42           | `src/client/Card.tsx`（继续优化模态框内联）                                | 0.5  |
+| T-44 | 历史优化区：默认折叠、时间倒序、历史组结果只读+右下角复制/替换+右侧恢复为当前（无继续优化）、当前组换入历史         | T-42                 | `src/client/Card.tsx`（历史区内联）                                        | 0.5  |
+| T-45 | 补充测试：继续优化、版本切换、历史恢复/只读、结果就地编辑、空输入 toast、DONE 控件只影响下次                        | T-42–T-44            | `test/card.test.ts`                                                        | 0.5  |
 
 ### M6 集成验收
 

@@ -223,14 +223,6 @@ async function mountDone(draft: string, extra: MountOptions = {}, result = '优�
   await waitDone(extra.t ?? t)
 }
 
-test('空草稿渲染空态且不出开始按钮', async () => {
-  stubFetch(() => Promise.resolve(new Response('{}', { status: 200 })))
-  await mount('')
-  assert.ok(document.querySelector('[data-dsh-po-card]') !== null, '应渲染卡片')
-  assert.ok(document.querySelector('.dsh-po-empty') !== null, '应渲染空态')
-  assert.equal(findButton('action.start'), undefined)
-})
-
 test('倒计时期间只有停止，停止后回到开始优化', async () => {
   stubFetch(() => new Promise<Response>(() => undefined))
   await mount('把这句话改得更礼貌', { countdownSeconds: 60 })
@@ -260,15 +252,6 @@ test('生成中标题带组号，来自真实中文文案', async () => {
   assert.ok(findButton(tZh('action.stop')) !== undefined, '运行中应只有停止')
 })
 
-test('运行中主区方向输入禁用，且只剩停止按钮', async () => {
-  stubFetch(() => new Promise<Response>(() => undefined))
-  await mount('把这句话改得更礼貌')
-  await waitFor(() => findButton('action.stop') !== undefined, '运行中')
-  const direction = document.querySelector('#dsh-po-direction') as HTMLInputElement | null
-  assert.ok(direction !== null, '主区应有方向输入')
-  assert.equal(direction.disabled, true, '运行中方向输入应禁用')
-})
-
 test('请求失败后渲染错误文案与重试按钮', async () => {
   stubFetch(() => Promise.reject(new Error('网络断了')))
   await mount('把这句话改得更礼貌')
@@ -277,11 +260,9 @@ test('请求失败后渲染错误文案与重试按钮', async () => {
   assert.ok(findButton('action.retry') !== undefined, '应有重试按钮')
 })
 
-test('主区方向输入常驻且 DONE 可用，原始区始终展开只读', async () => {
+test('无主区「优化方向」输入；原始区只读且始终展开', async () => {
   await mountDone('把这句话改得更礼貌')
-  const direction = document.querySelector('#dsh-po-direction') as HTMLInputElement | null
-  assert.ok(direction !== null, '主区应有方向输入')
-  assert.equal(direction.disabled, false, 'DONE 方向输入应可用')
+  assert.equal(document.querySelector('#dsh-po-direction'), null, '主区不应再有方向输入')
   const original = document.querySelector('.dsh-po-original')
   assert.ok(original !== null, '原始区应常驻')
   assert.equal(original.querySelector('details'), null, '原始区不应折叠')
@@ -290,23 +271,25 @@ test('主区方向输入常驻且 DONE 可用，原始区始终展开只读', as
   assert.equal(pre?.getAttribute('contenteditable'), null, '原始区只读')
 })
 
-test('主区方向输入写入新建组请求体', async () => {
+test('新建组请求体不再携带 direction', async () => {
   const bodies: string[] = []
   stubFetch((init) => {
     bodies.push(String(init?.body ?? ''))
     return Promise.resolve(
       new Response(
-        JSON.stringify({ text: '结果', templateId: 'user-basic', mode: 'user', requestId: 'r1' }),
+        JSON.stringify({
+          requestId: 'r1',
+          text: '结果',
+          templateId: 'user-basic',
+          mode: 'user',
+          durationMs: 1,
+        }),
         { status: 200, headers: { 'content-type': 'application/json' } },
       ),
     )
   })
   await mount('把这句话改得更礼貌')
-  await waitFor(() => findButton('action.start') !== undefined, 'DONE 出现开始优化')
-  const input = document.querySelector('#dsh-po-direction') as HTMLInputElement
-  await act(async () => {
-    Simulate.change(input, { target: { value: '更正式' } } as never)
-  })
+  await waitDone()
   const start = findButton('action.start')
   assert.ok(start !== undefined, '应有开始优化按钮')
   await act(async () => {
@@ -314,7 +297,7 @@ test('主区方向输入写入新建组请求体', async () => {
   })
   await waitFor(() => bodies.length >= 2, '第二次请求发出')
   const payload = JSON.parse(bodies[bodies.length - 1] ?? '{}') as { direction?: string }
-  assert.equal(payload.direction, '更正式', '请求体应带主区方向')
+  assert.equal(payload.direction, undefined, '新建组请求体不应带 direction')
 })
 
 test('完成后可打开继续优化模态框，方向为空时确认禁用', async () => {

@@ -20,7 +20,7 @@ _Avoid_: 原文、初始值、input。
 
 ## 卡片相位（CardPhase）
 
-卡片在 `empty` / `ready` / `countdown` / `running` / `stopping` / `done` / `error` / `closed` 八个相位之间的取值（`src/shared/card.ts` 的 `CardPhase`）。由纯函数 reducer 迁移，界面只派发事件、渲染结果。
+卡片在 `ready` / `countdown` / `running` / `stopping` / `done` / `error` / `closed` 七个相位之间的取值（`src/shared/card.ts` 的 `CardPhase`）。空草稿由入口拦截、不进入卡片，故无 `empty` 相位；由纯函数 reducer 迁移，界面只派发事件、渲染结果。
 
 _Avoid_: 状态（单独使用时指 `CardState` 整体）、模式（那是 `OptimizeMode`）。
 
@@ -47,6 +47,24 @@ _Avoid_: 当前结果、激活版本。
 当前组之外的已完成优化组：`groups` 中 `id !== activeGroupId` 的那些组。默认折叠展示，可展开查看、可「恢复为当前」；「折叠上一次结果」即把上一次的当前优化组移入历史并默认收起，不是新状态或新结构。
 
 _Avoid_: 历史记录、旧结果、备份组、归档。
+
+## 优化方向（Direction）
+
+只在「继续优化设置界面」出现的自由输入，用户在这里描述"这一版要怎么改"；主卡片不常驻方向输入。继续优化时它必填，与迭代模板一起构成一次迭代的两个前提。
+
+_Avoid_: 修改要求（散称）、指令、方向词。
+
+## 迭代模板（Iterate template）
+
+专供继续优化使用的模板，决定"按方向把上一版改成什么样"（`mode=iterate`）；本轮只提供内置的「通用迭代模板」，自定义迭代模板留待后续。
+
+_Avoid_: 迭代器、迭代方案、迭代预设。
+
+## 继续优化设置界面
+
+点结果区的【继续优化】打开的子界面，用来选择迭代模板并填写优化方向，底部为【提交】；关闭走其头部 X、`Esc` 或点击界面外。
+
+_Avoid_: 迭代弹窗、方向面板、修改框。
 
 ## 优化模式（OptimizeMode）
 
