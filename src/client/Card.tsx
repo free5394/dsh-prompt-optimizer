@@ -361,6 +361,7 @@ export function Card(props: CardProps) {
       prompt: text,
       mode: state.mode,
       templateId: state.templateId,
+      ...(state.direction.trim() === '' ? {} : { direction: state.direction.trim() }),
       stream: streaming,
     }
     await runRequest(request, { type: 'start', request, at: Date.now() })
@@ -368,6 +369,7 @@ export function Card(props: CardProps) {
     dispatch,
     maxInputChars,
     runRequest,
+    state.direction,
     state.mode,
     state.snapshot.text,
     state.templateId,
@@ -767,6 +769,35 @@ export function Card(props: CardProps) {
               </p>
             ))}
           </div>
+
+          {state.phase === 'empty' ? null : (
+            <div className="dsh-po-card__section">
+              <label className="dsh-po-card__label" htmlFor="dsh-po-direction">
+                {t('direction.label')}
+              </label>
+              <input
+                id="dsh-po-direction"
+                className="dsh-po-input"
+                type="text"
+                value={state.direction}
+                maxLength={MAX_DIRECTION_CHARS}
+                disabled={!(state.phase === 'ready' || state.phase === 'done')}
+                placeholder={t('direction.placeholder')}
+                onChange={(event) => {
+                  dispatch({ type: 'direction', direction: event.target.value })
+                }}
+              />
+              {charCount(state.direction) > 450 ? (
+                <span className="dsh-po-counter">
+                  {t('direction.counter', {
+                    count: charCount(state.direction),
+                    max: MAX_DIRECTION_CHARS,
+                  })}
+                </span>
+              ) : null}
+              <p className="dsh-po-card__hint">{t('direction.help')}</p>
+            </div>
+          )}
 
           {state.phase === 'done' ? null : (
             <div className="dsh-po-card__section">{originalBlock}</div>

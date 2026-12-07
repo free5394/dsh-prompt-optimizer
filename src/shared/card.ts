@@ -70,6 +70,8 @@ export interface CardState {
   readonly snapshot: DraftSnapshot
   readonly templateId: string
   readonly mode: OptimizeMode
+  /** 下一次「开始优化」的方向；空串表示未填。 */
+  readonly direction: string
   readonly templates: readonly TemplateSummary[]
   readonly groups: readonly OptimizationGroup[]
   readonly activeGroupId?: string
@@ -89,6 +91,7 @@ export type CardEvent =
   | { readonly type: 'templates'; readonly templates: readonly TemplateSummary[] }
   | { readonly type: 'template'; readonly templateId: string }
   | { readonly type: 'mode'; readonly mode: OptimizeMode }
+  | { readonly type: 'direction'; readonly direction: string }
   | { readonly type: 'start'; readonly request: OptimizeRequestBody; readonly at: number }
   /** DONE 继续优化：在当前组追加版本；`request` 的 prompt 为选中版本全文。 */
   | { readonly type: 'iterate'; readonly request: OptimizeRequestBody; readonly at: number }
@@ -126,6 +129,7 @@ export function createCardState(
     snapshot,
     templateId: config.templateId,
     mode: config.mode,
+    direction: '',
     templates: [],
     groups: [],
     streamBuffer: '',
@@ -227,6 +231,8 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
       return { ...state, templateId: event.templateId }
     case 'mode':
       return { ...state, mode: event.mode }
+    case 'direction':
+      return { ...state, direction: event.direction }
     case 'start': {
       // 倒计时归零后从 COUNTDOWN 直接进入 RUNNING（倒计时只由首次打开布防）。
       if (!canStart(state) && state.phase !== 'countdown') return state
