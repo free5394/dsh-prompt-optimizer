@@ -40,11 +40,6 @@
   "template.group.user": "用户提示词",
   "template.group.system": "系统提示词",
   "direction.counter": "{count}/{max}",
-  "direction.label": "优化方向",
-  "direction.placeholder": "可选：例如更正式、压缩到 3 条",
-  "direction.help": "不填则由模型仅按模板改写",
-  "state.empty": "请先在输入框输入提示词",
-  "state.emptyHint": "输入后重新打开卡片即可开始优化。",
   "state.ready": "点击「开始优化」立即重新优化。",
   "state.running": "仍在生成…",
   "state.runningGroup": "优化组 {n} 生成中…",
@@ -106,5 +101,6 @@
   "error.banner": "本次优化失败，已保留已有结果",
   "error.boundary": "插件加载失败，请刷新页面",
   "error.code": "错误码：{code}",
-  "error.templates": "模板清单加载失败，已使用默认模板"
+  "error.templates": "模板清单加载失败，已使用默认模板",
+  "state.emptyToast": "请在输入内容之后重试"
 }

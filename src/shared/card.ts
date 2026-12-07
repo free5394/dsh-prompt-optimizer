@@ -2,16 +2,16 @@
  * 优化卡片状态机。
  *
  * 纯函数 reducer：界面只负责把事件交给它，再把新状态渲染出来。字段与
- * `docs/spec/03-data-model.md` §2 一致。相位覆盖 EMPTY/READY/COUNTDOWN/RUNNING/
- * STOPPING/DONE/ERROR/CLOSED：倒计时（COUNTDOWN）由 `armCountdown` 进入，停止过渡
- * （STOPPING）在 `stop` 后等待 `stopped` 落到 READY 或 DONE。
+ * `docs/spec/03-data-model.md` §2 一致。相位覆盖 READY/COUNTDOWN/RUNNING/
+ * STOPPING/DONE/ERROR/CLOSED（空草稿由入口拦截、不打开卡片，故无 EMPTY）：倒计时
+ * （COUNTDOWN）由 `armCountdown` 进入，停止过渡（STOPPING）在 `stop` 后等待 `stopped`
+ * 落到 READY 或 DONE。
  */
 
 import type { ErrorCode, OptimizeMode, OptimizeRequestBody, TemplateSummary } from './api.ts'
 
 /** 卡片相位。 */
-export type CardPhase =
-  'empty' | 'ready' | 'countdown' | 'running' | 'stopping' | 'done' | 'error' | 'closed'
+export type CardPhase = 'ready' | 'countdown' | 'running' | 'stopping' | 'done' | 'error' | 'closed'
 
 /** 打开卡片时冻结的草稿快照。 */
 export interface DraftSnapshot {
@@ -25,6 +25,8 @@ export interface ResultVersion {
   /** 组内连续版本号，从 1 开始。 */
   readonly version: number
   readonly text: string
+  /** 是否被就地编辑过（仅内存，ADR-010）。 */
+  readonly edited: boolean
   readonly kind: 'initial' | 'iterate'
   /** 继续优化版本基于的同组前序版本 id；初始版本为 null。 */
   readonly baseVersionId: string | null
@@ -70,8 +72,6 @@ export interface CardState {
   readonly snapshot: DraftSnapshot
   readonly templateId: string
   readonly mode: OptimizeMode
-  /** 下一次「开始优化」的方向；空串表示未填。 */
-  readonly direction: string
   readonly templates: readonly TemplateSummary[]
   readonly groups: readonly OptimizationGroup[]
   readonly activeGroupId?: string
@@ -91,8 +91,9 @@ export type CardEvent =
   | { readonly type: 'templates'; readonly templates: readonly TemplateSummary[] }
   | { readonly type: 'template'; readonly templateId: string }
   | { readonly type: 'mode'; readonly mode: OptimizeMode }
-  | { readonly type: 'direction'; readonly direction: string }
   | { readonly type: 'start'; readonly request: OptimizeRequestBody; readonly at: number }
+  /** DONE 就地编辑当前选中版本文本（仅内存，ADR-010）。 */
+  | { readonly type: 'edit'; readonly text: string }
   /** DONE 继续优化：在当前组追加版本；`request` 的 prompt 为选中版本全文。 */
   | { readonly type: 'iterate'; readonly request: OptimizeRequestBody; readonly at: number }
   /** DONE 切换当前组的选中版本，不重发请求。 */
@@ -125,11 +126,11 @@ export function createCardState(
   },
 ): CardState {
   return {
-    phase: snapshot.text.trim().length === 0 ? 'empty' : 'ready',
+    // 空草稿由入口拦截，不会进入卡片；打开即进入 READY（首帧由布防转倒计时或运行）。
+    phase: 'ready',
     snapshot,
     templateId: config.templateId,
     mode: config.mode,
-    direction: '',
     templates: [],
     groups: [],
     streamBuffer: '',
@@ -231,8 +232,6 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
       return { ...state, templateId: event.templateId }
     case 'mode':
       return { ...state, mode: event.mode }
-    case 'direction':
-      return { ...state, direction: event.direction }
     case 'start': {
       // 倒计时归零后从 COUNTDOWN 直接进入 RUNNING（倒计时只由首次打开布防）。
       if (!canStart(state) && state.phase !== 'countdown') return state
@@ -290,6 +289,27 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
         ...state,
         groups: state.groups.map((group) =>
           group.id === current.id ? { ...group, selectedVersionId: event.versionId } : group,
+        ),
+      }
+    }
+    case 'edit': {
+      // 仅 DONE：把当前组选中版本的文本就地覆盖并标记 edited；不重发请求、不改版本号/相位。
+      if (state.phase !== 'done') return state
+      const current = activeGroup(state)
+      if (current === undefined) return state
+      return {
+        ...state,
+        groups: state.groups.map((group) =>
+          group.id === current.id
+            ? {
+                ...group,
+                versions: group.versions.map((item) =>
+                  item.id === group.selectedVersionId
+                    ? { ...item, text: event.text, edited: true }
+                    : item,
+                ),
+              }
+            : group,
         ),
       }
     }
@@ -467,6 +487,7 @@ function finishRun(state: CardState, pending: PendingRun, text: string, at: numb
       id: `${target.id}_v${target.versions.length + 1}`,
       version: target.versions.length + 1,
       text,
+      edited: false,
       kind: 'iterate',
       baseVersionId: pending.baseVersionId ?? null,
       request: pending.request,
@@ -490,6 +511,7 @@ function finishRun(state: CardState, pending: PendingRun, text: string, at: numb
     id: `${groupId}_v1`,
     version: 1,
     text,
+    edited: false,
     kind: 'initial',
     baseVersionId: null,
     request: pending.request,

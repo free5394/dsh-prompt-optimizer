@@ -86,8 +86,11 @@ function EntryButtonView({
   const disabled = phase !== 'plain' || inputActions === undefined || t === undefined
   const [snapshot, setSnapshot] = useState<{ draft: string; rev: number } | null>(null)
   const [tooltipVisible, setTooltipVisible] = useState(false)
+  // 空草稿提示：点入口若输入为空/纯空白，弹轻量 toast（约 3 秒），不打开卡片。
+  const [emptyToastVisible, setEmptyToastVisible] = useState(false)
   const buttonRef = useRef<HTMLButtonElement>(null)
   const timerRef = useRef<number | undefined>(undefined)
+  const toastTimerRef = useRef<number | undefined>(undefined)
   const latest = useRef({ draft, draftRev })
   useEffect(() => {
     latest.current = { draft, draftRev }
@@ -111,7 +114,13 @@ function EntryButtonView({
     setTooltipVisible(false)
   }
 
-  useEffect(() => () => clearTimer(), [])
+  useEffect(
+    () => () => {
+      clearTimer()
+      if (toastTimerRef.current !== undefined) window.clearTimeout(toastTimerRef.current)
+    },
+    [],
+  )
 
   useEffect(() => {
     if (!tooltipVisible) return
@@ -132,6 +141,13 @@ function EntryButtonView({
   const toggle = () => {
     if (disabled) return
     setTooltipVisible(false)
+    // 空草稿：不打开卡片，只弹轻量 toast（需求 §3.2、FR-32）。
+    if (snapshot === null && latest.current.draft.trim().length === 0) {
+      setEmptyToastVisible(true)
+      if (toastTimerRef.current !== undefined) window.clearTimeout(toastTimerRef.current)
+      toastTimerRef.current = window.setTimeout(() => setEmptyToastVisible(false), 3000)
+      return
+    }
     setSnapshot((current) => {
       if (current !== null) return null
       return { draft: latest.current.draft, rev: latest.current.draftRev }
@@ -184,6 +200,13 @@ function EntryButtonView({
         </svg>
       </button>
       <Tooltip label={tooltip} anchor={buttonRef.current} visible={tooltipVisible && !open} />
+      {emptyToastVisible ? (
+        <Tooltip
+          label={t?.('state.emptyToast') ?? '请在输入内容之后重试'}
+          anchor={buttonRef.current}
+          visible
+        />
+      ) : null}
       {open && inputActions !== undefined && t !== undefined ? (
         <ErrorBoundary t={t}>
           <Card

@@ -40,11 +40,6 @@
   "template.group.user": "User prompts",
   "template.group.system": "System prompts",
   "direction.counter": "{count}/{max}",
-  "direction.label": "Optimization direction",
-  "direction.placeholder": "Optional: e.g. more formal, condense to 3 items",
-  "direction.help": "Leave blank to let the model rewrite by template only",
-  "state.empty": "Type a prompt in the input box first",
-  "state.emptyHint": "Type something, then reopen the card to start optimizing.",
   "state.ready": "Choose Start to optimize again.",
   "state.running": "Generating…",
   "state.runningGroup": "Generating optimization {n}…",
@@ -106,5 +101,6 @@
   "error.banner": "This run failed. Previous results were kept.",
   "error.boundary": "Plugin failed to load. Refresh the page.",
   "error.code": "Error code: {code}",
-  "error.templates": "Failed to load templates; the default template is in use"
+  "error.templates": "Failed to load templates; the default template is in use",
+  "state.emptyToast": "Type something first, then try again"
 }
