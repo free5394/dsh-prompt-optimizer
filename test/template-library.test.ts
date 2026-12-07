@@ -3,7 +3,7 @@
  */
 
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, it } from 'node:test'
@@ -374,5 +374,25 @@ describe('resolve', () => {
     assert.equal(library.resolve(undefined, 'user', 'not-exist')?.id, 'user-basic')
     assert.equal(library.resolve(undefined, 'system', 'not-exist')?.id, 'system-basic')
     assert.equal(library.resolve(undefined, 'iterate', 'not-exist')?.id, 'iterate-general')
+  })
+})
+
+describe('符号链接', () => {
+  it('跳过指向目录外的符号链接，不作为模板加载', (t) => {
+    const dir = templateDir()
+    const outside = templateDir()
+    writeTemplate(outside, 'real.json', userTemplate({ id: 'user-linked' }))
+    try {
+      symlinkSync(join(outside, 'real.json'), join(dir, 'link.json'))
+    } catch {
+      t.skip('当前平台不允许创建符号链接')
+      return
+    }
+    const library = createTemplateLibrary({ dir })
+    assert.equal(
+      library.list().some((item) => item.id === 'user-linked'),
+      false,
+    )
+    assert.deepEqual(library.errors(), [])
   })
 })

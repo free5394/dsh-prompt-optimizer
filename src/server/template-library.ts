@@ -8,7 +8,7 @@
  * - 目录内容变化（mtime/size）后自动重扫，`reload()` 可强制重扫。
  */
 
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { lstatSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
 import type {
@@ -195,6 +195,10 @@ function directorySignature(dir: string): string {
     }
 
     try {
+      // 不跟随符号链接：避免模板目录被指向任意路径读取。
+      if (lstatSync(join(dir, name)).isSymbolicLink()) {
+        continue
+      }
       const stat = statSync(join(dir, name))
       if (stat.isFile()) {
         parts.push(`${name}:${String(stat.mtimeMs)}:${String(stat.size)}`)
@@ -235,6 +239,10 @@ function scan(
     let text: string
 
     try {
+      // 不跟随符号链接：避免模板目录被指向任意路径读取。
+      if (lstatSync(path).isSymbolicLink()) {
+        continue
+      }
       const stat = statSync(path)
       if (!stat.isFile()) {
         continue
