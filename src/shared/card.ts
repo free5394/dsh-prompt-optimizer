@@ -117,7 +117,7 @@ export type CardEvent =
   | { readonly type: 'replaced'; readonly at: number }
   | { readonly type: 'close' }
 
-/** 打开卡片时的初态；空草稿直接进 EMPTY。 */
+/** 打开卡片时的初态；空草稿由入口拦截、不进入卡片，初态恒为 READY。 */
 export function createCardState(
   snapshot: DraftSnapshot,
   config: {
