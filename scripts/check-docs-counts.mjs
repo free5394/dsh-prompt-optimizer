@@ -1,20 +1,19 @@
 #!/usr/bin/env node
 /**
- * 校验 `CONTRIBUTING.md` 与 `AGENTS.md` 里手写的门禁计数。
+ * 校验文档里的门禁计数。
  *
- * 那几个数字是 `package.json` 与 `scripts/quality-probe.mjs` 的手写缓存：
- * 「N 条自检」对应 `lint` 串里的 `check-*.mjs` 个数，「N 项里任何一项」对应探针的
- * `check()` 条数，「N 步」对应 `verify` 的步骤数。2026-12-07 加两道规格门禁时，
- * 计数漂移是靠人工评审才发现的——没有任何检查守着它。这里把它变成一条命令。
+ * 计数曾经是散在散文里的手写缓存——「N 条自检」「N 项里任何一项」「N 步」，
+ * 门禁靠匹配这些中文措辞去读它。两个问题：措辞一改，正则就静默失配；而
+ * 「N 个自检脚本」这类同义写法根本抓不到（2026-12-07 实测：改了措辞门禁照绿）。
  *
- * 判定：
+ * 现在只有一处权威：`CONTRIBUTING.md` 顶部的机器可读块
  *
- * 1. `lint` 串里每个 `scripts/check-*.mjs` 的条数 == 文档写的「N 条自检」。
- * 2. `quality-probe.mjs` 顶层 `check(` 的条数 == 文档写的「N 项里任何一项」。
- * 3. `verify` 串按 `&&` 拆出的步骤数 == 文档写的每一处「N 步」。
- * 4. `lint` 串里的每个脚本文件名都要在 `CONTRIBUTING.md` 的目录结构里列出。
+ *     <!-- gate-counts: gates=10 probes=50 steps=6 -->
  *
- * 不覆盖：计数之外的散文表述，以及数字本身的语义是否合理（多一道门禁是否值得）。
+ * 散文里也不再写这三个数字，所以没有第二处可漂移。本脚本只做一件事：
+ * 把块里的三个值与 `package.json`、`scripts/quality-probe.mjs` 的实际值比。
+ *
+ * 不覆盖：数字本身的语义是否合理（多一道门禁是否值得）。
  */
 
 import { readFileSync } from 'node:fs'
@@ -27,26 +26,6 @@ const root =
     ? resolve(process.cwd(), process.argv[rootArgIndex + 1])
     : resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
-const DIGITS = { 零: 0, 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 }
-
-/** 把「八」「三十七」这类中文数字与阿拉伯数字统一成 number；无法解析时返回 null。 */
-function toNumber(text) {
-  if (/^\d+$/.test(text)) return Number(text)
-  let total = 0
-  let current = 0
-  for (const char of text) {
-    if (char === '十') {
-      total += (current === 0 ? 1 : current) * 10
-      current = 0
-    } else if (char in DIGITS) {
-      current = DIGITS[char]
-    } else {
-      return null
-    }
-  }
-  return total + current
-}
-
 function readOrFail(path, label) {
   try {
     return readFileSync(path, 'utf8')
@@ -56,15 +35,13 @@ function readOrFail(path, label) {
   }
 }
 
-const NUM = '[零一二三四五六七八九十百\\d]+'
-
 function main() {
   const pkg = JSON.parse(readOrFail(join(root, 'package.json'), 'package.json'))
   const scripts = pkg.scripts ?? {}
   const lint = scripts.lint ?? ''
   const verify = scripts.verify ?? ''
 
-  const gateNames = [...lint.matchAll(/scripts\/(check-[a-z-]+\.mjs)/g)].map((match) => match[1])
+  const gateNames = [...lint.matchAll(/scripts\/(check-[a-z-]+\.mjs)/g)].map((m) => m[1])
   if (gateNames.length === 0) {
     console.error('[check-docs-counts] package.json 的 lint 串里找不到任何 scripts/check-*.mjs')
     process.exit(1)
@@ -77,7 +54,7 @@ function main() {
   }
 
   const probeSource = readOrFail(
-    join(root, 'scripts/quality-probe.mjs'),
+    join(root, 'scripts', 'quality-probe.mjs'),
     'scripts/quality-probe.mjs',
   )
   // 只数 `main()` 体内两空格缩进的调用；分支里嵌套的 check 缩进更深，不算一层。
@@ -88,70 +65,57 @@ function main() {
   }
 
   const contributing = readOrFail(join(root, 'CONTRIBUTING.md'), 'CONTRIBUTING.md')
-  const agents = readOrFail(join(root, 'AGENTS.md'), 'AGENTS.md')
+
+  // 缺块与「字段顺序写反」必须报不同的错：前者是忘了加，后者是块写坏了。
+  const blockLine = contributing.split(/\r?\n/).find((line) => line.includes('gate-counts'))
+  if (blockLine === undefined) {
+    console.error('[check-docs-counts] CONTRIBUTING.md 顶部找不到 gate-counts 注释块')
+    process.exit(1)
+  }
+
+  // 逐字段解析，不依赖书写顺序。
+  const claimed = {}
+  for (const [, key, value] of blockLine.matchAll(/([a-z]+)=(\d+)/g)) claimed[key] = Number(value)
+  const missing = ['gates', 'probes', 'steps'].filter((key) => claimed[key] === undefined)
+  if (missing.length > 0) {
+    console.error(
+      `[check-docs-counts] gate-counts 块缺字段：${missing.join('、')}；应形如 <!-- gate-counts: gates=N probes=N steps=N -->`,
+    )
+    process.exit(1)
+  }
 
   const problems = []
-  const compare = (label, claimed, actual) => {
-    if (claimed === null) {
-      problems.push(`${label} 里的数字读不懂`)
-      return
-    }
-    if (claimed !== actual) problems.push(`${label} 写 ${claimed}，实际是 ${actual}`)
-  }
-
-  // 文档里数字与量词之间可能带空格（「9 条自检」），统一放宽。
-  const gateMatch = contributing.match(new RegExp(`(${NUM})\\s*条自检`))
-  if (gateMatch === null) problems.push('CONTRIBUTING.md 找不到「N 条自检」的表述')
-  else compare('CONTRIBUTING.md「N 条自检」', toNumber(gateMatch[1]), gateCount)
-
-  // 「串起 N 个自检脚本」是同一批脚本的另一种写法，也会漂移，一并校。
-  const gateRunMatch = contributing.match(new RegExp(`串起\\s*(${NUM})\\s*个自检脚本`))
-  if (gateRunMatch !== null) {
-    compare('CONTRIBUTING.md「N 个自检脚本」', toNumber(gateRunMatch[1]), gateCount)
-  }
-
-  const probeMatch = contributing.match(new RegExp(`(${NUM})\\s*项里任何一项不合预期`))
-  if (probeMatch === null) problems.push('CONTRIBUTING.md 找不到「N 项里任何一项不合预期」的表述')
-  else compare('CONTRIBUTING.md「N 项里任何一项不合预期」', toNumber(probeMatch[1]), probeCount)
-
-  // 「N 条测试命令都用 --import」里的条数 == package.json 里带该预加载的测试脚本数。
-  const preloadMatch = contributing.match(new RegExp(`(${NUM})\\s*条测试命令都(?:用|带)`))
-  if (preloadMatch !== null) {
-    const testScripts = ['test', 'test:one', 'test:list', 'test:dot']
-    compare('CONTRIBUTING.md「N 条测试命令」', toNumber(preloadMatch[1]), testScripts.length)
-  }
-
-  // 只认「六步，定义见 package.json」「六步的顺序」「六步内容与顺序」这三处指代 verify 的表述；
-  // 裸「N 步」会命中「这一步」「三步顺序反过来」等无关行文。
-  const stepPattern = new RegExp(`(${NUM})\\s*步(?:，定义见|的顺序|内容与顺序)`, 'g')
-  let stepSeen = 0
-  for (const [file, text] of [
-    ['CONTRIBUTING.md', contributing],
-    ['AGENTS.md', agents],
-  ]) {
-    for (const match of text.matchAll(stepPattern)) {
-      stepSeen += 1
-      compare(`${file}「${match[0]}」`, toNumber(match[1]), stepCount)
+  const compare = (field, actual) => {
+    if (claimed[field] !== actual) {
+      problems.push(`gate-counts 的 ${field} 写 ${claimed[field]}，实际是 ${actual}`)
     }
   }
-  if (stepSeen === 0) problems.push('CONTRIBUTING.md 与 AGENTS.md 都找不到「N 步」的表述')
+  compare('gates', gateCount)
+  compare('probes', probeCount)
+  compare('steps', stepCount)
 
-  for (const name of gateNames) {
-    if (!contributing.includes(name)) {
-      problems.push(`CONTRIBUTING.md 的目录结构没列出 ${name}`)
+  // 门禁脚本表必须逐条列出 lint 链里的每个脚本：行数对上而条目错位是查不出来的。
+  const tableStart = contributing.indexOf('| 脚本')
+  if (tableStart === -1) {
+    problems.push('CONTRIBUTING.md 找不到「门禁脚本」表')
+  } else {
+    const tableEnd = contributing.indexOf('\n\n', tableStart)
+    const table = contributing.slice(tableStart, tableEnd === -1 ? undefined : tableEnd)
+    for (const name of gateNames) {
+      if (!table.includes(name)) problems.push(`门禁脚本表没列出 ${name}`)
     }
   }
 
   if (problems.length > 0) {
     for (const problem of problems) console.error(`[check-docs-counts] ${problem}`)
     console.error(
-      '[check-docs-counts] 文档里的门禁计数与 package.json / quality-probe 对不上，先改文档再提交。',
+      '[check-docs-counts] CONTRIBUTING.md 顶部的 gate-counts 块与 package.json / quality-probe 对不上。',
     )
     process.exit(1)
   }
 
   console.log(
-    `[check-docs-counts] 计数一致：${gateCount} 条自检、${probeCount} 项探针、${stepCount} 步 verify`,
+    `[check-docs-counts] 计数一致：${gateCount} 道门禁、${probeCount} 项探针、${stepCount} 步 verify`,
   )
 }
 

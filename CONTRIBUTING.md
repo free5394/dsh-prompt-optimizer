@@ -1,5 +1,7 @@
 # 贡献指南
 
+<!-- gate-counts: gates=10 probes=53 steps=6 -->
+
 面向人类开发者的入口。规格写在 `docs/specs/`，实施计划写在 `docs/plans/`，工程规范由 `AGENTS.md` 统一约束。
 
 ## 环境要求
@@ -30,24 +32,24 @@ pnpm install
 
 ## 常用命令
 
-| 命令                       | 作用                                                                    | 量级     |
-| -------------------------- | ----------------------------------------------------------------------- | -------- |
-| `pnpm run verify`          | 一次跑完全部门禁（六步，定义见 `package.json`）                         | 约 6 s   |
-| `pnpm run verify:full`     | `verify` + 门禁自检，与 CI 的完整序列一致                               | 约 9 s   |
-| `pnpm run format`          | 全量格式化（按 `.prettierignore` 限定范围）                             | 约 1 s   |
-| `pnpm run format:check`    | 只检查不修改，CI 与 `verify` 用的就是它                                 | 约 1.5 s |
-| `pnpm run format:md`       | 排版 Markdown；给路径只排这些文件，不给则全仓                           | 约 1 s   |
-| `pnpm run format:md:check` | 只读校验 Markdown 排版，已并入 `verify`                                 | 约 1 s   |
-| `pnpm run lint`            | 10 条自检（逐条见下文「门禁脚本」）+ oxlint（`src`、`test`、`scripts`） | 约 1 s   |
-| `pnpm run probe:quality`   | 门禁自检：造违规夹具逐层验证「拦得住」                                  | 约 3 s   |
-| `pnpm run typecheck`       | `tsc --noEmit`                                                          | 约 1 s   |
-| `pnpm test`                | `node --test` 跑 `test/*.test.ts`，只打进度点（失败仍打印完整断言）     | 约 0.8 s |
-| `pnpm run test:list`       | 同上，逐条列用例名（排查单个失败时用）                                  | 约 0.8 s |
-| `pnpm run test:one <file>` | 只跑指定测试文件，例如 `pnpm run test:one test/card.test.ts`            | 约 0.3 s |
-| `pnpm run test:dot`        | 同上，只打进度点；失败仍打印完整断言与位置                              | 约 0.8 s |
-| `pnpm run build`           | `dist/index.js` 与 `dist/client.js`                                     | 约 1.9 s |
+| 命令                       | 作用                                                                   | 量级     |
+| -------------------------- | ---------------------------------------------------------------------- | -------- |
+| `pnpm run verify`          | 一次跑完全部门禁（步骤以 `package.json` 的 `verify` 为准）             | 约 6 s   |
+| `pnpm run verify:full`     | `verify` + 门禁自检，与 CI 的完整序列一致                              | 约 9 s   |
+| `pnpm run format`          | 全量格式化（按 `.prettierignore` 限定范围）                            | 约 1 s   |
+| `pnpm run format:check`    | 只检查不修改，CI 与 `verify` 用的就是它                                | 约 1.5 s |
+| `pnpm run format:md`       | 排版 Markdown；给路径只排这些文件，不给则全仓                          | 约 1 s   |
+| `pnpm run format:md:check` | 只读校验 Markdown 排版，已并入 `verify`                                | 约 1 s   |
+| `pnpm run lint`            | 门禁自检（逐条见下文「门禁脚本」）+ oxlint（`src`、`test`、`scripts`） | 约 1 s   |
+| `pnpm run probe:quality`   | 门禁自检：造违规夹具逐层验证「拦得住」                                 | 约 3 s   |
+| `pnpm run typecheck`       | `tsc --noEmit`                                                         | 约 1 s   |
+| `pnpm test`                | `node --test` 跑 `test/*.test.ts`，只打进度点（失败仍打印完整断言）    | 约 0.8 s |
+| `pnpm run test:list`       | 同上，逐条列用例名（排查单个失败时用）                                 | 约 0.8 s |
+| `pnpm run test:one <file>` | 只跑指定测试文件，例如 `pnpm run test:one test/card.test.ts`           | 约 0.3 s |
+| `pnpm run test:dot`        | 同上，只打进度点；失败仍打印完整断言与位置                             | 约 0.8 s |
+| `pnpm run build`           | `dist/index.js` 与 `dist/client.js`                                    | 约 1.9 s |
 
-`pnpm run verify` 是唯一需要记住的基线命令：本地钩子、CI 与人工验收都以它为基础。六步的顺序以 `package.json` 里 `verify` 的定义为准（本文与 `AGENTS.md` 只做摘要，改顺序请只改 `package.json`，避免多处漂移）。`pre-push` 跑 `verify:full`（`verify` + 门禁自检），与 CI 完整序列一致。
+`pnpm run verify` 是唯一需要记住的基线命令：本地钩子、CI 与人工验收都以它为基础。步骤顺序以 `package.json` 里 `verify` 的定义为准（本文与 `AGENTS.md` 只做摘要，改顺序请只改 `package.json`，避免多处漂移）。`pre-push` 跑 `verify:full`（`verify` + 门禁自检），与 CI 完整序列一致。
 
 `verify` 里的测试用 `test:dot`：通过时只输出进度点，失败时仍打印完整断言与位置。`pnpm test` 与它同参数（同为 dot reporter），想逐条看用例名用 `pnpm run test:list`；只想跑一个文件用 `pnpm run test:one test/<name>.test.ts`（不要直接 `node --test`：`.ts` 里的 JSON 导入会报 `ERR_IMPORT_ATTRIBUTE_MISSING`，`.tsx` 还会报 `ERR_UNKNOWN_FILE_EXTENSION`）。三条命令都带 `--test-timeout=30000`：挂死的用例会在 30 秒后变成一条明确的失败，而不是拖到十几分钟再抛 `RangeError`。
 
@@ -57,7 +59,7 @@ pnpm install
 
 `react-dom` 在**模块求值那一刻**就判定 `canUseDOM`；判定失败会退回 IE9 的 `propertychange` polyfill 分支，在 `focusin`/`focusout` 上调用 jsdom 不提供的 `attachEvent`/`detachEvent`，每次输入都往 stderr 刷 `TypeError`。
 
-四条测试命令都用 `--import ./test/jsdom.ts` 预加载 `test/jsdom.ts`：它在任何测试文件之前执行，把 `window`、`document` 与常用构造函数装到全局，顺序问题不存在。`test/jsdom.ts` 同时被测试文件当句柄导入（`import { dom } from './jsdom.ts'`），预加载已执行过时那次导入是 no-op；保留它可让直接 `node --test test/x.test.ts` 也能拿到 DOM。
+测试命令都用 `--import ./test/jsdom.ts` 预加载 `test/jsdom.ts`：它在任何测试文件之前执行，把 `window`、`document` 与常用构造函数装到全局，顺序问题不存在。`test/jsdom.ts` 同时被测试文件当句柄导入（`import { dom } from './jsdom.ts'`），预加载已执行过时那次导入是 no-op；保留它可让直接 `node --test test/x.test.ts` 也能拿到 DOM。
 
 不要改成「靠 import 声明顺序」：顺序被打乱后测试**仍然全绿**，只是噪音回来，而 `verify` 只跑 dot reporter 会把噪音吞掉——退化不可见。
 
@@ -93,7 +95,7 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 
 ## 门禁脚本
 
-`pnpm run lint` 串起 10 个自检脚本，各有各的失败模式：
+`pnpm run lint` 串起下面这些自检脚本，各有各的失败模式：
 
 | 脚本                        | 管什么                                                                                                                                           | 漏了会怎样                                                                                                                              |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
@@ -105,12 +107,12 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 | `check-spec-errors.mjs`     | `ERROR_CODES` 项数 == `03` §5、`04` §6 表行数，并与 `00` S-09 / `01` FR-27 / `09` T-19 的「N 个错误码」一致                                      | 三处口径互斥（曾有「六类/7 码」并存）                                                                                                   |
 | `check-styles-indent.mjs`   | `src/client/styles.ts` 的 `STYLES` 模板字符串只允许 0/2 空格缩进                                                                                 | Prettier 与 `.editorconfig` 都不进模板字符串，缩进没人管                                                                                |
 | `check-locale-keys.mjs`     | `locale/zh.json` 每个键登记进 `06-ui.md`、中英成对、§7 表中英文案与词典逐字一致                                                                  | 键在文案写错，或退役键借 pending 名义留在规格里                                                                                         |
-| `check-docs-counts.mjs`     | 本文写的自检条数、探针项数，与两文件共同写的 `verify` 步数，== `package.json` 与 `scripts/quality-probe.mjs` 的实际值                            | 手写计数漂移，只能靠人眼发现                                                                                                            |
-| `check-jsdom-preload.mjs`   | 四条测试命令都带 `--import ./test/jsdom.ts`；import 了 `react`/`react-dom` 的测试文件必须同时 import `./jsdom.ts` 且位置在前                     | React 退回 IE9 `propertychange` polyfill，测试仍绿但每次输入刷 `attachEvent` 报错，dot reporter 还会把噪音吞掉                          |
+| `check-docs-counts.mjs`     | 顶部 `<!-- gate-counts -->` 块的三个数字 == `package.json` 的 lint 链条数、`verify` 步数与 `scripts/quality-probe.mjs` 的 `check(` 条数          | 计数漂移，只能靠人眼发现                                                                                                                |
+| `check-jsdom-preload.mjs`   | 测试命令都带 `--import ./test/jsdom.ts`；import 了 `react`/`react-dom` 的测试文件必须同时 import `./jsdom.ts` 且位置在前                         | React 退回 IE9 `propertychange` polyfill，测试仍绿但每次输入刷 `attachEvent` 报错，dot reporter 还会把噪音吞掉                          |
 
 ## 门禁自检
 
-`pnpm run probe:quality` 在 `.scratch/quality-probe/<pid>/` 里造夹具，逐层确认门禁真的拦得住，50 项里任何一项不合预期就退出码 1：逐项见 `scripts/quality-probe.mjs` 里的 `check(` 调用（夹具跑的是仓库自己的 `.prettierrc.json`、`.oxlintrc.json` 和继承根 `tsconfig.json` 的临时配置——验的是「配置能不能拦住问题」，不是工具自身的正确性）。
+`pnpm run probe:quality` 在 `.scratch/quality-probe/<pid>/` 里造夹具，逐层确认门禁真的拦得住，任何一项不合预期就退出码 1：逐项见 `scripts/quality-probe.mjs` 里的 `check(` 调用（夹具跑的是仓库自己的 `.prettierrc.json`、`.oxlintrc.json` 和继承根 `tsconfig.json` 的临时配置——验的是「配置能不能拦住问题」，不是工具自身的正确性）。
 
 三项仍无自动证据：`test` 与 `build`（输入是本仓库的测试与源码，造必失败的断言只能证明 `node --test` 自己会红）、`pre-commit` 只改暂存文件、CI 命令序列——后两条要真跑 git 提交，属集成行为，靠流程与 CI 现场保证。夹具全在 `.scratch/` 下（不入库；`.prettierignore` 忽略该目录，脚本用空的 `--ignore-path` 绕开），跑完自删。
 
@@ -155,13 +157,13 @@ node scripts/ui-config-probe.mjs http://127.0.0.1:3080 .scratch/ui-probe
 
 ## 目录结构
 
-| 路径                            | 内容                                                                                                                                                                                                                                                                                                                               |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/server`                    | 服务端：HTTP 路由、优化流程、探针                                                                                                                                                                                                                                                                                                  |
-| `src/client`                    | 浏览器端：卡片、配置表单、API 封装                                                                                                                                                                                                                                                                                                 |
-| `src/shared`                    | 两端共享：事件、渲染、配置、错误                                                                                                                                                                                                                                                                                                   |
-| `test`                          | `node:test` 测试，`*.test.ts`；jsdom 环境统一走 `test/jsdom.ts`（见下）                                                                                                                                                                                                                                                            |
-| `scripts`                       | 构建脚本、门禁自检（`check-lint-rules.mjs`、`check-host-deps.mjs`、`check-spec-paths.mjs`、`check-spec-config.mjs`、`check-spec-card-state.mjs`、`check-spec-errors.mjs`、`check-styles-indent.mjs`、`check-locale-keys.mjs`、`check-docs-counts.mjs`、`check-jsdom-preload.mjs`、`format-md.mjs`、`quality-probe.mjs`）、宿主探针 |
-| `docs/specs`、`docs/plans`      | 为什么、怎么改                                                                                                                                                                                                                                                                                                                     |
-| `docs/spec`                     | 编号体系的产品规格归档                                                                                                                                                                                                                                                                                                             |
-| `docs/reviews`、`docs/analysis` | 审核记录与勘察结论                                                                                                                                                                                                                                                                                                                 |
+| 路径                            | 内容                                                                                           |
+| ------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `src/server`                    | 服务端：HTTP 路由、优化流程、探针                                                              |
+| `src/client`                    | 浏览器端：卡片、配置表单、API 封装                                                             |
+| `src/shared`                    | 两端共享：事件、渲染、配置、错误                                                               |
+| `test`                          | `node:test` 测试，`*.test.ts`；jsdom 环境统一走 `test/jsdom.ts`（见下）                        |
+| `scripts`                       | 构建脚本、门禁自检（清单见上文「门禁脚本」表）、`format-md.mjs`、`quality-probe.mjs`、宿主探针 |
+| `docs/specs`、`docs/plans`      | 为什么、怎么改                                                                                 |
+| `docs/spec`                     | 编号体系的产品规格归档                                                                         |
+| `docs/reviews`、`docs/analysis` | 审核记录与勘察结论                                                                             |

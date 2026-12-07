@@ -190,7 +190,7 @@ function main() {
   const stylesBadRun = run(bins.stylesGate, ['--file', stylesBad])
   check(
     '样式缩进层拦下 4 空格缩进',
-    stylesBadRun.status !== 0 && /第 3 行/.test(stylesBadRun.output),
+    stylesBadRun.status !== 0 && /color: red/.test(stylesBadRun.output),
     `exit=${stylesBadRun.status}`,
   )
 
@@ -287,46 +287,91 @@ function main() {
     'function main() {\n  check("一", true)\n  check("二", true)\n  check("三", true)\n}\n',
     'utf8',
   )
-  const countsContributing = (gates, probes) =>
+  // 计数只认顶部机器可读块，正文措辞随便改都不影响——夹具直接造这个块。
+  // 表里必须列出 lint 链的两个脚本，否则「表漏列」检查会拦下。
+  const countsContributing = (gates, probes, steps) =>
     [
-      `| \`pnpm run lint\` | ${gates}条自检（规则、宿主包）+ oxlint |`,
+      '# 贡献指南',
       '',
-      `\`pnpm run probe:quality\` 逐层确认门禁真的拦得住，${probes}项里任何一项不合预期就退出码 1。`,
+      `<!-- gate-counts: gates=${gates} probes=${probes} steps=${steps} -->`,
       '',
-      '| `scripts` | 门禁（`check-alpha.mjs`、`check-beta.mjs`） |',
+      '| 脚本 | 管什么 | 漏了会怎样 |',
+      '| --- | --- | --- |',
+      '| `check-alpha.mjs` | 甲 | 甲 |',
+      '| `check-beta.mjs` | 乙 | 乙 |',
       '',
     ].join('\n')
-  const countsAgents = (steps) =>
-    `- 一次跑全：\`pnpm run verify:full\`；${steps}步内容与顺序以 \`package.json\` 为准。\n`
-  writeFileSync(join(countsRoot, 'CONTRIBUTING.md'), countsContributing(2, 3), 'utf8')
-  writeFileSync(join(countsRoot, 'AGENTS.md'), countsAgents(3), 'utf8')
+  writeFileSync(join(countsRoot, 'CONTRIBUTING.md'), countsContributing(2, 3, 3), 'utf8')
 
   const countsOkRun = run(bins.docsCountsGate, ['--root', countsRoot])
   check('文档计数层放行一致的计数', countsOkRun.status === 0, `exit=${countsOkRun.status}`)
 
-  writeFileSync(join(countsRoot, 'CONTRIBUTING.md'), countsContributing(5, 3), 'utf8')
+  writeFileSync(join(countsRoot, 'CONTRIBUTING.md'), countsContributing(5, 3, 3), 'utf8')
   const countsBadRun = run(bins.docsCountsGate, ['--root', countsRoot])
   check(
-    '文档计数层拦下「自检条数与 lint 链不符」',
-    countsBadRun.status !== 0 && /条自检/.test(countsBadRun.output),
+    '文档计数层拦下「门禁条数与 lint 链不符」',
+    countsBadRun.status !== 0 && /gates/.test(countsBadRun.output),
     `exit=${countsBadRun.status}`,
   )
 
-  writeFileSync(join(countsRoot, 'CONTRIBUTING.md'), countsContributing(2, 9), 'utf8')
+  writeFileSync(join(countsRoot, 'CONTRIBUTING.md'), countsContributing(2, 9, 3), 'utf8')
   const countsProbeBadRun = run(bins.docsCountsGate, ['--root', countsRoot])
   check(
     '文档计数层拦下「探针项数与实际不符」',
-    countsProbeBadRun.status !== 0 && /项里任何一项/.test(countsProbeBadRun.output),
+    countsProbeBadRun.status !== 0 && /probes/.test(countsProbeBadRun.output),
     `exit=${countsProbeBadRun.status}`,
   )
 
-  writeFileSync(join(countsRoot, 'CONTRIBUTING.md'), countsContributing(2, 3), 'utf8')
-  writeFileSync(join(countsRoot, 'AGENTS.md'), countsAgents(5), 'utf8')
+  writeFileSync(join(countsRoot, 'CONTRIBUTING.md'), countsContributing(2, 3, 5), 'utf8')
   const countsStepBadRun = run(bins.docsCountsGate, ['--root', countsRoot])
   check(
     '文档计数层拦下「verify 步数与 package.json 不符」',
-    countsStepBadRun.status !== 0 && /步/.test(countsStepBadRun.output),
+    countsStepBadRun.status !== 0 && /steps/.test(countsStepBadRun.output),
     `exit=${countsStepBadRun.status}`,
+  )
+
+  // 缺块与「字段写坏」必须报不同的错，断言咬「找不到」才证明走的是缺块分支
+  writeFileSync(join(countsRoot, 'CONTRIBUTING.md'), '# 贡献指南\n\n没有计数块。\n', 'utf8')
+  const countsMissingRun = run(bins.docsCountsGate, ['--root', countsRoot])
+  check(
+    '文档计数层拦下「缺 gate-counts 块」',
+    countsMissingRun.status !== 0 && /找不到 gate-counts/.test(countsMissingRun.output),
+    `exit=${countsMissingRun.status}`,
+  )
+
+  // 字段顺序写反：解析不该依赖书写顺序，但缺字段要报「缺字段」而不是「找不到块」
+  writeFileSync(
+    join(countsRoot, 'CONTRIBUTING.md'),
+    countsContributing(2, 3, 3).replace(
+      '<!-- gate-counts: gates=2 probes=3 steps=3 -->',
+      '<!-- gate-counts: probes=3 gates=2 steps=3 -->',
+    ),
+    'utf8',
+  )
+  const countsReorderedRun = run(bins.docsCountsGate, ['--root', countsRoot])
+  check(
+    '文档计数层不因字段顺序写反而误报缺块',
+    countsReorderedRun.status === 0,
+    `exit=${countsReorderedRun.status}`,
+  )
+
+  // 门禁脚本表漏列某个脚本：行数对上但条目错位，必须拦下
+  const tableGap = [
+    '# 贡献指南',
+    '',
+    '<!-- gate-counts: gates=2 probes=3 steps=3 -->',
+    '',
+    '| 脚本 | 管什么 | 漏了会怎样 |',
+    '| --- | --- | --- |',
+    '| `check-alpha.mjs` | 甲 | 甲 |',
+    '',
+  ]
+  writeFileSync(join(countsRoot, 'CONTRIBUTING.md'), tableGap.join('\n'), 'utf8')
+  const countsTableGapRun = run(bins.docsCountsGate, ['--root', countsRoot])
+  check(
+    '文档计数层拦下「门禁脚本表漏列脚本」',
+    countsTableGapRun.status !== 0 && /check-beta\.mjs/.test(countsTableGapRun.output),
+    `exit=${countsTableGapRun.status}`,
   )
 
   // 13–18. 宿主包一致性：optional peer、漏 external、值再导出、仅类型再导出，各造一次
@@ -493,7 +538,7 @@ function main() {
   const stylesMediaTailRun = run(bins.stylesGate, ['--file', stylesMediaTail])
   check(
     '样式缩进层在 at-rule 之后仍拦下块外 4 空格',
-    stylesMediaTailRun.status !== 0 && /第 8 行/.test(stylesMediaTailRun.output),
+    stylesMediaTailRun.status !== 0 && /color: blue/.test(stylesMediaTailRun.output),
     `exit=${stylesMediaTailRun.status}`,
   )
 
@@ -504,7 +549,7 @@ function main() {
   const stylesMediaStringRun = run(bins.stylesGate, ['--file', stylesMediaString])
   check(
     '样式缩进层不被字符串里的花括号带偏 at-rule 深度',
-    stylesMediaStringRun.status !== 0 && /第 6 行/.test(stylesMediaStringRun.output),
+    stylesMediaStringRun.status !== 0 && /color: blue/.test(stylesMediaStringRun.output),
     `exit=${stylesMediaStringRun.status}`,
   )
 
@@ -581,7 +626,7 @@ function main() {
   const staleMarkerRun = run(bins.specPathsGate, ['--root', staleMarkerDir])
   check(
     '规格路径检查拦下「（未创建）标记但文件已存在」',
-    staleMarkerRun.status !== 0 && /已存在/.test(staleMarkerRun.output),
+    staleMarkerRun.status !== 0 && /src\/real\.ts/.test(staleMarkerRun.output),
     `exit=${staleMarkerRun.status}`,
   )
 
@@ -642,7 +687,7 @@ function main() {
   const errDriftRun = run(bins.specErrorsGate, ['--root', errDrift])
   check(
     '规格错误码检查拦下「表行数与 ERROR_CODES 不一致」',
-    errDriftRun.status !== 0 && /E_B|2 项|行/.test(errDriftRun.output),
+    errDriftRun.status !== 0 && /ERROR_CODES/.test(errDriftRun.output),
     `exit=${errDriftRun.status}`,
   )
 
