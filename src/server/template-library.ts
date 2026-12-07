@@ -56,6 +56,15 @@ const ALLOWED_VARIABLES = new Set([
 
 const BUILTIN_IDS = new Set(BUILTIN_TEMPLATES.map((template) => template.id))
 
+/** 不跟随符号链接：模板目录可能被指向任意路径。读不到视为非链接。 */
+function isSymlink(path: string): boolean {
+  try {
+    return lstatSync(path).isSymbolicLink()
+  } catch {
+    return false
+  }
+}
+
 /** 模板文件校验失败；消息直接进 `errors[].message`。 */
 class TemplateFileError extends Error {}
 
@@ -195,8 +204,7 @@ function directorySignature(dir: string): string {
     }
 
     try {
-      // 不跟随符号链接：避免模板目录被指向任意路径读取。
-      if (lstatSync(join(dir, name)).isSymbolicLink()) {
+      if (isSymlink(join(dir, name))) {
         continue
       }
       const stat = statSync(join(dir, name))
@@ -239,8 +247,7 @@ function scan(
     let text: string
 
     try {
-      // 不跟随符号链接：避免模板目录被指向任意路径读取。
-      if (lstatSync(path).isSymbolicLink()) {
+      if (isSymlink(path)) {
         continue
       }
       const stat = statSync(path)
