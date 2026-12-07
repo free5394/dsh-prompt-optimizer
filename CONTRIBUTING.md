@@ -89,6 +89,22 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 
 代码评审（`/code-review`）分 Standards 与 Spec 两轴。判断类标准（含测试区分度）集中在根目录 `CODING_STANDARDS.md`；机器可判定的部分由 `lint` 与 `verify` 覆盖，不在那里重复。
 
+## 门禁脚本
+
+`pnpm run lint` 串起 9 个自检脚本，各有各的失败模式：
+
+| 脚本                        | 管什么                                                                                                                                           | 漏了会怎样                                                                                                      |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| `check-lint-rules.mjs`      | 配置里每条规则都要写插件前缀（`eslint/eqeqeq`），且插件在 `plugins` 里（`eslint` 除外）                                                          | oxlint 漏列插件时规则可见但不触发；裸规则名直接报错。`categories` 展开的规则不在自检范围                        |
+| `check-host-deps.mjs`       | `src/` 里**值导入**的 `@deepseek-ai/*` 必须同时是 peerDependency（非 optional）、devDependency 和 `scripts/build.mjs` 的 `SERVER_EXTERNALS` 成员 | 「缺包时悄悄跑起来」或「打包带进第二份宿主代码」。`import type` 不计；内联 `import { type X }` 混写按值导入处理 |
+| `check-spec-paths.mjs`      | `docs/spec/*.md` 里反引号包住的 `src/`、`test/`、`scripts/` 路径必须存在                                                                         | 规格是活文档，实现换了分层没回写就找不到文件。「（未创建）」只放过紧邻的那一个路径；标记过期会报错要求移除      |
+| `check-spec-config.mjs`     | `03-data-model.md` §1、`01-requirements.md` FR-24、`06-ui.md` §11 的配置键集合 == `src/shared/config.ts` 的 `CONFIG_KEYS`                        | 改配置项漏回写三处规格（#49 移除 `autoStart` 后的漂移靠人工才发现）                                             |
+| `check-spec-card-state.mjs` | `03-data-model.md` §2 的 `CardState`/`PendingRun`/`DraftSnapshot` 字段集与 `CardPhase` 字面量 == `src/shared/card.ts`                            | 状态模型字段漂移，规格读起来像另一套实现                                                                        |
+| `check-spec-errors.mjs`     | `ERROR_CODES` 项数 == `03` §5、`04` §6 表行数，并与 `00` S-09 / `01` FR-27 / `09` T-19 的「N 个错误码」一致                                      | 三处口径互斥（曾有「六类/7 码」并存）                                                                           |
+| `check-styles-indent.mjs`   | `src/client/styles.ts` 的 `STYLES` 模板字符串只允许 0/2 空格缩进                                                                                 | Prettier 与 `.editorconfig` 都不进模板字符串，缩进没人管                                                        |
+| `check-locale-keys.mjs`     | `locale/zh.json` 每个键登记进 `06-ui.md`、中英成对、§7 表中英文案与词典逐字一致                                                                  | 键在文案写错，或退役键借 pending 名义留在规格里                                                                 |
+| `check-docs-counts.mjs`     | 本文与 `AGENTS.md` 写的自检条数、探针项数、`verify` 步数 == `package.json` 与 `scripts/quality-probe.mjs` 的实际值                               | 手写计数漂移，只能靠人眼发现                                                                                    |
+
 ## 门禁自检
 
 `pnpm run probe:quality` 在 `.scratch/quality-probe/<pid>/` 里造夹具，逐层确认门禁真的拦得住，43 项里任何一项不合预期就退出码 1：已格式化文件放行、未格式化文件被拦、`a == b` 被 `eqeqeq` 拦、`let` 被自动改成 `const`、正确类型被放行、类型错误被项目 `tsconfig` 拦、插件没加载的规则被自检拦、真实配置不被误判、`STYLES` 的 2 空格缩进放行、4 空格缩进被拦、文案键登记齐全时放行、未登记的新键被拦、文档独有且不在白名单的新键被拦、键对但文案正文不一致被拦、键与文案正文都一致时放行、文档计数一致时放行、自检条数与 lint 链不符被拦、探针项数不符被拦、verify 步数不符被拦、漏进 `SERVER_EXTERNALS` 的宿主包被拦、值导入却标 optional peer 的宿主包被拦、一致声明被放行、真实仓库被放行、值再导出漏进 `SERVER_EXTERNALS` 被拦、仅类型再导出被放行、规格点名的源码路径不存在被拦、真实规格不被误判、规格配置项与 `CONFIG_KEYS` 不一致被拦、规格配置项一致时真实仓库放行、at-rule 块内行跳过且块外仍检查（含字符串里的花括号不干扰深度）、有生效规则却缺 `plugins` 被拦、宿主包子路径声明齐全被放行、子路径缺 peer 被拦、`#L` 行号后缀可剥、「（未创建）」只放过紧邻路径、行号后缀与免检标记的粒度、带「（未创建）」标记却文件已存在会被拦、标记仍在且文件确实不存在则放行。夹具跑的是仓库自己的 `.prettierrc.json`、`.oxlintrc.json` 和继承根 `tsconfig.json` 的临时配置——验的是「配置能不能拦住问题」，不是工具自身的正确性。
