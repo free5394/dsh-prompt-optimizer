@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict'
 import { after, beforeEach, test } from 'node:test'
 
+// DOM 全局由 `--import ./test/jsdom.ts` 预加载；这里只取 dom 句柄改视口尺寸。
 import { dom } from './jsdom.ts'
 
 import { computeLayout } from '../src/client/card-layout.ts'

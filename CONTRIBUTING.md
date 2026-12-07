@@ -51,11 +51,13 @@ pnpm install
 
 `verify:full` 在 `verify` 之后追加 `probe:quality`，与 CI 的完整序列一致；改过门禁脚本或 `.oxlintrc.json` 时必须跑它，否则「检查器自己失效」不会被发现。
 
-### jsdom 测试要先把 DOM 全局装好
+### jsdom 测试的 DOM 全局
 
-`react-dom` 在**模块求值那一刻**就判定 `canUseDOM`；判定失败会退回 IE9 的 `propertychange` polyfill 分支，在 `focusin`/`focusout` 上调用 jsdom 不提供的 `attachEvent`/`detachEvent`，每次输入都往 stderr 刷 `TypeError`，`Simulate.change` 也不保证生效。
+`react-dom` 在**模块求值那一刻**就判定 `canUseDOM`；判定失败会退回 IE9 的 `propertychange` polyfill 分支，在 `focusin`/`focusout` 上调用 jsdom 不提供的 `attachEvent`/`detachEvent`，每次输入都往 stderr 刷 `TypeError`。
 
-所以凡是渲染 React 组件的测试，把 `import './jsdom.ts'`（或 `import { dom } from './jsdom.ts'`）写在 `react` / `react-dom` 的 import **之前**：ESM 按声明顺序求值，前者先跑，全局就在 `react-dom` 判定前装好了。`test/jsdom.ts` 统一提供 `window`、`document` 与常用构造函数，并带 `data-composer-card` 容器；`card-layout` 这类不渲染 React 的文件也走同一份，避免三份各写一遍 `Object.assign(globalThis, …)`。
+三条测试命令都用 `--import ./test/jsdom.ts` 预加载 `test/jsdom.ts`：它在任何测试文件之前执行，把 `window`、`document` 与常用构造函数装到全局，顺序问题不存在。`test/jsdom.ts` 同时被测试文件当句柄导入（`import { dom } from './jsdom.ts'`），预加载已执行过时那次导入是 no-op；保留它可让直接 `node --test test/x.test.ts` 也能拿到 DOM。
+
+不要改成「靠 import 声明顺序」：顺序被打乱后测试**仍然全绿**，只是噪音回来，而 `verify` 只跑 dot reporter 会把噪音吞掉——退化不可见。
 
 ## 提交时会发生什么
 

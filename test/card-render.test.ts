@@ -10,8 +10,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { after, afterEach, beforeEach, test } from 'node:test'
 
-// 必须排在 react / react-dom / Card.tsx 之前：DOM 全局要先于 react-dom 求值，
-// 否则 React 会退回 IE9 的 propertychange polyfill 分支，输入时刷 attachEvent 报错。
+// DOM 全局由 `--import ./test/jsdom.ts` 预加载，先于 react-dom 求值；
+// 这里只取 dom 句柄，用来设置 confirm 与读 window。
 import { dom } from './jsdom.ts'
 
 import { act, createElement } from 'react'

@@ -9,8 +9,8 @@
 import assert from 'node:assert/strict'
 import { after, afterEach, beforeEach, test } from 'node:test'
 
-// 必须排在 react / react-dom / ConfigForm.tsx 之前：DOM 全局要先于 react-dom 求值。
-// 本文件不直接用 `dom`，所以写成副作用导入——值导入会被编译掉，全局也就装不上。
+// DOM 全局通常已由 `--import ./test/jsdom.ts` 预加载（此时这行是 no-op）；
+// 保留它是为了直接 `node --test test/config-form.test.ts` 时也能拿到 DOM。
 import './jsdom.ts'
 
 import { act, createElement } from 'react'
