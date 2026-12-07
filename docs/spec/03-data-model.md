@@ -16,7 +16,7 @@
 | `templateDir`       | `string`         | `"~/.dsh/prompt-optimizer/templates"` | 合法路径；不存在时视为空目录，不报错                                                        | 每次列模板 / 重扫时          | FR-07    |
 | `maxInputChars`     | `number`         | `20000`                               | `1000–200000` 的整数                                                                        | 每次请求前                   | NFR-03   |
 | `stream`            | `boolean`        | `true`                                | —                                                                                           | 每次请求时                   | FR-14    |
-| `modelOverride`     | `string \| null` | `null`                                | 形如 `provider/model`；`null` 表示使用会话默认模型                                          | 每次请求时                   | FR-22    |
+| `modelOverride`     | `string \| null` | `null`                                | 形如 `provider/model`；`null` 表示使用会话默认模型                                          | 每次请求时                   | FR-24    |
 | `countdownSeconds`  | `number`         | `5`                                   | `0–60` 的整数；`0` = 立即开始                                                               | 打开卡片时读取一次，不热更新 | FR-33    |
 
 **校验规则**：
@@ -30,10 +30,11 @@
 
 ```ts
 // 仅用于说明，不用于实现
+// 相位命名：规格用大写语义名，实现中 `CardPhase` 为对应小写字面量（`'empty'` …）。
 
 type CardPhase =
   | 'EMPTY'      // 草稿为空
-  | 'READY'      // 等待手动开始
+  | 'READY'      // 等待手动开始（模板列表就绪前、停止或出错后）
   | 'COUNTDOWN'  // 倒计时中
   | 'RUNNING'    // 请求进行中
   | 'STOPPING'   // 中止确认中
@@ -43,7 +44,7 @@ type CardPhase =
 
 interface DraftSnapshot {
   text: string;      // 打开卡片时的草稿纯文本
-  rev: number | null;// 宿主 draftRev；不可得时为 null
+  rev: number;       // 宿主 draftRev
 }
 
 type VersionKind = 'initial' | 'iterate';
@@ -62,8 +63,7 @@ interface ResultVersion {
   text: string;
   kind: VersionKind;                       // initial=新建组首个版本；iterate=继续优化追加
   baseVersionId: string | null;            // initial 为 null；iterate 为上一版 id
-  direction?: string;                      // iterate 必填
-  request: OptimizeRequest;                // 生成本版本时固化的请求
+  request: OptimizeRequest;                // 生成本版本时固化的请求（含 direction）
 }
 
 interface OptimizationGroup {
@@ -76,27 +76,30 @@ interface OptimizationGroup {
 
 interface PendingRun {
   kind: 'new-group' | 'iterate';
-  groupId: string | null;                  // iterate 时为当前组 id；new-group 为 null
-  baseVersionId: string | null;            // iterate 时为基准版本 id；new-group 为 null
-  rollbackGroupId: string | null;          // new-group 且运行前已有当前组时，指向该组
-  rollbackVersionId: string | null;        // 该组运行前的选中版本
+  groupId?: string;                        // iterate 时为当前组 id；new-group 时缺省
+  baseVersionId?: string;                  // iterate 时为基准版本 id；new-group 时缺省
+  rollbackGroupId?: string;                // new-group 且运行前已有当前组时，指向该组
+  rollbackVersionId?: string;              // 该组运行前的选中版本
   request: OptimizeRequest;                // 发起时固化，运行中不随 UI 改动
+  startedAt: number;                       // 发起时刻；用于「仍在生成…」计时
 }
 
 interface CardState {
   phase: CardPhase;
+  snapshot: DraftSnapshot;     // 打开时的草稿快照，全部优化组共用
   templateId: string;          // 下一次「开始优化」的模板；DONE 态可改
   mode: 'user' | 'system';     // 主下拉只有 user/system；iterate 只在继续优化使用
   direction: string;           // 下一次「开始优化」的方向；空串表示未填
-  snapshot: DraftSnapshot;     // 打开时的草稿快照，全部优化组共用
+  templates: TemplateSummary[];// 服务端返回的模板清单（含内置与用户模板）
   groups: OptimizationGroup[]; // 按创建顺序保存，含历史组；仅内存
-  activeGroupId: string | null;// 当前组；DONE 或 iterate 运行中非空；new-group 运行中为 null
+  activeGroupId?: string;      // 当前组；DONE 或 iterate 运行中非空；new-group 运行中缺省
   streamBuffer: string;        // RUNNING/STOPPING 的当前半截文本
-  pendingRun: PendingRun | null; // RUNNING/STOPPING 时有值
-  errorCode: string | null;    // ERROR，或 DONE 的错误横幅
-  requestId: string | null;    // RUNNING/STOPPING 时有值
-  countdownLeft: number;       // COUNTDOWN 时的剩余整秒
-  replacedAt: number | null;   // 替换成功的本地时间戳；切换版本/恢复组时清除
+  pendingRun?: PendingRun;     // RUNNING/STOPPING 时有值
+  errorCode?: string;          // ERROR，或 DONE 的错误横幅
+  requestId?: string;          // RUNNING/STOPPING 时有值
+  countdownEndsAt?: number;    // COUNTDOWN 时的截止时间戳（毫秒）
+  replacedAt?: number;         // 替换成功的本地时间戳；切换版本/恢复组时清除
+  stopped?: boolean;           // 最近一次停止是否已有完整组（用于底部提示）
 }
 ```
 
@@ -108,7 +111,7 @@ interface CardState {
 - `phase === 'ERROR'` 时 `groups.length === 0` 且 `errorCode !== null`；有完整组时的失败留在 `DONE`，`errorCode` 只用于横幅（FR-47）。
 - `phase === 'RUNNING' || phase === 'STOPPING'` 时 `pendingRun !== null` 且 `requestId !== null`；`streamBuffer` 可以为空。
 - `phase === 'READY' || phase === 'COUNTDOWN' || phase === 'EMPTY'` 时 `groups.length === 0`；`READY` / `COUNTDOWN` 只出现在首次开始或首次失败/停止后；已有完整组时停止/失败回到 `DONE`。
-- `phase === 'COUNTDOWN'` 时 `countdownLeft >= 0`。
+- `phase === 'COUNTDOWN'` 时 `countdownEndsAt !== undefined` 且不早于当前时刻。
 - `snapshot` 在整个卡片生命周期内不变；所有优化组共用同一份原文快照。
 - `groups` 内 `id` 唯一，`versions` 内 `id` 唯一；每个组的 `version` 从 1 开始连续递增，`baseVersionId` 必须指向同组前序版本。
 - `pendingRun.kind === 'new-group'` 时 `groupId === null`、`baseVersionId === null`；运行前有当前组则 `rollbackGroupId` / `rollbackVersionId` 均非空且指向该组及其选中版本，无当前组则二者均为 `null`。
@@ -171,6 +174,8 @@ data: <json>
 | `E_INTERNAL`     | 500       | 插件内部未预期异常（兜底）              | `error.internal`    | `ERROR` / `DONE` | 是                       |
 
 文案键的完整中英文见 `06-ui.md` §7；`{max}` 取配置 `maxInputChars`，由客户端插值。HTTP 状态与可重试语义以 `04-api.md` §6 为准。表中 `ERROR` / `DONE` 表示：无完整优化组时进入 `ERROR`，已有完整组时留在 `DONE` 并以横幅展示同一错误码（FR-47）。
+
+`E_INTERNAL` 是兜底码，不属六类用户错误；`E_ABORTED` 是内部信号（用户主动取消），不产出可展示文案。因此「错误码 7 个、可展示文案 6 类」。
 
 **文案约定**：
 
