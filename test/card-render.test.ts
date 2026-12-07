@@ -10,7 +10,10 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { after, afterEach, beforeEach, test } from 'node:test'
 
-import { JSDOM } from 'jsdom'
+// 必须排在 react / react-dom / Card.tsx 之前：DOM 全局要先于 react-dom 求值，
+// 否则 React 会退回 IE9 的 propertychange polyfill 分支，输入时刷 attachEvent 报错。
+import { dom } from './jsdom.ts'
+
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { Simulate } from 'react-dom/test-utils'
@@ -18,21 +21,6 @@ import { Simulate } from 'react-dom/test-utils'
 import { Card, type CardProps } from '../src/client/Card.tsx'
 import type { InputState, Translate } from '../src/client/types.ts'
 
-const dom = new JSDOM(
-  '<!doctype html><html lang="zh-CN"><body><div data-composer-card></div></body></html>',
-  { url: 'http://127.0.0.1/' },
-)
-
-Object.assign(globalThis, {
-  window: dom.window,
-  document: dom.window.document,
-  HTMLElement: dom.window.HTMLElement,
-  Element: dom.window.Element,
-  Node: dom.window.Node,
-  KeyboardEvent: dom.window.KeyboardEvent,
-  MouseEvent: dom.window.MouseEvent,
-  Event: dom.window.Event,
-})
 Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true)
 
 /** 原样返回键名，断言只看结构与 data 属性，不看文案。 */

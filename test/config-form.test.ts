@@ -9,7 +9,10 @@
 import assert from 'node:assert/strict'
 import { after, afterEach, beforeEach, test } from 'node:test'
 
-import { JSDOM } from 'jsdom'
+// 必须排在 react / react-dom / ConfigForm.tsx 之前：DOM 全局要先于 react-dom 求值。
+// 本文件不直接用 `dom`，所以写成副作用导入——值导入会被编译掉，全局也就装不上。
+import './jsdom.ts'
+
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { Simulate } from 'react-dom/test-utils'
@@ -19,19 +22,6 @@ import { fallbackTranslate } from '../src/client/locale.ts'
 import type { ConfigFormHandle, ConfigFormSnapshot } from '../src/client/types.ts'
 import { CONFIG_DEFAULTS, type PromptOptimizerConfig } from '../src/shared/config.ts'
 
-const dom = new JSDOM('<!doctype html><html lang="zh-CN"><body></body></html>', {
-  url: 'http://127.0.0.1/',
-})
-
-Object.assign(globalThis, {
-  window: dom.window,
-  document: dom.window.document,
-  HTMLElement: dom.window.HTMLElement,
-  Element: dom.window.Element,
-  Node: dom.window.Node,
-  Event: dom.window.Event,
-  MouseEvent: dom.window.MouseEvent,
-})
 Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true)
 
 const BASE: PromptOptimizerConfig = { ...CONFIG_DEFAULTS }
