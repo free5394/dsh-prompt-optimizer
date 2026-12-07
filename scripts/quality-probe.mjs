@@ -59,6 +59,7 @@ const bins = {
   specCardStateGate: join(repoRoot, 'scripts', 'check-spec-card-state.mjs'),
   specErrorsGate: join(repoRoot, 'scripts', 'check-spec-errors.mjs'),
   docsCountsGate: join(repoRoot, 'scripts', 'check-docs-counts.mjs'),
+  jsdomPreloadGate: join(repoRoot, 'scripts', 'check-jsdom-preload.mjs'),
 }
 
 function run(bin, args) {
@@ -647,6 +648,61 @@ function main() {
 
   const errReal = run(bins.specErrorsGate, [])
   check('规格错误码检查放行真实仓库', errReal.status === 0, `exit=${errReal.status}`)
+
+  // jsdom 预加载：命令缺 --import，或测试文件把 jsdom 排在 react 之后，都必须拦下
+  const jsdomRoot = join(workDir, 'jsdom-root')
+  mkdirSync(join(jsdomRoot, 'test'), { recursive: true })
+  const jsdomScripts = (preload) => ({
+    scripts: {
+      test: 'pnpm run test:dot',
+      'test:one': `node --import tsx ${preload}--test --test-timeout=30000`,
+      'test:list': `node --import tsx ${preload}--test --test-timeout=30000 test/*.test.ts`,
+      'test:dot': `node --import tsx ${preload}--test --test-reporter=dot --test-timeout=30000 test/*.test.ts`,
+    },
+  })
+  const jsdomCase = (jsdomFirst) =>
+    [
+      ...(jsdomFirst ? ["import { dom } from './jsdom.ts'"] : []),
+      "import { createRoot } from 'react-dom/client'",
+      ...(jsdomFirst ? [] : ["import { dom } from './jsdom.ts'"]),
+      '',
+      "test('x', () => {})",
+      '',
+    ].join('\n')
+
+  writeFileSync(
+    join(jsdomRoot, 'package.json'),
+    JSON.stringify(jsdomScripts('--import ./test/jsdom.ts ')),
+    'utf8',
+  )
+  writeFileSync(join(jsdomRoot, 'test', 'ok.test.ts'), jsdomCase(true), 'utf8')
+  const jsdomOkRun = run(bins.jsdomPreloadGate, ['--root', jsdomRoot])
+  check(
+    'jsdom 顺序检查放行「预加载齐全且 jsdom 在前」',
+    jsdomOkRun.status === 0,
+    `exit=${jsdomOkRun.status}`,
+  )
+
+  writeFileSync(join(jsdomRoot, 'package.json'), JSON.stringify(jsdomScripts('')), 'utf8')
+  const jsdomNoPreloadRun = run(bins.jsdomPreloadGate, ['--root', jsdomRoot])
+  check(
+    'jsdom 顺序检查拦下「测试命令缺 --import」',
+    jsdomNoPreloadRun.status !== 0 && /--import/.test(jsdomNoPreloadRun.output),
+    `exit=${jsdomNoPreloadRun.status}`,
+  )
+
+  writeFileSync(
+    join(jsdomRoot, 'package.json'),
+    JSON.stringify(jsdomScripts('--import ./test/jsdom.ts ')),
+    'utf8',
+  )
+  writeFileSync(join(jsdomRoot, 'test', 'ok.test.ts'), jsdomCase(false), 'utf8')
+  const jsdomOrderRun = run(bins.jsdomPreloadGate, ['--root', jsdomRoot])
+  check(
+    'jsdom 顺序检查拦下「jsdom 排在 react-dom 之后」',
+    jsdomOrderRun.status !== 0 && /晚于/.test(jsdomOrderRun.output),
+    `exit=${jsdomOrderRun.status}`,
+  )
 }
 
 let crashed = null

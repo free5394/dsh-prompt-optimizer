@@ -30,22 +30,22 @@ pnpm install
 
 ## 常用命令
 
-| 命令                       | 作用                                                                   | 量级     |
-| -------------------------- | ---------------------------------------------------------------------- | -------- |
-| `pnpm run verify`          | 一次跑完全部门禁（六步，定义见 `package.json`）                        | 约 6 s   |
-| `pnpm run verify:full`     | `verify` + 门禁自检，与 CI 的完整序列一致                              | 约 9 s   |
-| `pnpm run format`          | 全量格式化（按 `.prettierignore` 限定范围）                            | 约 1 s   |
-| `pnpm run format:check`    | 只检查不修改，CI 与 `verify` 用的就是它                                | 约 1.5 s |
-| `pnpm run format:md`       | 排版 Markdown；给路径只排这些文件，不给则全仓                          | 约 1 s   |
-| `pnpm run format:md:check` | 只读校验 Markdown 排版，已并入 `verify`                                | 约 1 s   |
-| `pnpm run lint`            | 9 条自检（逐条见下文「门禁脚本」）+ oxlint（`src`、`test`、`scripts`） | 约 1 s   |
-| `pnpm run probe:quality`   | 门禁自检：造违规夹具逐层验证「拦得住」                                 | 约 3 s   |
-| `pnpm run typecheck`       | `tsc --noEmit`                                                         | 约 1 s   |
-| `pnpm test`                | `node --test` 跑 `test/*.test.ts`，只打进度点（失败仍打印完整断言）    | 约 0.8 s |
-| `pnpm run test:list`       | 同上，逐条列用例名（排查单个失败时用）                                 | 约 0.8 s |
-| `pnpm run test:one <file>` | 只跑指定测试文件，例如 `pnpm run test:one test/card.test.ts`           | 约 0.3 s |
-| `pnpm run test:dot`        | 同上，只打进度点；失败仍打印完整断言与位置                             | 约 0.8 s |
-| `pnpm run build`           | `dist/index.js` 与 `dist/client.js`                                    | 约 1.9 s |
+| 命令                       | 作用                                                                    | 量级     |
+| -------------------------- | ----------------------------------------------------------------------- | -------- |
+| `pnpm run verify`          | 一次跑完全部门禁（六步，定义见 `package.json`）                         | 约 6 s   |
+| `pnpm run verify:full`     | `verify` + 门禁自检，与 CI 的完整序列一致                               | 约 9 s   |
+| `pnpm run format`          | 全量格式化（按 `.prettierignore` 限定范围）                             | 约 1 s   |
+| `pnpm run format:check`    | 只检查不修改，CI 与 `verify` 用的就是它                                 | 约 1.5 s |
+| `pnpm run format:md`       | 排版 Markdown；给路径只排这些文件，不给则全仓                           | 约 1 s   |
+| `pnpm run format:md:check` | 只读校验 Markdown 排版，已并入 `verify`                                 | 约 1 s   |
+| `pnpm run lint`            | 10 条自检（逐条见下文「门禁脚本」）+ oxlint（`src`、`test`、`scripts`） | 约 1 s   |
+| `pnpm run probe:quality`   | 门禁自检：造违规夹具逐层验证「拦得住」                                  | 约 3 s   |
+| `pnpm run typecheck`       | `tsc --noEmit`                                                          | 约 1 s   |
+| `pnpm test`                | `node --test` 跑 `test/*.test.ts`，只打进度点（失败仍打印完整断言）     | 约 0.8 s |
+| `pnpm run test:list`       | 同上，逐条列用例名（排查单个失败时用）                                  | 约 0.8 s |
+| `pnpm run test:one <file>` | 只跑指定测试文件，例如 `pnpm run test:one test/card.test.ts`            | 约 0.3 s |
+| `pnpm run test:dot`        | 同上，只打进度点；失败仍打印完整断言与位置                              | 约 0.8 s |
+| `pnpm run build`           | `dist/index.js` 与 `dist/client.js`                                     | 约 1.9 s |
 
 `pnpm run verify` 是唯一需要记住的基线命令：本地钩子、CI 与人工验收都以它为基础。六步的顺序以 `package.json` 里 `verify` 的定义为准（本文与 `AGENTS.md` 只做摘要，改顺序请只改 `package.json`，避免多处漂移）。`pre-push` 跑 `verify:full`（`verify` + 门禁自检），与 CI 完整序列一致。
 
@@ -106,10 +106,11 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 | `check-styles-indent.mjs`   | `src/client/styles.ts` 的 `STYLES` 模板字符串只允许 0/2 空格缩进                                                                                 | Prettier 与 `.editorconfig` 都不进模板字符串，缩进没人管                                                                                |
 | `check-locale-keys.mjs`     | `locale/zh.json` 每个键登记进 `06-ui.md`、中英成对、§7 表中英文案与词典逐字一致                                                                  | 键在文案写错，或退役键借 pending 名义留在规格里                                                                                         |
 | `check-docs-counts.mjs`     | 本文写的自检条数、探针项数，与两文件共同写的 `verify` 步数，== `package.json` 与 `scripts/quality-probe.mjs` 的实际值                            | 手写计数漂移，只能靠人眼发现                                                                                                            |
+| `check-jsdom-preload.mjs`   | 四条测试命令都带 `--import ./test/jsdom.ts`；import 了 `react`/`react-dom` 的测试文件必须同时 import `./jsdom.ts` 且位置在前                     | React 退回 IE9 `propertychange` polyfill，测试仍绿但每次输入刷 `attachEvent` 报错，dot reporter 还会把噪音吞掉                          |
 
 ## 门禁自检
 
-`pnpm run probe:quality` 在 `.scratch/quality-probe/<pid>/` 里造夹具，逐层确认门禁真的拦得住，43 项里任何一项不合预期就退出码 1：逐项见 `scripts/quality-probe.mjs` 里的 `check(` 调用（夹具跑的是仓库自己的 `.prettierrc.json`、`.oxlintrc.json` 和继承根 `tsconfig.json` 的临时配置——验的是「配置能不能拦住问题」，不是工具自身的正确性）。
+`pnpm run probe:quality` 在 `.scratch/quality-probe/<pid>/` 里造夹具，逐层确认门禁真的拦得住，46 项里任何一项不合预期就退出码 1：逐项见 `scripts/quality-probe.mjs` 里的 `check(` 调用（夹具跑的是仓库自己的 `.prettierrc.json`、`.oxlintrc.json` 和继承根 `tsconfig.json` 的临时配置——验的是「配置能不能拦住问题」，不是工具自身的正确性）。
 
 三项仍无自动证据：`test` 与 `build`（输入是本仓库的测试与源码，造必失败的断言只能证明 `node --test` 自己会红）、`pre-commit` 只改暂存文件、CI 命令序列——后两条要真跑 git 提交，属集成行为，靠流程与 CI 现场保证。夹具全在 `.scratch/` 下（不入库；`.prettierignore` 忽略该目录，脚本用空的 `--ignore-path` 绕开），跑完自删。
 
@@ -154,13 +155,13 @@ node scripts/ui-config-probe.mjs http://127.0.0.1:3080 .scratch/ui-probe
 
 ## 目录结构
 
-| 路径                            | 内容                                                                                                                                                                                                                                                                                                    |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/server`                    | 服务端：HTTP 路由、优化流程、探针                                                                                                                                                                                                                                                                       |
-| `src/client`                    | 浏览器端：卡片、配置表单、API 封装                                                                                                                                                                                                                                                                      |
-| `src/shared`                    | 两端共享：事件、渲染、配置、错误                                                                                                                                                                                                                                                                        |
-| `test`                          | `node:test` 测试，`*.test.ts`；jsdom 环境统一走 `test/jsdom.ts`（见下）                                                                                                                                                                                                                                 |
-| `scripts`                       | 构建脚本、门禁自检（`check-lint-rules.mjs`、`check-host-deps.mjs`、`check-spec-paths.mjs`、`check-spec-config.mjs`、`check-spec-card-state.mjs`、`check-spec-errors.mjs`、`check-styles-indent.mjs`、`check-locale-keys.mjs`、`check-docs-counts.mjs`、`format-md.mjs`、`quality-probe.mjs`）、宿主探针 |
-| `docs/specs`、`docs/plans`      | 为什么、怎么改                                                                                                                                                                                                                                                                                          |
-| `docs/spec`                     | 编号体系的产品规格归档                                                                                                                                                                                                                                                                                  |
-| `docs/reviews`、`docs/analysis` | 审核记录与勘察结论                                                                                                                                                                                                                                                                                      |
+| 路径                            | 内容                                                                                                                                                                                                                                                                                                                               |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/server`                    | 服务端：HTTP 路由、优化流程、探针                                                                                                                                                                                                                                                                                                  |
+| `src/client`                    | 浏览器端：卡片、配置表单、API 封装                                                                                                                                                                                                                                                                                                 |
+| `src/shared`                    | 两端共享：事件、渲染、配置、错误                                                                                                                                                                                                                                                                                                   |
+| `test`                          | `node:test` 测试，`*.test.ts`；jsdom 环境统一走 `test/jsdom.ts`（见下）                                                                                                                                                                                                                                                            |
+| `scripts`                       | 构建脚本、门禁自检（`check-lint-rules.mjs`、`check-host-deps.mjs`、`check-spec-paths.mjs`、`check-spec-config.mjs`、`check-spec-card-state.mjs`、`check-spec-errors.mjs`、`check-styles-indent.mjs`、`check-locale-keys.mjs`、`check-docs-counts.mjs`、`check-jsdom-preload.mjs`、`format-md.mjs`、`quality-probe.mjs`）、宿主探针 |
+| `docs/specs`、`docs/plans`      | 为什么、怎么改                                                                                                                                                                                                                                                                                                                     |
+| `docs/spec`                     | 编号体系的产品规格归档                                                                                                                                                                                                                                                                                                             |
+| `docs/reviews`、`docs/analysis` | 审核记录与勘察结论                                                                                                                                                                                                                                                                                                                 |
