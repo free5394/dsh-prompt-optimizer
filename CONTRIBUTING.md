@@ -24,6 +24,8 @@ pnpm install
 
 装好后一律走 `pnpm run` / `pnpm exec`，不要用 `npx`：worktree 的上级目录里可能有别人的 `node_modules`，`npx` 会解析到错误位置（实测报 `MODULE_NOT_FOUND`）。例如格式化用 `pnpm exec prettier --write <file>`，不要用 `npx prettier`。
 
+**临时脚本放 `.scratch/`，不要写在仓库根。** `.scratch/` 已在 `.gitignore` 与 `.prettierignore` 里；写成 `.tmp-xxx.cjs` 这类仓库根文件时，一次忘记删除就会让 `verify:full` 的 `format:check` 直接失败（2026-12-07 实测发生过）。
+
 ## 常用命令
 
 | 命令                       | 作用                                                                                                                                     | 量级     |
@@ -37,14 +39,15 @@ pnpm install
 | `pnpm run lint`            | 9 条自检（规则、宿主包、规格路径、规格配置项、规格状态模型、规格错误码、样式缩进、文案键、文档计数）+ oxlint（`src`、`test`、`scripts`） | 约 1 s   |
 | `pnpm run probe:quality`   | 门禁自检：造违规夹具逐层验证「拦得住」                                                                                                   | 约 3 s   |
 | `pnpm run typecheck`       | `tsc --noEmit`                                                                                                                           | 约 1 s   |
-| `pnpm test`                | `node --test` 跑 `test/*.test.ts`，逐条列用例                                                                                            | 约 0.8 s |
+| `pnpm test`                | `node --test` 跑 `test/*.test.ts`，只打进度点（失败仍打印完整断言）                                                                      | 约 0.8 s |
+| `pnpm run test:list`       | 同上，逐条列用例名（排查单个失败时用）                                                                                                   | 约 0.8 s |
 | `pnpm run test:one <file>` | 只跑指定测试文件，例如 `pnpm run test:one test/card.test.ts`                                                                             | 约 0.3 s |
 | `pnpm run test:dot`        | 同上，只打进度点；失败仍打印完整断言与位置                                                                                               | 约 0.8 s |
 | `pnpm run build`           | `dist/index.js` 与 `dist/client.js`                                                                                                      | 约 1.9 s |
 
 `pnpm run verify` 是唯一需要记住的基线命令：本地钩子、CI 与人工验收都以它为基础。六步的顺序以 `package.json` 里 `verify` 的定义为准（本文与 `AGENTS.md` 只做摘要，改顺序请只改 `package.json`，避免多处漂移）。`pre-push` 跑 `verify:full`（`verify` + 门禁自检），与 CI 完整序列一致。
 
-`verify` 里的测试用 `test:dot`：通过时只输出进度点，失败时仍打印完整断言与位置。想看每条用例名就单独跑 `pnpm test`；只想跑一个文件用 `pnpm run test:one test/<name>.test.ts`（不要直接 `node --test`：`.ts` 里的 JSON 导入会报 `ERR_IMPORT_ATTRIBUTE_MISSING`，`.tsx` 还会报 `ERR_UNKNOWN_FILE_EXTENSION`）。
+`verify` 里的测试用 `test:dot`：通过时只输出进度点，失败时仍打印完整断言与位置。`pnpm test` 与它同参数（同为 dot reporter），想逐条看用例名用 `pnpm run test:list`；只想跑一个文件用 `pnpm run test:one test/<name>.test.ts`（不要直接 `node --test`：`.ts` 里的 JSON 导入会报 `ERR_IMPORT_ATTRIBUTE_MISSING`，`.tsx` 还会报 `ERR_UNKNOWN_FILE_EXTENSION`）。三条命令都带 `--test-timeout=30000`：挂死的用例会在 30 秒后变成一条明确的失败，而不是拖到十几分钟再抛 `RangeError`。
 
 `verify:full` 在 `verify` 之后追加 `probe:quality`，与 CI 的完整序列一致；改过门禁脚本或 `.oxlintrc.json` 时必须跑它，否则「检查器自己失效」不会被发现。
 
