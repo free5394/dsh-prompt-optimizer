@@ -107,7 +107,7 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 
 ## 门禁自检
 
-`pnpm run probe:quality` 在 `.scratch/quality-probe/<pid>/` 里造夹具，逐层确认门禁真的拦得住，43 项里任何一项不合预期就退出码 1：已格式化文件放行、未格式化文件被拦、`a == b` 被 `eqeqeq` 拦、`let` 被自动改成 `const`、正确类型被放行、类型错误被项目 `tsconfig` 拦、插件没加载的规则被自检拦、真实配置不被误判、`STYLES` 的 2 空格缩进放行、4 空格缩进被拦、文案键登记齐全时放行、未登记的新键被拦、文档独有且不在白名单的新键被拦、键对但文案正文不一致被拦、键与文案正文都一致时放行、文档计数一致时放行、自检条数与 lint 链不符被拦、探针项数不符被拦、verify 步数不符被拦、漏进 `SERVER_EXTERNALS` 的宿主包被拦、值导入却标 optional peer 的宿主包被拦、一致声明被放行、真实仓库被放行、值再导出漏进 `SERVER_EXTERNALS` 被拦、仅类型再导出被放行、规格点名的源码路径不存在被拦、真实规格不被误判、规格配置项与 `CONFIG_KEYS` 不一致被拦、规格配置项一致时真实仓库放行、at-rule 块内行跳过且块外仍检查（含字符串里的花括号不干扰深度）、有生效规则却缺 `plugins` 被拦、宿主包子路径声明齐全被放行、子路径缺 peer 被拦、`#L` 行号后缀可剥、「（未创建）」只放过紧邻路径、行号后缀与免检标记的粒度、带「（未创建）」标记却文件已存在会被拦、标记仍在且文件确实不存在则放行。夹具跑的是仓库自己的 `.prettierrc.json`、`.oxlintrc.json` 和继承根 `tsconfig.json` 的临时配置——验的是「配置能不能拦住问题」，不是工具自身的正确性。
+`pnpm run probe:quality` 在 `.scratch/quality-probe/<pid>/` 里造夹具，逐层确认门禁真的拦得住，43 项里任何一项不合预期就退出码 1：逐项见 `scripts/quality-probe.mjs` 里的 `check(` 调用（夹具跑的是仓库自己的 `.prettierrc.json`、`.oxlintrc.json` 和继承根 `tsconfig.json` 的临时配置——验的是「配置能不能拦住问题」，不是工具自身的正确性）。
 
 三项仍无自动证据：`test` 与 `build`（输入是本仓库的测试与源码，造必失败的断言只能证明 `node --test` 自己会红）、`pre-commit` 只改暂存文件、CI 命令序列——后两条要真跑 git 提交，属集成行为，靠流程与 CI 现场保证。夹具全在 `.scratch/` 下（不入库；`.prettierignore` 忽略该目录，脚本用空的 `--ignore-path` 绕开），跑完自删。
 
