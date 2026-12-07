@@ -357,11 +357,12 @@ export function Card(props: CardProps) {
       dispatch({ type: 'reject', code: 'E_TOO_LONG' })
       return
     }
+    const direction = state.direction.trim()
     const request: OptimizeRequestBody = {
       prompt: text,
       mode: state.mode,
       templateId: state.templateId,
-      ...(state.direction.trim() === '' ? {} : { direction: state.direction.trim() }),
+      ...(direction === '' ? {} : { direction }),
       stream: streaming,
     }
     await runRequest(request, { type: 'start', request, at: Date.now() })
@@ -787,7 +788,7 @@ export function Card(props: CardProps) {
                   dispatch({ type: 'direction', direction: event.target.value })
                 }}
               />
-              {charCount(state.direction) > 450 ? (
+              {charCount(state.direction) > DIRECTION_COUNTER_VISIBLE_AT ? (
                 <span className="dsh-po-counter">
                   {t('direction.counter', {
                     count: charCount(state.direction),
@@ -795,7 +796,9 @@ export function Card(props: CardProps) {
                   })}
                 </span>
               ) : null}
-              <p className="dsh-po-card__hint">{t('direction.help')}</p>
+              {state.direction === '' ? (
+                <p className="dsh-po-card__hint">{t('direction.help')}</p>
+              ) : null}
             </div>
           )}
 
