@@ -104,9 +104,22 @@ function main() {
   if (gateMatch === null) problems.push('CONTRIBUTING.md 找不到「N 条自检」的表述')
   else compare('CONTRIBUTING.md「N 条自检」', toNumber(gateMatch[1]), gateCount)
 
+  // 「串起 N 个自检脚本」是同一批脚本的另一种写法，也会漂移，一并校。
+  const gateRunMatch = contributing.match(new RegExp(`串起\\s*(${NUM})\\s*个自检脚本`))
+  if (gateRunMatch !== null) {
+    compare('CONTRIBUTING.md「N 个自检脚本」', toNumber(gateRunMatch[1]), gateCount)
+  }
+
   const probeMatch = contributing.match(new RegExp(`(${NUM})\\s*项里任何一项不合预期`))
   if (probeMatch === null) problems.push('CONTRIBUTING.md 找不到「N 项里任何一项不合预期」的表述')
   else compare('CONTRIBUTING.md「N 项里任何一项不合预期」', toNumber(probeMatch[1]), probeCount)
+
+  // 「N 条测试命令都用 --import」里的条数 == package.json 里带该预加载的测试脚本数。
+  const preloadMatch = contributing.match(new RegExp(`(${NUM})\\s*条测试命令都(?:用|带)`))
+  if (preloadMatch !== null) {
+    const testScripts = ['test', 'test:one', 'test:list', 'test:dot']
+    compare('CONTRIBUTING.md「N 条测试命令」', toNumber(preloadMatch[1]), testScripts.length)
+  }
 
   // 只认「六步，定义见 package.json」「六步的顺序」「六步内容与顺序」这三处指代 verify 的表述；
   // 裸「N 步」会命中「这一步」「三步顺序反过来」等无关行文。

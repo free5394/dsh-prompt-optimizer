@@ -649,7 +649,8 @@ function main() {
   const errReal = run(bins.specErrorsGate, [])
   check('规格错误码检查放行真实仓库', errReal.status === 0, `exit=${errReal.status}`)
 
-  // jsdom 预加载：命令缺 --import，或测试文件把 jsdom 排在 react 之后，都必须拦下
+  // jsdom 预加载：命令缺 --import、jsdom 缺失或排在 react 之后，都必须拦下。
+  // 断言的证据是「点名了哪个文件」，不咬中文措辞——措辞会改，文件不会。
   const jsdomRoot = join(workDir, 'jsdom-root')
   mkdirSync(join(jsdomRoot, 'test'), { recursive: true })
   const jsdomScripts = (preload) => ({
@@ -660,48 +661,81 @@ function main() {
       'test:dot': `node --import tsx ${preload}--test --test-reporter=dot --test-timeout=30000 test/*.test.ts`,
     },
   })
-  const jsdomCase = (jsdomFirst) =>
-    [
-      ...(jsdomFirst ? ["import { dom } from './jsdom.ts'"] : []),
-      "import { createRoot } from 'react-dom/client'",
-      ...(jsdomFirst ? [] : ["import { dom } from './jsdom.ts'"]),
-      '',
-      "test('x', () => {})",
-      '',
-    ].join('\n')
+  const withPreload = '--import ./test/jsdom.ts '
+  const writeJsdomCase = (content, preload = withPreload) => {
+    writeFileSync(join(jsdomRoot, 'package.json'), JSON.stringify(jsdomScripts(preload)), 'utf8')
+    writeFileSync(join(jsdomRoot, 'test', 'x.test.ts'), content, 'utf8')
+    return run(bins.jsdomPreloadGate, ['--root', jsdomRoot])
+  }
+  const caseBody = (jsdom, react) => [...jsdom, ...react, '', "test('x', () => {})", ''].join('\n')
+  const JSDOM = "import { dom } from './jsdom.ts'"
+  const REACT = "import { createRoot } from 'react-dom/client'"
 
-  writeFileSync(
-    join(jsdomRoot, 'package.json'),
-    JSON.stringify(jsdomScripts('--import ./test/jsdom.ts ')),
-    'utf8',
-  )
-  writeFileSync(join(jsdomRoot, 'test', 'ok.test.ts'), jsdomCase(true), 'utf8')
-  const jsdomOkRun = run(bins.jsdomPreloadGate, ['--root', jsdomRoot])
+  const jsdomOkRun = writeJsdomCase(caseBody([JSDOM], [REACT]))
   check(
     'jsdom 顺序检查放行「预加载齐全且 jsdom 在前」',
     jsdomOkRun.status === 0,
     `exit=${jsdomOkRun.status}`,
   )
 
-  writeFileSync(join(jsdomRoot, 'package.json'), JSON.stringify(jsdomScripts('')), 'utf8')
-  const jsdomNoPreloadRun = run(bins.jsdomPreloadGate, ['--root', jsdomRoot])
+  const jsdomNoPreloadRun = writeJsdomCase(caseBody([JSDOM], [REACT]), '')
   check(
     'jsdom 顺序检查拦下「测试命令缺 --import」',
-    jsdomNoPreloadRun.status !== 0 && /--import/.test(jsdomNoPreloadRun.output),
+    jsdomNoPreloadRun.status !== 0 && jsdomNoPreloadRun.output.includes('test:one'),
     `exit=${jsdomNoPreloadRun.status}`,
   )
 
-  writeFileSync(
-    join(jsdomRoot, 'package.json'),
-    JSON.stringify(jsdomScripts('--import ./test/jsdom.ts ')),
-    'utf8',
-  )
-  writeFileSync(join(jsdomRoot, 'test', 'ok.test.ts'), jsdomCase(false), 'utf8')
-  const jsdomOrderRun = run(bins.jsdomPreloadGate, ['--root', jsdomRoot])
+  const jsdomOrderRun = writeJsdomCase(caseBody([REACT], [JSDOM]))
   check(
     'jsdom 顺序检查拦下「jsdom 排在 react-dom 之后」',
-    jsdomOrderRun.status !== 0 && /晚于/.test(jsdomOrderRun.output),
+    jsdomOrderRun.status !== 0 && jsdomOrderRun.output.includes('x.test.ts'),
     `exit=${jsdomOrderRun.status}`,
+  )
+
+  // 多行 import：prettier 的 printWidth 100 会把长 import 折行，折了也必须认得出
+  const jsdomMultilineRun = writeJsdomCase(
+    [
+      'import {',
+      '  createRoot,',
+      "} from 'react-dom/client'",
+      JSDOM,
+      '',
+      "test('x', () => {})",
+      '',
+    ].join('\n'),
+  )
+  check(
+    'jsdom 顺序检查拦下「多行 import 里的 react-dom」',
+    jsdomMultilineRun.status !== 0 && jsdomMultilineRun.output.includes('x.test.ts'),
+    `exit=${jsdomMultilineRun.status}`,
+  )
+
+  // 再导出同样会触发被导出模块求值
+  const jsdomReexportRun = writeJsdomCase(
+    caseBody(["export { createRoot } from 'react-dom/client'"], [JSDOM]),
+  )
+  check(
+    'jsdom 顺序检查拦下「export … from react-dom」',
+    jsdomReexportRun.status !== 0 && jsdomReexportRun.output.includes('x.test.ts'),
+    `exit=${jsdomReexportRun.status}`,
+  )
+
+  // 完全没 import jsdom：这是「顺序倒置」之外的另一条分支
+  const jsdomMissingRun = writeJsdomCase(caseBody([], [REACT]))
+  check(
+    'jsdom 顺序检查拦下「import 了 react 却没 import jsdom」',
+    jsdomMissingRun.status !== 0 && jsdomMissingRun.output.includes('x.test.ts'),
+    `exit=${jsdomMissingRun.status}`,
+  )
+
+  // 类型导入在运行时被擦除，不该算 React 侧
+  const jsdomTypeOnlyRun = writeJsdomCase(
+    caseBody(["import type { ReactNode } from 'react'", JSDOM], [REACT]),
+  )
+  check(
+    'jsdom 顺序检查不误报「import type 在 jsdom 之前」',
+    jsdomTypeOnlyRun.status === 0,
+    `exit=${jsdomTypeOnlyRun.status}`,
   )
 }
 

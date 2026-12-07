@@ -25,9 +25,9 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 const rootArgIndex = process.argv.indexOf('--root')
 const root =
-  rootArgIndex === -1 || !process.argv[rootArgIndex + 1]
-    ? repoRoot
-    : resolve(process.cwd(), process.argv[rootArgIndex + 1])
+  rootArgIndex > -1 && process.argv[rootArgIndex + 1]
+    ? resolve(process.cwd(), process.argv[rootArgIndex + 1])
+    : repoRoot
 
 const PRELOAD = '--import ./test/jsdom.ts'
 const SCRIPTS = ['test', 'test:one', 'test:list', 'test:dot']
@@ -41,10 +41,37 @@ function readOrFail(path, label) {
   }
 }
 
-/** 取 `from 'xxx'` 里的模块名。 */
-function moduleName(line) {
-  const match = line.match(/^\s*import\s+(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]/)
-  return match === null ? null : match[1]
+/**
+ * 把源码切成「模块说明符 + 起始行号」的列表，覆盖这几种形态：
+ *
+ * - 单行 `import x from 'm'` / `import 'm'`
+ * - 多行 `import {` … `} from 'm'`（prettier 会把长 import 折行，必须支持）
+ * - `export … from 'm'`（再导出同样会触发被导出模块的求值）
+ *
+ * `import type` / `export type` 不计：类型导入在运行时被擦除，不会触发模块求值。
+ */
+function moduleRefs(text) {
+  const refs = []
+  const pattern = /^\s*(?:import|export)\s+(type\s+)?(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]/gm
+  // 多行 import：把 `import {` 到 `} from 'm'` 之间的换行压成空格后再匹配
+  const flattened = text.replace(
+    /(^\s*import\s*\{[^}]*)\n([^}]*\}\s*from\s*['"][^'"]+['"])/gm,
+    '$1 $2',
+  )
+
+  for (const match of flattened.matchAll(pattern)) {
+    if (match[1] !== undefined) continue
+    const line = flattened.slice(0, match.index).split('\n').length
+    refs.push({ specifier: match[2], line })
+  }
+  return refs
+}
+
+/** `react`、`react-dom/client`、`react/jsx-runtime` 都算 React 侧；子路径按前缀认。 */
+function isReact(specifier) {
+  return (
+    specifier === 'react' || specifier.startsWith('react/') || specifier.startsWith('react-dom')
+  )
 }
 
 function main() {
@@ -87,14 +114,12 @@ function main() {
   }
 
   for (const file of files) {
-    const lines = readOrFail(join(testDir, file), `test/${file}`).split(/\r?\n/)
+    const refs = moduleRefs(readOrFail(join(testDir, file), `test/${file}`))
     let jsdomAt = -1
     let reactAt = -1
-    for (let i = 0; i < lines.length; i++) {
-      const name = moduleName(lines[i])
-      if (name === null) continue
-      if (name === './jsdom.ts' && jsdomAt === -1) jsdomAt = i
-      if ((name === 'react' || name.startsWith('react-dom')) && reactAt === -1) reactAt = i
+    for (const ref of refs) {
+      if (ref.specifier === './jsdom.ts' && jsdomAt === -1) jsdomAt = ref.line
+      if (isReact(ref.specifier) && reactAt === -1) reactAt = ref.line
     }
     if (reactAt === -1) continue
     if (jsdomAt === -1) {
@@ -103,7 +128,7 @@ function main() {
     }
     if (jsdomAt > reactAt) {
       problems.push(
-        `test/${file} 的 './jsdom.ts' 在第 ${jsdomAt + 1} 行，晚于 react/react-dom 的第 ${reactAt + 1} 行`,
+        `test/${file} 的 './jsdom.ts' 在第 ${jsdomAt} 行，晚于 react/react-dom 的第 ${reactAt} 行`,
       )
     }
   }
