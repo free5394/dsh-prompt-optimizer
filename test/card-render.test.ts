@@ -21,6 +21,7 @@ import { Simulate } from 'react-dom/test-utils'
 import { Card, type CardProps } from '../src/client/Card.tsx'
 import { EntryButton } from '../src/client/EntryButton.tsx'
 import { ResultActions } from '../src/client/ResultActions.tsx'
+import { STYLES } from '../src/client/styles.ts'
 import type {
   InputActions,
   InputState,
@@ -280,15 +281,28 @@ test('请求失败后渲染错误文案与重试按钮', async () => {
   assert.ok(findButton('action.retry') !== undefined, '应有重试按钮')
 })
 
-test('无主区「优化方向」输入；原始区只读且始终展开', async () => {
-  await mountDone('把这句话改得更礼貌')
+test('无主区「优化方向」输入；原始区默认折叠、可展开、只读', async () => {
+  const draft = '第一行\n\n  缩进行\n末行'
+  await mountDone(draft)
   assert.equal(document.querySelector('#dsh-po-direction'), null, '主区不应再有方向输入')
-  const original = document.querySelector('.dsh-po-original')
-  assert.ok(original !== null, '原始区应常驻')
-  assert.equal(original.querySelector('details'), null, '原始区不应折叠')
+  const original = document.querySelector<HTMLDetailsElement>('details.dsh-po-original')
+  assert.ok(original !== null, '原始区应是可折叠控件并常驻')
+  assert.equal(original.open, false, '原始区默认折叠')
   const pre = original.querySelector('pre.dsh-po-preview--original')
-  assert.equal(pre?.textContent, '把这句话改得更礼貌', '原始区应展示原文全文')
+  assert.equal(pre?.textContent, draft, '原始区应保留空白与换行、不截断')
   assert.equal(pre?.getAttribute('contenteditable'), null, '原始区只读')
+  // jsdom 不级联样式表，限高与内部滚动改为核对注入样式表的规则本身。
+  assert.match(
+    STYLES,
+    /\.dsh-po-preview--original\s*\{[^}]*max-height:\s*120px/,
+    '原始区限高 120px',
+  )
+  assert.match(STYLES, /\.dsh-po-preview\s*\{[^}]*overflow:\s*auto/, '原始区超出时内部滚动')
+  await act(async () => {
+    original.querySelector('summary')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })
+  assert.equal(original.open, true, '点摘要后展开')
+  assert.equal(pre?.textContent, draft, '展开后内容仍完整不截断')
 })
 
 test('新建组请求体不再携带 direction', async () => {

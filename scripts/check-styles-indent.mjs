@@ -22,6 +22,8 @@ import { readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { readStyleLines } from './styles-source.mjs'
+
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const fileArgIndex = process.argv.indexOf('--file')
 const filePath =
@@ -31,19 +33,6 @@ const filePath =
 
 const INDENT = '  '
 const NESTED_AT_RULE = /@(media|supports|container|layer)\b/
-
-/** 取出 `STYLES = \`...\`` 的正文，附带每行在源文件里的行号。 */
-function extractCss(source) {
-  const lines = source.split('\n')
-  const start = lines.findIndex((line) => /const STYLES = `/.test(line))
-  if (start === -1) return undefined
-  const body = []
-  for (let i = start + 1; i < lines.length; i += 1) {
-    if (lines[i].trim() === '`') break
-    body.push({ line: i + 1, text: lines[i] })
-  }
-  return body
-}
 
 function leadingSpaces(text) {
   return text.length - text.trimStart().length
@@ -89,14 +78,7 @@ function main() {
     process.exit(1)
   }
 
-  const css = extractCss(source)
-  if (css === undefined) {
-    console.error(
-      `[check-styles-indent] ${filePath} 里没有找到 \`const STYLES = \\\`\` 模板：` +
-        '文件结构变了，这条检查已经断开，先修锚点再提交',
-    )
-    process.exit(1)
-  }
+  const css = readStyleLines(source, 'check-styles-indent')
   const problems = []
   let interpolated = 0
   let atRuleDepth = 0
