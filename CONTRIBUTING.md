@@ -36,6 +36,8 @@ pnpm install
 
 **带反引号、正则或 `$` 的脚本不要用 `node -e`。** PowerShell 会吞掉反引号，脚本报 `SyntaxError: Unterminated regexp literal`，看着像语法错、其实是引号被吃掉（2026-12-07 至少踩了两次）。写成 `.scratch/x.cjs` 再 `node .scratch/x.cjs`。
 
+**改文件不要用 `-replace` / `.Replace()` 拼多行串。** PowerShell 的替换串里 `` `r`n `` 不一定被解释，`-replace` 还按正则会误伤元字符；用 `.Replace()` 时缩进与行尾只要差一个字符就静默不命中，看起来「改了但没生效」。要改源码或夹具，优先用编辑器的定点替换；批量实验写成 `.scratch/x.cjs` 用 Node 读写，一次 `.scratch/x.cjs` 调用内完成「改 → 跑 → 还原」，别拆成多次 shell 调用（中间态被下次调用覆盖时很难查）。
+
 ## 常用命令
 
 | 命令                       | 作用                                                                   | 量级     |
@@ -58,6 +60,19 @@ pnpm install
 `pnpm run verify` 是唯一需要记住的基线命令：本地钩子、CI 与人工验收都以它为基础。步骤顺序以 `package.json` 里 `verify` 的定义为准（本文与 `AGENTS.md` 只做摘要，改顺序请只改 `package.json`，避免多处漂移）。`pre-push` 跑 `verify:full`（`verify` + 门禁自检），与 CI 完整序列一致。
 
 `verify` 里的测试用 `test:dot`：通过时只输出进度点，失败时仍打印完整断言与位置。`pnpm test` 与它同参数（同为 dot reporter），想逐条看用例名用 `pnpm run test:list`；只想跑一个文件用 `pnpm run test:one test/<name>.test.ts`（不要直接 `node --test`：`.ts` 里的 JSON 导入会报 `ERR_IMPORT_ATTRIBUTE_MISSING`，`.tsx` 还会报 `ERR_UNKNOWN_FILE_EXTENSION`）。三条命令都带 `--test-timeout=30000`：挂死的用例会在 30 秒后变成一条明确的失败，而不是拖到十几分钟再抛 `RangeError`。
+
+`test:one` 的默认 reporter 在失败时就会打出 `AssertionError` 的 message 与 actual/expected 对照，不需要另加 reporter 开关（2026-12-08 用一条故意失败的夹具实测：输出含断言标记、实际值、期望值与源码位置）。看不到断言原文，问题出在管道末端——`Select-Object -First N` / `-Last N` 会把中间的失败段切掉，只剩无关残片。查失败时把输出整段写文件再 grep，不要截断：`pnpm run test:one test/x.test.ts *> .scratch/out.txt` 然后 `Select-String -Path .scratch/out.txt -Pattern "AssertionError" -Context 0,6`。
+
+实测记录（2026-12-08，夹具只有一行断言 `assert.equal('actual-value', 'expected-value', '断言原文标记 PROBE-MESSAGE-42')`，跑完即删；任何人可以照着重跑）：
+
+```
+not ok 1 - 故意失败
+  error: 'actual-value' !== 'expected-value'
+      AssertionError: 断言原文标记 PROBE-MESSAGE-42
+        + actual-value
+        - expected-value
+        at TestContext.<anonymous> (file:///.../.scratch/fail.test.ts:5:10)
+```
 
 `verify:full` 在 `verify` 之后追加 `probe:quality`，与 CI 的完整序列一致；改过门禁脚本或 `.oxlintrc.json` 时必须跑它，否则「检查器自己失效」不会被发现。
 

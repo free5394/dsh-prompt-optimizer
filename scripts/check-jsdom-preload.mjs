@@ -11,7 +11,7 @@
  *
  * 两条都要成立：
  *
- * 1. `package.json` 里 `test` / `test:one` / `test:list` / `test:dot` 四条命令都必须带
+ * 1. `package.json` 里 `test` / `test:one` / `test:list` / `test:dot` 这些命令都必须带
  *    `--import ./test/jsdom.ts`——预加载在任何测试文件之前执行，顺序问题不存在。
  * 2. 每个 import 了 `react` / `react-dom` 的测试文件，必须同时 import `./jsdom.ts`，
  *    且位置在它们之前——这条兜住直接 `node --test test/x.test.ts` 的路径。
@@ -142,7 +142,7 @@ function main() {
   }
 
   console.log(
-    `[check-jsdom-preload] 四条测试命令都预加载 test/jsdom.ts；${files.length} 个测试文件里 import react/react-dom 的，jsdom 均在前`,
+    `[check-jsdom-preload] ${SCRIPTS.length} 条测试命令都预加载 test/jsdom.ts；${files.length} 个测试文件里 import react/react-dom 的，jsdom 均在前`,
   )
 }
 

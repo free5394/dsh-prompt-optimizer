@@ -488,6 +488,10 @@ export const STYLES = `
   box-shadow: 0 12px 32px color-mix(in srgb, var(--dsw-alias-bg-mask-1) 55%, transparent);
 }
 .dsh-po-modal__title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   margin-bottom: 8px;
   font-size: 14px;
   font-weight: 600;
