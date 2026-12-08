@@ -48,7 +48,7 @@
   "state.countdown": "即将开始优化…",
   "state.stopping": "停止中…",
   "state.done": "已完成",
-  "state.stopped": "已停止，已回滚到上一版本",
+  "state.stopped": "已停止",
   "state.error": "优化失败",
   "result.original": "原始",
   "result.current": "当前选中版本",
