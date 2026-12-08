@@ -94,7 +94,7 @@ interface CardState {
   mode: OptimizeMode;          // 主下拉只会取 user/system；iterate 只在继续优化使用
   templates: TemplateSummary[];// 服务端返回的模板清单（含内置与用户模板）
   groups: OptimizationGroup[]; // 按创建顺序保存，含历史组；仅内存
-  activeGroupId?: string;      // 当前组；DONE 或 iterate 运行中非空；new-group 运行中缺省
+  activeGroupId?: string;      // 当前组；DONE、iterate 运行中、new-group 运行中都非空（旧组原地不动，见不变量）
   streamBuffer: string;        // RUNNING/STOPPING 的当前半截文本
   pendingRun?: PendingRun;     // RUNNING/STOPPING 时有值
   errorCode?: string;          // ERROR，或 DONE 的错误横幅
@@ -108,7 +108,7 @@ interface CardState {
 **不变量**：
 
 - `phase === 'DONE'` 时 `activeGroupId !== null`，对应组存在、`versions.length >= 1`，且 `selectedVersionId` 指向组内版本。
-- `phase === 'RUNNING' || phase === 'STOPPING'` 时：`pendingRun.kind === 'iterate'` 则 `activeGroupId === pendingRun.groupId !== null`；`kind === 'new-group'` 则 `activeGroupId === null`（旧组已进入历史，由 `pendingRun.rollbackGroupId` 指向）。
+- `phase === 'RUNNING' || phase === 'STOPPING'` 时：`pendingRun.kind === 'iterate'` 则 `activeGroupId === pendingRun.groupId !== null`；`kind === 'new-group'` 且运行前有当前组则 `activeGroupId` 仍指向该组（**原地不动**，不进入历史、不清空），由 `pendingRun.rollbackGroupId` 指向同一组；运行前无当前组则 `activeGroupId === null`。
 - `phase === 'ERROR' || phase === 'READY' || phase === 'COUNTDOWN'` 时 `activeGroupId === null`。
 - `phase === 'ERROR'` 时 `groups.length === 0` 且 `errorCode !== null`；有完整组时的失败留在 `DONE`，`errorCode` 只用于横幅（FR-47）。
 - `phase === 'RUNNING' || phase === 'STOPPING'` 时 `pendingRun !== null` 且 `requestId !== null`；`streamBuffer` 可以为空。

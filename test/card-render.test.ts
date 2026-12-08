@@ -932,21 +932,55 @@ test('继续优化模态框 portal 到 body，Esc 后焦点回到触发按钮', 
   assert.equal(document.activeElement, trigger, '焦点应回到继续优化触发按钮')
 })
 
-test('两个优化组后出现历史区，恢复为当前切回旧组', async () => {
+test('新建组运行期旧组原地不动，完成后折叠进历史并可恢复', async () => {
+  // 第二组挂起：运行期断言「旧组仍在当前位、历史区为空」（#64）；释放后断言折叠。
   let call = 0
-  stubFetch(() => {
+  let release: (() => void) | undefined
+  stubFetch((init) => {
     call += 1
-    return Promise.resolve(
-      jsonResponse({ requestId: `r${call}`, text: `结果 ${call}`, durationMs: 1 }),
-    )
+    if (call === 1)
+      return Promise.resolve(jsonResponse({ requestId: 'r1', text: '结果 1', durationMs: 1 }))
+    return new Promise<Response>((resolve, reject) => {
+      release = () => resolve(jsonResponse({ requestId: 'r2', text: '结果 2', durationMs: 1 }))
+      init?.signal?.addEventListener('abort', () => reject(new Error('aborted')))
+    })
   })
   await mount('把这句话改得更礼貌')
   await waitDone()
-  // 新建第二组，把第一组挤进历史。
   await act(async () => {
     findButton('action.start')?.click()
   })
-  await waitFor(() => document.querySelector('.dsh-po-history') !== null, '历史区出现')
+  await waitFor(() => findButton('action.stop') !== undefined, '运行中出现停止按钮')
+  // 运行期：旧结果仍在当前位（贴着 held 标记取，不靠 DOM 顺序），历史区不出现。
+  assert.equal(
+    document.querySelector('pre[data-dsh-po-held-version]')?.textContent,
+    '结果 1',
+    '运行期旧结果应留在当前位',
+  )
+  assert.equal(
+    document.querySelector('pre.dsh-po-preview--result')?.textContent,
+    'state.waiting',
+    '运行期结果区只显示流式占位',
+  )
+  assert.equal(document.querySelector('.dsh-po-history'), null, '运行期不应出现历史组')
+
+  // 让挂起的第二组返回，完成后旧组才折进历史；随后恢复旧组即为原用例场景。
+  await act(async () => {
+    release?.()
+    await Promise.resolve()
+  })
+  await waitFor(() => document.querySelector('.dsh-po-history') !== null, '完成后历史区出现')
+  assert.equal(
+    document.querySelector<HTMLTextAreaElement>('textarea.dsh-po-preview--result')?.value,
+    '结果 2',
+    '完成后当前位应是新组结果',
+  )
+  assert.equal(
+    document.querySelector('.dsh-po-history pre.dsh-po-preview')?.textContent,
+    '结果 1',
+    '完成后旧组应折进历史',
+  )
+
   const historyGroup = document.querySelector('.dsh-po-history [role="group"]')
   assert.ok(historyGroup !== null, '历史区应有版本条')
   assert.equal(
@@ -954,7 +988,6 @@ test('两个优化组后出现历史区，恢复为当前切回旧组', async ()
     'version.groupLabel',
     '版本条应有 aria-label',
   )
-
   const restore = findButton('history.restore')
   assert.ok(restore !== undefined, '应有恢复为当前')
   await act(async () => {
