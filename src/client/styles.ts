@@ -306,6 +306,23 @@ export const STYLES = `
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.dsh-po-original > summary {
+  cursor: pointer;
+  list-style: none;
+  margin-bottom: 6px;
+}
+.dsh-po-original > summary::-webkit-details-marker {
+  display: none;
+}
+.dsh-po-original > summary::before {
+  content: '▸';
+  display: inline-block;
+  margin-right: 4px;
+  transition: transform 120ms ease;
+}
+.dsh-po-original[open] > summary::before {
+  transform: rotate(90deg);
+}
 .dsh-po-preview--original {
   max-height: 120px;
   color: var(--dsw-alias-label-secondary);

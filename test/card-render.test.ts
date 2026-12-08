@@ -260,15 +260,20 @@ test('请求失败后渲染错误文案与重试按钮', async () => {
   assert.ok(findButton('action.retry') !== undefined, '应有重试按钮')
 })
 
-test('无主区「优化方向」输入；原始区只读且始终展开', async () => {
+test('无主区「优化方向」输入；原始区默认折叠、可展开、只读', async () => {
   await mountDone('把这句话改得更礼貌')
   assert.equal(document.querySelector('#dsh-po-direction'), null, '主区不应再有方向输入')
-  const original = document.querySelector('.dsh-po-original')
-  assert.ok(original !== null, '原始区应常驻')
-  assert.equal(original.querySelector('details'), null, '原始区不应折叠')
+  const original = document.querySelector<HTMLDetailsElement>('details.dsh-po-original')
+  assert.ok(original !== null, '原始区应是可折叠控件并常驻')
+  assert.equal(original.open, false, '原始区默认折叠')
   const pre = original.querySelector('pre.dsh-po-preview--original')
-  assert.equal(pre?.textContent, '把这句话改得更礼貌', '原始区应展示原文全文')
+  assert.equal(pre?.textContent, '把这句话改得更礼貌', '原始区应完整展示原文全文')
   assert.equal(pre?.getAttribute('contenteditable'), null, '原始区只读')
+  await act(async () => {
+    original.querySelector('summary')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })
+  assert.equal(original.open, true, '点摘要后展开')
+  assert.equal(pre?.textContent, '把这句话改得更礼貌', '展开后内容仍完整不截断')
 })
 
 test('新建组请求体不再携带 direction', async () => {
