@@ -39,6 +39,18 @@ const tZh: Translate = (key, params) => {
   )
 }
 
+/**
+ * 断言用的真实中文文案：渲染走 tZh，期望值也直接从词典取。
+ * 只断言键名只能证明「属性里存了键」，值被改歪照样绿。
+ * 注意这条只挡得住组件里硬编码文案的漂移；词典自身被改值时，
+ * 渲染与期望读的是同一份值，断言仍会相等。
+ */
+const zhText = (key: string): string => {
+  const value = zhMessages[key]
+  assert.ok(typeof value === 'string', `locale/zh.json 缺少 ${key}`)
+  return value
+}
+
 const templatesBody = {
   version: '0.1.0',
   templates: [
@@ -349,9 +361,10 @@ test('完成后可打开继续优化模态框，方向为空时确认禁用', as
 })
 
 test('继续优化设置界面底部只有提交，关闭走标题旁 X（等同取消、不改选中）', async () => {
-  await mountDone('把这句话改得更礼貌')
+  // 这一例断言渲染出来的真实中文文案（键在、值被改歪要转红），整条用例走 tZh。
+  await mountDone('把这句话改得更礼貌', { t: tZh })
   await act(async () => {
-    findButton('action.continueOptimize')?.click()
+    findButton(tZh('action.continueOptimize'))?.click()
   })
 
   const panel = document.querySelector<HTMLElement>('.dsh-po-modal__panel')
@@ -362,27 +375,36 @@ test('继续优化设置界面底部只有提交，关闭走标题旁 X（等同
   const buttons = [...actions.querySelectorAll('button')]
   assert.deepEqual(
     buttons.map((button) => button.textContent),
-    ['iterate.submit'],
+    [zhText('iterate.submit')],
     '底部应只有提交按钮',
   )
-  assert.equal(findButton('iterate.cancel'), undefined, '不应再有取消按钮')
+  // 退役键查不到文案，所以直接按已删除的旧文案断言它不再渲染。
+  assert.equal(findButton('取消'), undefined, '不应再有取消按钮')
 
   // 标题旁的关闭 X 只关界面：卡片仍在、继续优化入口仍在、选中版本不变。
   const closeButton = panel.querySelector<HTMLButtonElement>(
     '.dsh-po-modal__title .dsh-po-card__close',
   )
   assert.ok(closeButton !== null, '标题旁应有关闭 X')
-  assert.equal(closeButton.getAttribute('aria-label'), 'action.close', '关闭 X 应有可读名称')
+  assert.equal(
+    closeButton.getAttribute('aria-label'),
+    zhText('action.close'),
+    '关闭 X 的可读名称应是真实文案',
+  )
   // 关闭 X 不并入对话框名：aria-labelledby 指向的是纯文本标题节点。
   const titleNode = document.getElementById('dsh-po-iterate-title')
   assert.ok(titleNode !== null, 'aria-labelledby 应指向存在的标题节点')
-  assert.equal(titleNode.textContent, 'iterate.title', 'aria-labelledby 指向的节点应只含标题文本')
+  assert.equal(
+    titleNode.textContent,
+    zhText('iterate.title'),
+    'aria-labelledby 指向的节点应只含标题文本',
+  )
   await act(async () => {
     closeButton.click()
   })
   assert.equal(document.querySelector('.dsh-po-modal'), null, '关闭 X 应关闭设置界面')
   assert.ok(document.querySelector('[data-dsh-po-card]') !== null, '关闭 X 不应关闭卡片')
-  assert.ok(findButton('action.continueOptimize') !== undefined, '关闭 X 不应丢弃版本')
+  assert.ok(findButton(tZh('action.continueOptimize')) !== undefined, '关闭 X 不应丢弃版本')
 })
 
 test('模态框方向超过 450 字符时显示计数', async () => {
