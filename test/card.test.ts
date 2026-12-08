@@ -281,10 +281,9 @@ describe('优化组与版本链', () => {
     assert.equal(reduceCard(state, { type: 'edit', text: 'x' }), state)
   })
 
-  it('DONE 新建组：运行期旧组原地不动，完成后才折进历史', () => {
+  it('DONE 新建组：点击即折叠，完成后旧组留在历史', () => {
     let state = doneWithGroup()
     const firstGroupId = state.activeGroupId
-    const firstSelected = groupAt(state).selectedVersionId
     assert.ok(firstGroupId !== undefined)
     state = reduceCard(state, { type: 'start', request: REQUEST, at: 3 })
     assert.equal(state.phase, 'running')
@@ -304,24 +303,24 @@ describe('优化组与版本链', () => {
     assert.equal(state.stopped, undefined)
   })
 
-  it('新建组运行期停止：半截丢弃，旧组仍在当前位', () => {
+  it('新建组运行期停止：半截丢弃，旧组留在历史并落 READY', () => {
     let state = doneWithGroup()
     const firstGroupId = state.activeGroupId
+    assert.ok(firstGroupId !== undefined)
     state = reduceCard(state, { type: 'start', request: REQUEST, at: 3 })
     state = reduceCard(state, { type: 'delta', text: '半截' })
-    // 运行中就要断言：旧组没被搬走，否则旧实现在 done 后恢复同样能过（零区分度）。
+    // 运行中就要断言：旧组已进历史、当前位为空，否则旧实现在 done 后恢复同样能过（零区分度）。
     assert.equal(state.phase, 'running')
     assert.equal(state.pendingRun?.kind, 'new-group')
     assert.equal(state.groups.length, 1)
-    assert.equal(state.activeGroupId, firstGroupId)
-    assert.equal(selectedVersion(state)?.text, '结果 1')
+    assert.equal(state.activeGroupId, undefined)
+    assert.equal(versionAt(state.groups[0]!, 0).text, '结果 1')
     assert.equal(state.streamBuffer, '半截')
     state = reduceCard(state, { type: 'stop' })
     state = reduceCard(state, { type: 'stopped' })
-    assert.equal(state.phase, 'done')
+    assert.equal(state.phase, 'ready')
     assert.equal(state.groups.length, 1)
-    assert.equal(state.activeGroupId, firstGroupId)
-    assert.equal(selectedVersion(state)?.text, '结果 1')
+    assert.equal(state.activeGroupId, undefined)
     assert.equal(state.streamBuffer, '')
   })
 
@@ -520,13 +519,13 @@ describe('pendingGroupNumber', () => {
     assert.equal(pendingGroupNumber(state), activeGroupNumber(state) + 1)
   })
 
-  it('运行期当前组原地不动，pendingGroupNumber 仍指向新组（#64）', () => {
+  it('运行期旧组已进历史，pendingGroupNumber 仍指向新组（需求 v1.3 §8.1）', () => {
     let state = reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 })
     state = reduceCard(state, { type: 'done', text: 'v1', at: 2 })
     state = reduceCard(state, { type: 'start', request: REQUEST, at: 3 })
-    // 旧组还在 groups 里、还在当前位，所以「已完成组数 + 1」仍是新组号。
+    // 点击即折叠：旧组留在 groups 里成为历史，当前位已空。
     assert.equal(state.groups.length, 1)
-    assert.equal(activeGroupNumber(state), 1)
+    assert.equal(activeGroupNumber(state), 0)
     assert.equal(pendingGroupNumber(state), 2)
   })
 })

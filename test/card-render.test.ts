@@ -28,7 +28,6 @@ import type {
   SnapshotSelectorHook,
   Translate,
 } from '../src/client/types.ts'
-import type { OptimizeRequestBody } from '../src/shared/api.ts'
 
 Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true)
 
@@ -135,26 +134,6 @@ function footerLabels(): string[] {
 /** AC-51：卡片底部任何状态都不出现【关闭】。 */
 function assertNoFooterClose(label: string) {
   assert.equal(footerLabels().includes('action.close'), false, `${label}：底部不应出现关闭按钮`)
-} /** 换掉 `/templates` 的响应，其余请求仍交给 `inner`——避免每处用例重写 URL 解析。 */
-function patchTemplates(inner: typeof fetch, templates: readonly unknown[]) {
-  return (async (input: string | URL | Request, init?: RequestInit) => {
-    let url: string
-    if (typeof input === 'string') url = input
-    else if (input instanceof URL) url = input.href
-    else url = input.url
-    if (url.endsWith('/templates')) {
-      return new Response(
-        JSON.stringify({
-          version: '0.1.0',
-          templates,
-          errors: [],
-          templateDirExists: templates.length > 0,
-        }),
-        { status: 200, headers: { 'content-type': 'application/json' } },
-      )
-    }
-    return inner(input, init)
-  }) as typeof fetch
 }
 
 /** 反复让出事件循环直到条件成立（最多 50 次），不依赖固定的微任务次数。 */
@@ -761,20 +740,6 @@ function jsonResponse(body: unknown): Response {
   })
 }
 
-/** 一次性返回的事件流，用来构造「立即失败/立即完成」的流式回包。 */
-function sseResponse(chunks: readonly string[]): Response {
-  const encoder = new TextEncoder()
-  return new Response(
-    new ReadableStream<Uint8Array>({
-      start(controller) {
-        for (const chunk of chunks) controller.enqueue(encoder.encode(chunk))
-        controller.close()
-      },
-    }),
-    { status: 200, headers: { 'content-type': 'text/event-stream' } },
-  )
-}
-
 /** 请求挂起，直到 AbortController 中止才拒绝，模拟「运行中」状态。 */
 function hangingFetch(init?: RequestInit): Promise<Response> {
   return new Promise<Response>((_resolve, reject) => {
@@ -800,8 +765,8 @@ test('继续优化模态框 portal 到 body，Esc 后焦点回到触发按钮', 
   assert.equal(document.activeElement, trigger, '焦点应回到继续优化触发按钮')
 })
 
-test('新建组运行期旧组原地不动，完成后折叠进历史并可恢复', async () => {
-  // 第二组挂起：运行期断言「旧组仍在当前位、历史区为空」（#64）；释放后断言折叠。
+test('点击即折叠：运行期旧组进历史禁用区，完成后折叠并可恢复', async () => {
+  // 第二组挂起：运行期断言「旧组已进历史、历史区禁用」（需求 v1.3 §8.1）；释放后断言折叠。
   let call = 0
   let release: (() => void) | undefined
   stubFetch((init) => {
@@ -819,20 +784,20 @@ test('新建组运行期旧组原地不动，完成后折叠进历史并可恢�
     findButton('action.start')?.click()
   })
   await waitFor(() => findButton('action.stop') !== undefined, '运行中出现停止按钮')
-  // 运行期：旧结果仍在当前位（贴着 held 标记取，不靠 DOM 顺序），历史区不出现。
+  // 运行期：旧组已进历史，当前位为空，结果区只显示流式占位。
   assert.equal(
-    document.querySelector('pre[data-dsh-po-held-version]')?.textContent,
-    '结果 1',
-    '运行期旧结果应留在当前位',
+    document.querySelector('pre[data-dsh-po-held-version]'),
+    null,
+    '运行期旧组不应留在当前位',
   )
   assert.equal(
     document.querySelector('pre.dsh-po-preview--result')?.textContent,
     'state.waiting',
     '运行期结果区只显示流式占位',
   )
-  assert.equal(document.querySelector('.dsh-po-history'), null, '运行期不应出现历史组')
+  assert.equal(document.querySelector('.dsh-po-history'), null, '运行期历史区禁用')
 
-  // 让挂起的第二组返回，完成后旧组才折进历史；随后恢复旧组即为原用例场景。
+  // 让挂起的第二组返回，完成后历史区可展开；随后恢复旧组即为原用例场景。
   await act(async () => {
     release?.()
     await Promise.resolve()
