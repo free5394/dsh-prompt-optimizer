@@ -321,6 +321,36 @@ function main() {
     `exit=${localeEmptySrcRun.status}`,
   )
 
+  // 反方向的另一条：源码 `t('a.ghost')` 引用了词典里没有的键——运行时原样显示键名，
+  // 而所有测试全绿（2026-12-08 复盘实测，只能靠人眼 grep 与界面现场抓）。
+  //
+  // 夹具里同时写一条词典有的 `t('a.b')`，让 `a.b` 不算死键：否则 exit 1 由死键那一条
+  // 也能触发，断言就分不清是哪一层拦下的。
+  const localeSrcOrphan = join(workDir, 'locale-src-orphan')
+  mkdirSync(localeSrcOrphan, { recursive: true })
+  writeFileSync(
+    join(localeSrcOrphan, 'refs.ts'),
+    "export const label = t('a.b')\nexport const ghost = translate('a.ghost')\n",
+    'utf8',
+  )
+  const localeOrphanRun = run(bins.localeGate, [
+    '--zh',
+    localeZhOk,
+    '--en',
+    localeEnOk,
+    '--doc',
+    docOk,
+    '--src',
+    localeSrcOrphan,
+  ])
+  check(
+    '文案键层拦下「源码引用、词典没有」的键',
+    localeOrphanRun.status !== 0 &&
+      /a\.ghost/.test(localeOrphanRun.output) &&
+      !/a\.b（zh 有/.test(localeOrphanRun.output),
+    `exit=${localeOrphanRun.status}`,
+  )
+
   // 文档计数：CONTRIBUTING/AGENTS 里的手写计数必须与 package.json、probe 实际值一致
   const countsRoot = join(workDir, 'counts-root')
   mkdirSync(join(countsRoot, 'scripts'), { recursive: true })

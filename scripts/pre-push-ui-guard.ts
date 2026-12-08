@@ -66,6 +66,7 @@ if (process.env.DSH_UI_URL === undefined || process.env.DSH_UI_URL.length === 0)
       '  pnpm run build',
       '  dsh plugin --profile po-web add .',
       '  dsh --profile po-web --port 3099 --no-open',
+      '  后台起宿主时横幅会被吞：stdout 重定向到 .scratch/host3099.log，再 grep token= 取值（只出现一次）',
       '  DSH_UI_URL="http://127.0.0.1:3099/?token=<TOKEN>" git push',
       '确无宿主可用时显式跳过（会留下未验证记录）：DSH_UI_SKIP=1 git push',
     ].join('\n'),

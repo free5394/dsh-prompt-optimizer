@@ -25,6 +25,7 @@
 - 优化卡片：状态机 `src/shared/card.ts`（纯 reducer，事件→状态）｜渲染 `src/client/Card.tsx`（header / body / footer / 继续优化模态框分区）｜结果操作按钮组 `src/client/ResultActions.tsx`（DONE 底部与历史组共用，复制→替换→继续优化固定顺序）｜组件冒烟 `test/card-render.test.ts`（jsdom）。
 - DONE 结果区：`Card.tsx` 的 `resultActions()` 与 DONE 分支（结果 `textarea` + 右下角三动作）；样式 `styles.ts` 的 `.dsh-po-preview--editable` / `.dsh-po-actions--result`；文案 `locale/{zh,en}.json` 与 `docs/spec/06-ui.md` §7 同源。
 - 版本与历史组：`Card.tsx` 的版本条与历史恢复区（切版本、恢复历史组），行为规格见 `06-ui.md` §4/§7。
+- 卡片交互口径：改 `Card.tsx` 前先读 `docs/spec/06-ui.md` §4/§7/§14——§14 是「继续优化模态框」的唯一来源（迭代模板只给单项下拉且禁用改选，只在 `iterate-general`；用户目录里 `mode=iterate` 的模板本期不进选项）。
 
 ## 文档落位
 
