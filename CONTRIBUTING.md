@@ -36,28 +36,33 @@ pnpm install
 
 **带反引号、正则或 `$` 的脚本不要用 `node -e`。** PowerShell 会吞掉反引号，脚本报 `SyntaxError: Unterminated regexp literal`，看着像语法错、其实是引号被吃掉（2026-12-07 至少踩了两次）。写成 `.scratch/x.cjs` 再 `node .scratch/x.cjs`。
 
+**改文件不要用 `-replace` / `.Replace()` 拼多行串。** PowerShell 的替换串里 `` `r`n `` 不一定被解释，`-replace` 还按正则会误伤元字符；用 `.Replace()` 时缩进与行尾只要差一个字符就静默不命中，看起来「改了但没生效」。要改源码或夹具，优先用编辑器的定点替换；批量实验写成 `.scratch/x.cjs` 用 Node 读写，一次 `.scratch/x.cjs` 调用内完成「改 → 跑 → 还原」，别拆成多次 shell 调用（中间态被下次调用覆盖时很难查）。
+
 ## 常用命令
 
-| 命令                       | 作用                                                                   | 量级     |
-| -------------------------- | ---------------------------------------------------------------------- | -------- |
-| `pnpm run verify`          | 一次跑完全部门禁（步骤以 `package.json` 的 `verify` 为准）             | 约 6 s   |
-| `pnpm run verify:full`     | `verify` + 门禁自检，与 CI 的完整序列一致                              | 约 9 s   |
-| `pnpm run format`          | 全量格式化（按 `.prettierignore` 限定范围）                            | 约 1 s   |
-| `pnpm run format:check`    | 只检查不修改，CI 与 `verify` 用的就是它                                | 约 1.5 s |
-| `pnpm run format:md`       | 排版 Markdown；给路径只排这些文件，不给则全仓                          | 约 1 s   |
-| `pnpm run format:md:check` | 只读校验 Markdown 排版，已并入 `verify`                                | 约 1 s   |
-| `pnpm run lint`            | 门禁自检（逐条见下文「门禁脚本」）+ oxlint（`src`、`test`、`scripts`） | 约 1 s   |
-| `pnpm run probe:quality`   | 门禁自检：造违规夹具逐层验证「拦得住」                                 | 约 3 s   |
-| `pnpm run typecheck`       | `tsc --noEmit`                                                         | 约 1 s   |
-| `pnpm test`                | `node --test` 跑 `test/*.test.ts`，只打进度点（失败仍打印完整断言）    | 约 0.8 s |
-| `pnpm run test:list`       | 同上，逐条列用例名（排查单个失败时用）                                 | 约 0.8 s |
-| `pnpm run test:one <file>` | 只跑指定测试文件，例如 `pnpm run test:one test/card.test.ts`           | 约 0.3 s |
-| `pnpm run test:dot`        | 同上，只打进度点；失败仍打印完整断言与位置                             | 约 0.8 s |
-| `pnpm run build`           | `dist/index.js` 与 `dist/client.js`                                    | 约 1.9 s |
+| 命令                         | 作用                                                                   | 量级     |
+| ---------------------------- | ---------------------------------------------------------------------- | -------- |
+| `pnpm run verify`            | 一次跑完全部门禁（步骤以 `package.json` 的 `verify` 为准）             | 约 6 s   |
+| `pnpm run verify:full`       | `verify` + 门禁自检，与 CI 的完整序列一致                              | 约 9 s   |
+| `pnpm run format`            | 全量格式化（按 `.prettierignore` 限定范围）                            | 约 1 s   |
+| `pnpm run format:check`      | 只检查不修改，CI 与 `verify` 用的就是它                                | 约 1.5 s |
+| `pnpm run format:md`         | 排版 Markdown；给路径只排这些文件，不给则全仓                          | 约 1 s   |
+| `pnpm run format:md:check`   | 只读校验 Markdown 排版，已并入 `verify`                                | 约 1 s   |
+| `pnpm run lint`              | 门禁自检（逐条见下文「门禁脚本」）+ oxlint（`src`、`test`、`scripts`） | 约 1 s   |
+| `pnpm run probe:quality`     | 门禁自检：造违规夹具逐层验证「拦得住」                                 | 约 3 s   |
+| `pnpm run typecheck`         | `tsc --noEmit`                                                         | 约 1 s   |
+| `pnpm test`                  | `node --test` 跑 `test/*.test.ts`，只打进度点（失败仍打印完整断言）    | 约 0.8 s |
+| `pnpm run test:list`         | 同上，逐条列用例名（排查单个失败时用）                                 | 约 0.8 s |
+| `pnpm run test:one <file>`   | 只跑指定测试文件，例如 `pnpm run test:one test/card.test.ts`           | 约 0.3 s |
+| `pnpm run test:one:v <file>` | 同上，spec reporter：逐条列出用例名与耗时（调单文件时用这个）          | 约 0.4 s |
+| `pnpm run test:dot`          | 同上，只打进度点；失败仍打印完整断言与位置                             | 约 0.8 s |
+| `pnpm run build`             | `dist/index.js` 与 `dist/client.js`                                    | 约 1.9 s |
 
 `pnpm run verify` 是唯一需要记住的基线命令：本地钩子、CI 与人工验收都以它为基础。步骤顺序以 `package.json` 里 `verify` 的定义为准（本文与 `AGENTS.md` 只做摘要，改顺序请只改 `package.json`，避免多处漂移）。`pre-push` 跑 `verify:full`（`verify` + 门禁自检），与 CI 完整序列一致。
 
 `verify` 里的测试用 `test:dot`：通过时只输出进度点，失败时仍打印完整断言与位置。`pnpm test` 与它同参数（同为 dot reporter），想逐条看用例名用 `pnpm run test:list`；只想跑一个文件用 `pnpm run test:one test/<name>.test.ts`（不要直接 `node --test`：`.ts` 里的 JSON 导入会报 `ERR_IMPORT_ATTRIBUTE_MISSING`，`.tsx` 还会报 `ERR_UNKNOWN_FILE_EXTENSION`）。三条命令都带 `--test-timeout=30000`：挂死的用例会在 30 秒后变成一条明确的失败，而不是拖到十几分钟再抛 `RangeError`。
+
+调单个文件时用 `test:one:v` 而不是 `test:one`：前者是 spec reporter，逐条打用例名与耗时，能一眼看到「是哪条用例在失败」；`test:one` 走默认 reporter，用例多时中间用例的失败行容易被 `Select-Object -First/Last N` 截掉，只留下无关的 `AssertionError`。确认全绿后再用 `test:one`。
 
 `verify:full` 在 `verify` 之后追加 `probe:quality`，与 CI 的完整序列一致；改过门禁脚本或 `.oxlintrc.json` 时必须跑它，否则「检查器自己失效」不会被发现。
 

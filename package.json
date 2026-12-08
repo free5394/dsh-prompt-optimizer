@@ -54,6 +54,7 @@
     "lint": "node scripts/check-lint-rules.mjs && node scripts/check-host-deps.mjs && node scripts/check-spec-paths.mjs && node scripts/check-spec-config.mjs && node scripts/check-spec-card-state.mjs && node scripts/check-spec-errors.mjs && node scripts/check-styles-indent.mjs && node scripts/check-locale-keys.mjs && node scripts/check-docs-counts.mjs && node scripts/check-jsdom-preload.mjs && oxlint src test scripts",
     "test": "pnpm run test:dot",
     "test:one": "node --import tsx --import ./test/jsdom.ts --test --test-timeout=30000",
+    "test:one:v": "node --import tsx --import ./test/jsdom.ts --test --test-reporter=spec --test-timeout=30000",
     "test:list": "node --import tsx --import ./test/jsdom.ts --test --test-timeout=30000 test/*.test.ts",
     "test:dot": "node --import tsx --import ./test/jsdom.ts --test --test-reporter=dot --test-timeout=30000 test/*.test.ts",
     "format": "prettier --write .",
