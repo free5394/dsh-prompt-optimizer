@@ -795,7 +795,7 @@ test('新建组运行期旧组原地不动，完成后折叠进历史并可恢�
   })
   await waitFor(() => document.querySelector('.dsh-po-history') !== null, '完成后历史区出现')
   assert.equal(
-    document.querySelector('pre.dsh-po-preview--result')?.textContent,
+    document.querySelector<HTMLTextAreaElement>('textarea.dsh-po-preview--result')?.value,
     '结果 2',
     '完成后当前位应是新组结果',
   )
