@@ -364,8 +364,16 @@ export const STYLES = `
   gap: 8px;
   margin-top: 8px;
 }
-.dsh-po-actions--footer {
-  margin-top: 0;
+.dsh-po-actions--result {
+  justify-content: flex-end;
+}
+.dsh-po-preview--editable {
+  display: block;
+  width: 100%;
+  min-height: 96px;
+  box-sizing: border-box;
+  resize: none;
+  border: 1px solid var(--dsw-alias-border-l1);
 }
 .dsh-po-link {
   display: inline-block;
