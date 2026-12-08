@@ -59,6 +59,8 @@ const bins = {
   specConfigGate: join(repoRoot, 'scripts', 'check-spec-config.mjs'),
   specCardStateGate: join(repoRoot, 'scripts', 'check-spec-card-state.mjs'),
   specErrorsGate: join(repoRoot, 'scripts', 'check-spec-errors.mjs'),
+  specTablesGate: join(repoRoot, 'scripts', 'check-spec-tables.mjs'),
+  specCardTransitionsGate: join(repoRoot, 'scripts', 'check-spec-card-transitions.mjs'),
   docsCountsGate: join(repoRoot, 'scripts', 'check-docs-counts.mjs'),
   jsdomPreloadGate: join(repoRoot, 'scripts', 'check-jsdom-preload.mjs'),
   commentedCodeGate: join(repoRoot, 'scripts', 'check-commented-code.mjs'),
@@ -832,6 +834,129 @@ function main() {
 
   const errReal = run(bins.specErrorsGate, [])
   check('规格错误码检查放行真实仓库', errReal.status === 0, `exit=${errReal.status}`)
+
+  // 规格表格断裂：删行时留下空行，表会被劈成「表头 + 分隔行」与「续行表头 + 数据行」两张。
+  // #79 实测这类断表 12 道门禁全绿、人工评审才看出来，故单独造夹具。
+  const writeSpecTable = (name, lines) => {
+    const dir = join(workDir, name)
+    mkdirSync(join(dir, 'docs', 'spec'), { recursive: true })
+    writeFileSync(join(dir, 'docs', 'spec', 'x.md'), `${lines.join('\n')}\n`, 'utf8')
+    return run(bins.specTablesGate, ['--root', dir])
+  }
+  const tableOkRun = writeSpecTable('normal-ok', [
+    '## 一',
+    '',
+    '| 键 | 值 |',
+    '| --- | --- |',
+    '| a | 1 |',
+    '',
+    '## 二',
+    '',
+    '| 键 | 值 |',
+    '| --- | --- |',
+    '| b | 2 |',
+  ])
+  check(
+    '规格表格检查放行「小节标题分隔的同形表」',
+    tableOkRun.status === 0,
+    `exit=${tableOkRun.status}`,
+  )
+
+  const tableSplit = writeSpecTable('split-same-header', [
+    '| 键 | 值 |',
+    '| --- | --- |',
+    '| a | 1 |',
+    '',
+    '| 键 | 值 |',
+    '| --- | --- |',
+    '| b | 2 |',
+  ])
+  check(
+    '规格表格检查拦下「被空行截断且表头同形」',
+    tableSplit.status !== 0 && /check-spec-tables/.test(tableSplit.output),
+    `exit=${tableSplit.status}`,
+  )
+
+  const tableTail = writeSpecTable('dataless-tail-header', [
+    '| 键 | 值 |',
+    '| --- | --- |',
+    '| a | 1 |',
+    '',
+    '| 键 | 值 |',
+    '| --- | --- |',
+  ])
+  check(
+    '规格表格检查拦下「空行后只剩表头与分隔行」',
+    tableTail.status !== 0 && /只隔空行就接了/.test(tableTail.output),
+    `exit=${tableTail.status}`,
+  )
+
+  // 空行之后只隔一个表意味着「换了语境」，不报；中间夹正文也一样。
+  const tableProse = writeSpecTable('prose-between', [
+    '| 键 | 值 |',
+    '| --- | --- |',
+    '| a | 1 |',
+    '',
+    '上表是甲，下表是乙。',
+    '',
+    '| 键 | 值 |',
+    '| --- | --- |',
+    '| b | 2 |',
+  ])
+  check('规格表格检查放行「两表之间夹正文」', tableProse.status === 0, `exit=${tableProse.status}`)
+
+  // 02 §8 的状态迁移表与 card.ts 的 CardPhase：加了相位只改代码不改规格，或规格写了不存在的相位。
+  const writeCardState = (name, phases, rows) => {
+    const dir = join(workDir, name)
+    mkdirSync(join(dir, 'docs', 'spec'), { recursive: true })
+    mkdirSync(join(dir, 'src', 'shared'), { recursive: true })
+    writeFileSync(
+      join(dir, 'src', 'shared', 'card.ts'),
+      `export type CardPhase =\n  | ${phases.map((phase) => `'${phase}'`).join('\n  | ')}\n`,
+      'utf8',
+    )
+    writeFileSync(
+      join(dir, 'docs', 'spec', '02-flows.md'),
+      `## 8. 状态迁移表\n\n| # | 起始 | 事件 | 终止 | 副作用 |\n| --- | --- | --- | --- | --- |\n${rows.join('\n')}\n`,
+      'utf8',
+    )
+    return run(bins.specCardTransitionsGate, ['--root', dir])
+  }
+  const cardRows = [
+    '| TM-01 | — | 打开 | `READY` | — |',
+    '| TM-02 | `READY` | 点开始 | `RUNNING` | — |',
+    '| TM-03 | `RUNNING` | 关闭 | `CLOSED` | — |',
+    '',
+  ]
+  const cardOkRun = writeCardState('card-state-ok', ['ready', 'running', 'closed'], cardRows)
+  check('状态迁移表检查放行「相位齐全」', cardOkRun.status === 0, `exit=${cardOkRun.status}`)
+
+  const cardMissingRun = writeCardState(
+    'card-state-missing',
+    ['ready', 'running', 'closed', 'paused'],
+    cardRows,
+  )
+  check(
+    '状态迁移表检查拦下「代码有相位、规格表没写」',
+    cardMissingRun.status !== 0 && /paused/.test(cardMissingRun.output),
+    `exit=${cardMissingRun.status}`,
+  )
+
+  const cardGhostRun = writeCardState(
+    'card-state-ghost',
+    ['ready', 'running', 'closed'],
+    [
+      ...cardRows.slice(0, 2),
+      '| TM-03 | `RUNNING` | 关闭 | `CLOSED` | — |',
+      '| TM-04 | `CLOSED` | 恢复 | `DORMANT` | — |',
+      '',
+    ],
+  )
+  check(
+    '状态迁移表检查拦下「规格表写了代码没有的相位」',
+    cardGhostRun.status !== 0 && /dormant/.test(cardGhostRun.output),
+    `exit=${cardGhostRun.status}`,
+  )
 
   // jsdom 预加载：命令缺 --import、jsdom 缺失或排在 react 之后，都必须拦下。
   // 断言的证据是「点名了哪个文件」，不咬中文措辞——措辞会改，文件不会。
