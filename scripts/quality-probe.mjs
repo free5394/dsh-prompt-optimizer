@@ -702,6 +702,7 @@ function main() {
     scripts: {
       test: 'pnpm run test:dot',
       'test:one': `node --import tsx ${preload}--test --test-timeout=30000`,
+      'test:one:spec': `node --import tsx ${preload}--test --test-reporter=spec --test-timeout=30000`,
       'test:list': `node --import tsx ${preload}--test --test-timeout=30000 test/*.test.ts`,
       'test:dot': `node --import tsx ${preload}--test --test-reporter=dot --test-timeout=30000 test/*.test.ts`,
     },
