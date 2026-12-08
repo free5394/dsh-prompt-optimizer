@@ -63,6 +63,17 @@ pnpm install
 
 `test:one` 的默认 reporter 在失败时就会打出 `AssertionError` 的 message 与 actual/expected 对照，不需要另加 reporter 开关（2026-12-08 用一条故意失败的夹具实测：输出含断言标记、实际值、期望值与源码位置）。看不到断言原文，问题出在管道末端——`Select-Object -First N` / `-Last N` 会把中间的失败段切掉，只剩无关残片。查失败时把输出整段写文件再 grep，不要截断：`pnpm run test:one test/x.test.ts *> .scratch/out.txt` 然后 `Select-String -Path .scratch/out.txt -Pattern "AssertionError" -Context 0,6`。
 
+实测记录（2026-12-08，夹具只有一行断言 `assert.equal('actual-value', 'expected-value', '断言原文标记 PROBE-MESSAGE-42')`，跑完即删；任何人可以照着重跑）：
+
+```
+not ok 1 - 故意失败
+  error: 'actual-value' !== 'expected-value'
+      AssertionError: 断言原文标记 PROBE-MESSAGE-42
+        + actual-value
+        - expected-value
+        at TestContext.<anonymous> (file:///.../.scratch/fail.test.ts:5:10)
+```
+
 `verify:full` 在 `verify` 之后追加 `probe:quality`，与 CI 的完整序列一致；改过门禁脚本或 `.oxlintrc.json` 时必须跑它，否则「检查器自己失效」不会被发现。
 
 ### jsdom 测试的 DOM 全局
