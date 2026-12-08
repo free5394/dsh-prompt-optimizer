@@ -52,7 +52,7 @@ pnpm install
 | `pnpm run probe:quality`   | 门禁自检：造违规夹具逐层验证「拦得住」                                 | 约 3 s   |
 | `pnpm run typecheck`       | `tsc --noEmit`                                                         | 约 1 s   |
 | `pnpm test`                | `node --test` 跑 `test/*.test.ts`，只打进度点（失败仍打印完整断言）    | 约 0.8 s |
-| `pnpm run test:list`       | 同上，逐条列用例名（排查单个失败时用）                                 | 约 0.8 s |
+| `pnpm run test:list`       | 同上，逐条列用例名；要看 `tests/pass/fail` 汇总总数也用它              | 约 0.8 s |
 | `pnpm run test:one <file>` | 只跑指定测试文件，例如 `pnpm run test:one test/card.test.ts`           | 约 0.3 s |
 | `pnpm run test:dot`        | 同上，只打进度点；失败仍打印完整断言与位置                             | 约 0.8 s |
 | `pnpm run build`           | `dist/index.js` 与 `dist/client.js`                                    | 约 1.9 s |
