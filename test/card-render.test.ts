@@ -20,6 +20,7 @@ import { Simulate } from 'react-dom/test-utils'
 
 import { Card, type CardProps } from '../src/client/Card.tsx'
 import { EntryButton } from '../src/client/EntryButton.tsx'
+import { ResultActions } from '../src/client/ResultActions.tsx'
 import type {
   InputActions,
   InputState,
@@ -467,6 +468,72 @@ test('ERROR 底部只有重试，没有【关闭】', async () => {
   await waitFor(() => document.querySelector('.dsh-po-empty[role="alert"]') !== null, '错误块')
   assert.deepEqual(footerLabels(), ['action.retry'], 'ERROR 底部只有重试')
   assertNoFooterClose('ERROR')
+})
+
+test('本次结果与历史组共用结果操作组：动作种类与位置保持不变', async () => {
+  await mountWithGroups(2, tZh)
+  const kinds = (root: ParentNode): (string | null)[] =>
+    [...root.querySelectorAll('[data-dsh-po-action]')].map((node) =>
+      node.getAttribute('data-dsh-po-action'),
+    )
+
+  // 当前结果：复制/替换仍在底部按钮区，继续优化仍在结果动作行。
+  const footer = document.querySelector('.dsh-po-card__footer')
+  assert.ok(footer !== null, '应有底部按钮区')
+  assert.deepEqual(kinds(footer), ['copy', 'replace'], '底部应承载复制与替换')
+  const resultRow = document.querySelector('.dsh-po-compare__result > .dsh-po-actions')
+  assert.ok(resultRow !== null, '结果区应有动作行')
+  assert.deepEqual(kinds(resultRow), ['continueOptimize'], '结果动作行应只有继续优化')
+
+  // 历史组：只有复制，且仍是文本按钮。
+  const details = document.querySelector<HTMLDetailsElement>('#dsh-po-history')
+  assert.ok(details !== null, '应有历史区')
+  const entry = details.querySelector('.dsh-po-history')
+  assert.ok(entry !== null, '应有历史组条目')
+  assert.deepEqual(kinds(entry), ['copy'], '历史组只提供复制')
+  const historyCopy = entry.querySelector('[data-dsh-po-action="copy"]')
+  assert.ok(historyCopy?.classList.contains('dsh-po-btn--text') === true, '历史复制应是文本按钮')
+})
+
+test('结果操作组按复制、替换、继续优化的固定顺序渲染，层级类名与按钮句柄不变', async () => {
+  // 分组本身要能承载三种动作：两个调用点各自只用其中一部分，这里直接验组的能力。
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  roots.push(root)
+  let continueButton: HTMLButtonElement | null = null
+  await act(async () => {
+    root.render(
+      createElement(ResultActions, {
+        actions: [
+          { kind: 'copy', label: '复制', onClick: () => undefined, variant: 'secondary' },
+          { kind: 'replace', label: '替换', onClick: () => undefined, variant: 'primary' },
+          {
+            kind: 'continueOptimize',
+            label: '继续优化',
+            onClick: () => undefined,
+            variant: 'text',
+            buttonRef: (node: HTMLButtonElement | null) => {
+              continueButton = node
+            },
+          },
+        ],
+      }),
+    )
+  })
+
+  const buttons = [...container.querySelectorAll<HTMLButtonElement>('[data-dsh-po-action]')]
+  assert.deepEqual(
+    buttons.map((button) => button.getAttribute('data-dsh-po-action')),
+    ['copy', 'replace', 'continueOptimize'],
+    '顺序固定：复制 → 替换 → 继续优化',
+  )
+  assert.deepEqual(
+    buttons.map((button) => button.className),
+    ['dsh-po-btn', 'dsh-po-btn dsh-po-btn--primary', 'dsh-po-btn dsh-po-btn--text'],
+    '层级映射沿用既有类名',
+  )
+  assert.equal(continueButton, buttons[2], '继续优化的按钮句柄透传给调用方')
 })
 
 test('复制写入当前选中版本全文并回显已复制', async () => {
