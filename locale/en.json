@@ -75,6 +75,7 @@
   "action.continueOptimize": "Continue",
   "action.retry": "Retry",
   "action.openSettings": "Open model settings",
+  "action.close": "Close",
   "replace.manualPaste": "This host cannot write back to the composer. Press Ctrl+V to paste it in.",
   "replace.notWritten": "The composer has changed, so nothing was written back. Copy it and paste manually.",
   "replace.failed": "Replace did not apply; the composer is unchanged.",

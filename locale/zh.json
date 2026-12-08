@@ -75,6 +75,7 @@
   "action.continueOptimize": "继续优化",
   "action.retry": "重试",
   "action.openSettings": "前往模型设置",
+  "action.close": "关闭",
   "replace.manualPaste": "当前宿主不支持写回输入框，请按 Ctrl+V 粘贴到输入框。",
   "replace.notWritten": "输入框内容已变化，未写回；可复制后手动粘贴。",
   "replace.failed": "替换未生效，输入框内容未改变。",

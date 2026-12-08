@@ -1254,7 +1254,7 @@ test('本次结果就地编辑：按版本保留，切换版本再切回不丢',
     Simulate.change(direction)
   })
   await act(async () => {
-    findButton('iterate.confirm')?.click()
+    findButton('iterate.submit')?.click()
   })
   await waitFor(
     () => document.querySelectorAll('.dsh-po-compare .dsh-po-versions button').length >= 2,
@@ -1346,7 +1346,7 @@ test('继续优化生成中不出现新版本号，完成后一次性追加', as
       Simulate.change(direction)
     })
     await act(async () => {
-      findButton(tZh('iterate.confirm'))?.click()
+      findButton(tZh('iterate.submit'))?.click()
     })
   }
   await mount('把这句话改得更礼貌', { t: tZh })
