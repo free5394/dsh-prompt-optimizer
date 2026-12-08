@@ -15,13 +15,15 @@
 - 一次跑全：`pnpm run verify:full`（`verify` + 门禁自检），与 CI 完整序列一致；步骤内容与顺序以 `package.json` 的 `verify` 为准。worktree 不带 `node_modules`；新开的 worktree 第一次**提交**前先 `pnpm install`（`pre-commit` 的 lint-staged 依赖它），再跑门禁。
 - 提交粒度：一个 commit 只做一类事——行为修复、测试补强、文档/规格分开提交；不要把互不相关的改动压进同一个提交。
 - `pre-commit` 只处理暂存文件；`pre-push` 跑 `verify:full`；CI 的 `quality` job 先跑 `verify`，再跑一步门禁自检。
-- 每个自检脚本各管什么、漏了会怎样：见 `CONTRIBUTING.md` 的「门禁脚本」表。改门禁、改配置、改规格前先读那张表。
+- 每个自检脚本各管什么、漏了会怎样：见 `CONTRIBUTING.md` 的「门禁脚本」表。改门禁、改配置、改规格前先读那张表；改 `docs/**` 前先读 `CONTRIBUTING.md` §格式边界（Markdown 只由 `format:md` 管，`prettier` 忽略文档）。
 - 门禁自检：`pnpm run probe:quality` 造违规夹具逐层验证「拦得住」，CI 在 `verify` 之后跑它。
 - 真实宿主验证见 `docs/spikes/host-contract-probes.md`：profile 启动命令、`?token=` URL 形态、改代码后先 `pnpm run build` 再重启宿主。`scripts/ui-*-probe.mjs` 是验证前端行为的唯一入口，单测与 JSDOM 不覆盖宿主集成。
 
 ## 代码地图
 
 - 优化卡片：状态机 `src/shared/card.ts`（纯 reducer，事件→状态）｜渲染 `src/client/Card.tsx`（header / body / footer / 继续优化模态框分区）｜组件冒烟 `test/card-render.test.ts`（jsdom）。
+- DONE 结果区：`Card.tsx` 的 `resultActions()` 与 DONE 分支（结果 `textarea` + 右下角三动作）；样式 `styles.ts` 的 `.dsh-po-preview--editable` / `.dsh-po-actions--result`；文案 `locale/{zh,en}.json` 与 `docs/spec/06-ui.md` §7 同源。
+- 版本与历史组：`Card.tsx` 的版本条与历史恢复区（切版本、恢复历史组），行为规格见 `06-ui.md` §4/§7。
 
 ## 文档落位
 
