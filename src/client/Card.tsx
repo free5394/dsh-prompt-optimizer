@@ -732,6 +732,170 @@ export function Card(props: CardProps) {
     ...(layout.top === undefined ? {} : { top: layout.top }),
   }
 
+  /**
+   * 生成中的当前组（DONE 结果区的只读版）：new-group 运行时它是原地不动的旧当前组，
+   * iterate 运行时是正在追加版本的当前组。06 §5：运行中不可切版本、不可替换，所以
+   * 版本条恒为禁用（组内已有版本 → 条上可见 vN，无版本时无 vN+1 虚位）。
+   */
+  const generatingCurrentGroup = () =>
+    group === undefined ? null : (
+      <div className="dsh-po-compare__result" aria-busy="true">
+        <div className="dsh-po-group-title">
+          <span>
+            {t('result.group')} · {t('result.groupLabel', { n: groupNumber })}
+          </span>
+          <span className="dsh-po-status">{statusText()}</span>
+        </div>
+        {group.versions.length > 1 ? (
+          <div
+            className="dsh-po-versions"
+            role="group"
+            aria-label={t('version.groupLabel')}
+            aria-disabled="true"
+          >
+            {group.versions.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={
+                  item.id === group.selectedVersionId
+                    ? 'dsh-po-version dsh-po-version--active'
+                    : 'dsh-po-version'
+                }
+                aria-pressed={item.id === group.selectedVersionId}
+                disabled
+              >
+                {t('version.label', { n: item.version })}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        <div className="dsh-po-card__label">{t('result.current')}</div>
+        <pre className="dsh-po-preview dsh-po-preview--result">{version?.text ?? ''}</pre>
+        <p className="dsh-po-card__hint">{t('history.readonly')}</p>
+      </div>
+    )
+
+  /**
+   * 生成中的历史区：new-group 时旧当前组原地不动，历史区与 DONE 态保持一致——
+   * 折叠保留、可选版本、可恢复（#64）。iterate 时历史区按 06 §5 禁用。
+   */
+  const generatingHistory = (interactive: boolean) =>
+    interactive ? (
+      doneHistory()
+    ) : (
+      <div className="dsh-po-card__section" aria-disabled="true">
+        <p className="dsh-po-card__label">{t('history.title', { count: historyGroups.length })}</p>
+        <p className="dsh-po-card__hint">{t('history.disabled')}</p>
+      </div>
+    )
+
+  /** DONE 态的历史区（折叠）；new-group 运行期复用同一份以保持原地不动（#64）。 */
+  const doneHistory = () => (
+    <div className="dsh-po-card__section">
+      <details id="dsh-po-history" className="dsh-po-details">
+        <summary className="dsh-po-card__label">
+          {t('history.title', { count: historyGroups.length })}
+        </summary>
+        {historyGroups.map((item) => {
+          const ordinal = state.groups.findIndex((group) => group.id === item.id) + 1
+          const selected = historySelection[item.id] ?? item.selectedVersionId
+          const selectedText = item.versions.find((entry) => entry.id === selected)?.text
+          return (
+            <div key={item.id} className="dsh-po-history">
+              <div className="dsh-po-group-title">
+                <span>{t('result.groupLabel', { n: ordinal })}</span>
+                <button
+                  type="button"
+                  className="dsh-po-btn dsh-po-btn--text"
+                  onClick={() => {
+                    dispatch({
+                      type: 'restoreGroup',
+                      groupId: item.id,
+                      versionId: selected,
+                    })
+                  }}
+                >
+                  {t('history.restore')}
+                </button>
+              </div>
+              <div className="dsh-po-versions" role="group" aria-label={t('version.groupLabel')}>
+                {item.versions.map((entry) => (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    className={
+                      entry.id === selected
+                        ? 'dsh-po-version dsh-po-version--active'
+                        : 'dsh-po-version'
+                    }
+                    aria-pressed={entry.id === selected}
+                    onClick={() => {
+                      setHistorySelection((current) => ({
+                        ...current,
+                        [item.id]: entry.id,
+                      }))
+                    }}
+                  >
+                    {t('version.label', { n: entry.version })}
+                  </button>
+                ))}
+              </div>
+              <p className="dsh-po-card__hint">
+                {t('history.versionCount', { count: item.versions.length })}
+              </p>
+              <pre className="dsh-po-preview">{selectedText ?? ''}</pre>
+              <p className="dsh-po-card__hint">{t('history.readonly')}</p>
+              {canSetDraft ? null : <p className="dsh-po-card__hint">{t('replace.manualPaste')}</p>}
+              {/* 06 §4/§7：历史组结果右下角复制 + 替换，不提供继续优化。 */}
+              <div className="dsh-po-actions dsh-po-actions--result">
+                <ResultActions
+                  actions={[
+                    {
+                      kind: 'copy',
+                      label: t('action.copy'),
+                      variant: canSetDraft ? 'secondary' : 'primary',
+                      onClick: () => {
+                        if (selectedText !== undefined) {
+                          void navigator.clipboard?.writeText(selectedText)
+                        }
+                      },
+                    },
+                    ...(canSetDraft
+                      ? [
+                          {
+                            kind: 'replace' as const,
+                            label: historyReplaceLabel(item.id),
+                            variant: 'primary' as const,
+                            onClick: () => {
+                              if (selectedText === undefined) return
+                              setReplaceNotice(null)
+                              if (!writeBack(selectedText)) return
+                              setHistoryReplaced(item.id)
+                              if (historyTimerRef.current !== undefined) {
+                                window.clearTimeout(historyTimerRef.current)
+                              }
+                              historyTimerRef.current = window.setTimeout(
+                                () => setHistoryReplaced(null),
+                                2000,
+                              )
+                            },
+                          },
+                        ]
+                      : []),
+                  ]}
+                />
+              </div>
+            </div>
+          )
+        })}
+      </details>
+    </div>
+  )
+
+  const generatingCurrentGroupNode = generatingCurrentGroup()
+  const generatingHistoryNode = generatingHistory(state.pendingRun?.kind !== 'iterate')
+
   return createPortal(
     <>
       <div className="dsh-po-backdrop" data-dsh-po-backdrop="" onClick={close} />
@@ -835,38 +999,9 @@ export function Card(props: CardProps) {
                 <span>{t('state.runningGroup', { n: runningGroupNumber })}</span>
                 <span className="dsh-po-status">{statusText()}</span>
               </div>
-              {group !== undefined && group.versions.length > 1 ? (
-                <div
-                  className="dsh-po-versions"
-                  role="group"
-                  aria-label={t('version.groupLabel')}
-                  aria-disabled="true"
-                >
-                  {group.versions.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className={
-                        item.id === group.selectedVersionId
-                          ? 'dsh-po-version dsh-po-version--active'
-                          : 'dsh-po-version'
-                      }
-                      aria-pressed={item.id === group.selectedVersionId}
-                      disabled
-                    >
-                      {t('version.label', { n: item.version })}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-              {hasHistory ? (
-                <div className="dsh-po-card__section" aria-disabled="true">
-                  <p className="dsh-po-card__label">
-                    {t('history.title', { count: historyGroups.length })}
-                  </p>
-                  <p className="dsh-po-card__hint">{t('history.disabled')}</p>
-                </div>
-              ) : null}
+              {/* new-group 运行期旧当前组原地不动（#64）：它仍渲染在「当前」位，不搬进历史。 */}
+              {generatingCurrentGroupNode}
+              {hasHistory ? generatingHistoryNode : null}
               <pre
                 ref={resultRef}
                 className="dsh-po-preview dsh-po-preview--result"
@@ -954,113 +1089,7 @@ export function Card(props: CardProps) {
             </div>
           ) : null}
 
-          {state.phase === 'done' && hasHistory ? (
-            <div className="dsh-po-card__section">
-              <details id="dsh-po-history" className="dsh-po-details">
-                <summary className="dsh-po-card__label">
-                  {t('history.title', { count: historyGroups.length })}
-                </summary>
-                {historyGroups.map((item) => {
-                  const ordinal = state.groups.findIndex((group) => group.id === item.id) + 1
-                  const selected = historySelection[item.id] ?? item.selectedVersionId
-                  const selectedText = item.versions.find((entry) => entry.id === selected)?.text
-                  return (
-                    <div key={item.id} className="dsh-po-history">
-                      <div className="dsh-po-group-title">
-                        <span>{t('result.groupLabel', { n: ordinal })}</span>
-                        <button
-                          type="button"
-                          className="dsh-po-btn dsh-po-btn--text"
-                          onClick={() => {
-                            dispatch({
-                              type: 'restoreGroup',
-                              groupId: item.id,
-                              versionId: selected,
-                            })
-                          }}
-                        >
-                          {t('history.restore')}
-                        </button>
-                      </div>
-                      <div
-                        className="dsh-po-versions"
-                        role="group"
-                        aria-label={t('version.groupLabel')}
-                      >
-                        {item.versions.map((entry) => (
-                          <button
-                            key={entry.id}
-                            type="button"
-                            className={
-                              entry.id === selected
-                                ? 'dsh-po-version dsh-po-version--active'
-                                : 'dsh-po-version'
-                            }
-                            aria-pressed={entry.id === selected}
-                            onClick={() => {
-                              setHistorySelection((current) => ({
-                                ...current,
-                                [item.id]: entry.id,
-                              }))
-                            }}
-                          >
-                            {t('version.label', { n: entry.version })}
-                          </button>
-                        ))}
-                      </div>
-                      <p className="dsh-po-card__hint">
-                        {t('history.versionCount', { count: item.versions.length })}
-                      </p>
-                      <pre className="dsh-po-preview">{selectedText ?? ''}</pre>
-                      <p className="dsh-po-card__hint">{t('history.readonly')}</p>
-                      {canSetDraft ? null : (
-                        <p className="dsh-po-card__hint">{t('replace.manualPaste')}</p>
-                      )}
-                      {/* 06 §4/§7：历史组结果右下角复制 + 替换，不提供继续优化。 */}
-                      <div className="dsh-po-actions dsh-po-actions--result">
-                        <ResultActions
-                          actions={[
-                            {
-                              kind: 'copy',
-                              label: t('action.copy'),
-                              variant: canSetDraft ? 'secondary' : 'primary',
-                              onClick: () => {
-                                if (selectedText !== undefined) {
-                                  void navigator.clipboard?.writeText(selectedText)
-                                }
-                              },
-                            },
-                            ...(canSetDraft
-                              ? [
-                                  {
-                                    kind: 'replace' as const,
-                                    label: historyReplaceLabel(item.id),
-                                    variant: 'primary' as const,
-                                    onClick: () => {
-                                      if (selectedText === undefined) return
-                                      setReplaceNotice(null)
-                                      if (!writeBack(selectedText)) return
-                                      setHistoryReplaced(item.id)
-                                      if (historyTimerRef.current !== undefined) {
-                                        window.clearTimeout(historyTimerRef.current)
-                                      }
-                                      historyTimerRef.current = window.setTimeout(
-                                        () => setHistoryReplaced(null),
-                                        2000,
-                                      )
-                                    },
-                                  },
-                                ]
-                              : []),
-                          ]}
-                        />
-                      </div>
-                    </div>
-                  )
-                })}
-              </details>
-            </div>
-          ) : null}
+          {state.phase === 'done' && hasHistory ? doneHistory() : null}
 
           {state.phase === 'error' ? (
             <div className="dsh-po-empty" role="alert">
