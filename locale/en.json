@@ -73,7 +73,6 @@
   "action.replace": "Replace",
   "action.replaced": "Replaced",
   "action.continueOptimize": "Continue",
-  "action.retry": "Retry",
   "action.openSettings": "Open model settings",
   "action.close": "Close",
   "replace.manualPaste": "This host cannot write back to the composer. Press Ctrl+V to paste it in.",

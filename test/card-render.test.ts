@@ -28,6 +28,7 @@ import type {
   SnapshotSelectorHook,
   Translate,
 } from '../src/client/types.ts'
+import type { OptimizeRequestBody } from '../src/shared/api.ts'
 
 Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true)
 
@@ -134,6 +135,26 @@ function footerLabels(): string[] {
 /** AC-51：卡片底部任何状态都不出现【关闭】。 */
 function assertNoFooterClose(label: string) {
   assert.equal(footerLabels().includes('action.close'), false, `${label}：底部不应出现关闭按钮`)
+} /** 换掉 `/templates` 的响应，其余请求仍交给 `inner`——避免每处用例重写 URL 解析。 */
+function patchTemplates(inner: typeof fetch, templates: readonly unknown[]) {
+  return (async (input: string | URL | Request, init?: RequestInit) => {
+    let url: string
+    if (typeof input === 'string') url = input
+    else if (input instanceof URL) url = input.href
+    else url = input.url
+    if (url.endsWith('/templates')) {
+      return new Response(
+        JSON.stringify({
+          version: '0.1.0',
+          templates,
+          errors: [],
+          templateDirExists: templates.length > 0,
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      )
+    }
+    return inner(input, init)
+  }) as typeof fetch
 }
 
 /** 反复让出事件循环直到条件成立（最多 50 次），不依赖固定的微任务次数。 */
@@ -286,12 +307,152 @@ test('生成中标题带组号，来自真实中文文案', async () => {
   assert.ok(findButton(tZh('action.stop')) !== undefined, '运行中应只有停止')
 })
 
-test('请求失败后渲染错误文案与重试按钮', async () => {
+test('请求失败后渲染错误文案，按钮统一为开始优化', async () => {
+  stubFetch(() => Promise.reject(new Error('网络断了')))
+  await mount('把这句话改得更礼貌', { t: tZh })
+  await waitFor(() => document.querySelector('.dsh-po-empty[role="alert"]') !== null, '错误块')
+  assert.ok(document.querySelector('.dsh-po-error-text') !== null, '应渲染错误文案')
+  assert.deepEqual(footerLabels(), [tZh('action.start')], '错误态底部只有开始优化')
+  assert.ok(findButton(tZh('action.start')) !== undefined, '错误态应只有开始优化')
+})
+
+test('E_AUTH 也走统一按钮：错误态不按错误码分叉', async () => {
+  stubFetch(() =>
+    Promise.resolve(
+      new Response(JSON.stringify({ code: 'E_AUTH', message: 'denied' }), {
+        status: 401,
+        headers: { 'content-type': 'application/json' },
+      }),
+    ),
+  )
+  await mount('把这句话改得更礼貌', { t: tZh })
+  await waitFor(() => document.querySelector('.dsh-po-empty[role="alert"]') !== null, '错误块')
+  assert.ok(document.body.textContent?.includes(tZh('error.auth')) === true, '应渲染鉴权失败文案')
+  assert.ok(findButton(tZh('action.start')) !== undefined, 'E_AUTH 同样只有开始优化')
+})
+
+test('首次失败后换模板并点开始优化，按新模板重新发请求', async () => {
+  // 首次请求失败 → 停在 ERROR 且没有结果；换模板 → 点【开始优化】。
+  // 验收要求「首次失败可换模板并重试」，所以发出的请求体必须带新模板与它自己的 mode。
+  const sent: OptimizeRequestBody[] = []
+  let call = 0
+  stubFetch((init) => {
+    call += 1
+    if (call === 1) return Promise.reject(new Error('网络断了'))
+    sent.push(JSON.parse(String(init?.body ?? '{}')) as OptimizeRequestBody)
+    return new Promise<Response>(() => undefined)
+  })
+  // 第二个模板是 system 模式：能验证 mode 跟着模板走，而不是沿用打开时的初值。
+  globalThis.fetch = patchTemplates(globalThis.fetch, [
+    ...templatesBody.templates,
+    {
+      id: 'system-academic',
+      name: { zh: '学术', en: 'Academic' },
+      mode: 'system',
+      description: { zh: '学术模板', en: 'Academic template' },
+      builtin: true,
+      version: '1.0.0',
+      variables: ['originalPrompt'],
+    },
+  ])
+  await mount('把这句话改得更礼貌', { t: tZh })
+  await waitFor(() => document.querySelector('.dsh-po-empty[role="alert"]') !== null, '错误块')
+  const select = document.querySelector<HTMLSelectElement>('#dsh-po-template')
+  assert.ok(select !== null, 'ERROR 态应能选模板')
+  await act(async () => {
+    if (select !== null) {
+      select.value = 'system-academic'
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    }
+  })
+  await act(async () => {
+    findButton(tZh('action.start'))?.click()
+  })
+  await waitFor(() => sent.length > 0, '第二次请求')
+  assert.equal(sent[0]?.templateId, 'system-academic', '重发应带新选的模板')
+  assert.equal(sent[0]?.mode, 'system', 'mode 应随模板切换，而不是沿用打开时的初值')
+})
+
+test('已有结果时失败：保留结果并追加错误横幅，仍是已完成态', async () => {
+  // 第一次成功 → DONE；再继续优化失败 → 只丢这次半截，结果与版本保留。
+  let call = 0
+  stubFetch(() => {
+    call = call + 1
+    if (call === 1)
+      return Promise.resolve(
+        jsonResponse({ requestId: 'r1', text: '优化后的提示词', durationMs: 1 }),
+      )
+    return Promise.resolve(
+      sseResponse([
+        'event: error\ndata: {"requestId":"r2","code":"E_MODEL_FAILED","message":"上游失败","retryable":true}\n\n',
+      ]),
+    )
+  })
+  await mount('把这句话改得更礼貌', { t: tZh })
+  await waitDone(tZh)
+  await act(async () => {
+    findButton(tZh('action.continueOptimize'))?.click()
+  })
+  const direction = document.querySelector<HTMLTextAreaElement>('#dsh-po-iterate-direction')
+  assert.ok(direction !== null, '应有方向输入框')
+  const directionSetter = Object.getOwnPropertyDescriptor(
+    Object.getPrototypeOf(direction) as object,
+    'value',
+  )?.set
+  assert.ok(typeof directionSetter === 'function')
+  await act(async () => {
+    directionSetter.call(direction, '压缩到 3 条')
+    Simulate.change(direction)
+  })
+  await act(async () => {
+    findButton(tZh('iterate.submit'))?.click()
+  })
+  await waitFor(() => document.querySelector('.dsh-po-banner') !== null, '错误横幅')
+  assert.ok(document.body.textContent?.includes(tZh('error.banner')) === true, '应追加错误横幅')
+  assert.ok(
+    document.body.textContent?.includes('优化后的提示词') === true,
+    '已有结果应保留，不被清空',
+  )
+  assert.ok(findButton(tZh('action.continueOptimize')) !== undefined, '仍应停在已完成态')
+  assert.ok(findButton(tZh('action.start')) !== undefined, '仍可再开始优化')
+})
+
+test('模板清单为空时模板下拉禁用，开始优化不发请求', async () => {
+  // 模板接口失败 → templates 仍为空 → 下拉为空，`state.mode` 是打开时的初值，
+  // 发出去会与真实模板的 mode 不符；这时按钮在但点下去不产生请求。
+  let posted = 0
+  stubFetch(() => {
+    posted += 1
+    return Promise.reject(new Error('不该发请求'))
+  })
+  globalThis.fetch = patchTemplates(globalThis.fetch, [])
+  await mount('把这句话改得更礼貌', { t: tZh })
+  await waitFor(() => findButton(tZh('action.start')) !== undefined, '开始优化')
+  const select = document.querySelector<HTMLSelectElement>('#dsh-po-template')
+  assert.equal(select?.disabled, true, '模板为空时下拉禁用')
+  await act(async () => {
+    findButton(tZh('action.start'))?.click()
+  })
+  assert.equal(posted, 0, '模板未就绪时不应发出请求')
+})
+
+test('ERROR 态模板下拉可用，与 06-ui §3 一致', async () => {
   stubFetch(() => Promise.reject(new Error('网络断了')))
   await mount('把这句话改得更礼貌')
   await waitFor(() => document.querySelector('.dsh-po-empty[role="alert"]') !== null, '错误块')
-  assert.ok(document.querySelector('.dsh-po-error-text') !== null, '应渲染错误文案')
-  assert.ok(findButton('action.retry') !== undefined, '应有重试按钮')
+  const select = document.querySelector<HTMLSelectElement>('#dsh-po-template')
+  assert.ok(select !== null, '应渲染模板下拉')
+  assert.equal(select?.disabled, false, 'ERROR 态模板下拉可用')
+})
+
+test('继续优化模态框只给内置通用迭代模板（06 §14：本期不提供自定义来源）', async () => {
+  await mountDone('把这句话改得更礼貌')
+  await act(async () => {
+    findButton('action.continueOptimize')?.click()
+  })
+  const selector = document.querySelector<HTMLSelectElement>('#dsh-po-iterate-template')
+  const optionValues = [...(selector?.options ?? [])].map((option) => option.value)
+  assert.deepEqual(optionValues, ['iterate-general'], '迭代下拉不应混入 user/system 模板')
 })
 
 test('无主区「优化方向」输入；原始区默认折叠、可展开、只读', async () => {
@@ -540,11 +701,11 @@ test('DONE 底部只有开始优化，没有【关闭】', async () => {
   assertNoFooterClose('DONE')
 })
 
-test('ERROR 底部只有重试，没有【关闭】', async () => {
+test('ERROR 底部只有开始优化，没有【关闭】', async () => {
   stubFetch(() => Promise.reject(new Error('网络断了')))
   await mount('把这句话改得更礼貌')
   await waitFor(() => document.querySelector('.dsh-po-empty[role="alert"]') !== null, '错误块')
-  assert.deepEqual(footerLabels(), ['action.retry'], 'ERROR 底部只有重试')
+  assert.deepEqual(footerLabels(), ['action.start'], 'ERROR 底部只有开始优化')
   assertNoFooterClose('ERROR')
 })
 
@@ -732,6 +893,20 @@ function jsonResponse(body: unknown): Response {
   })
 }
 
+/** 一次性返回的事件流，用来构造「立即失败/立即完成」的流式回包。 */
+function sseResponse(chunks: readonly string[]): Response {
+  const encoder = new TextEncoder()
+  return new Response(
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const chunk of chunks) controller.enqueue(encoder.encode(chunk))
+        controller.close()
+      },
+    }),
+    { status: 200, headers: { 'content-type': 'text/event-stream' } },
+  )
+}
+
 /** 请求挂起，直到 AbortController 中止才拒绝，模拟「运行中」状态。 */
 function hangingFetch(init?: RequestInit): Promise<Response> {
   return new Promise<Response>((_resolve, reject) => {
@@ -757,21 +932,55 @@ test('继续优化模态框 portal 到 body，Esc 后焦点回到触发按钮', 
   assert.equal(document.activeElement, trigger, '焦点应回到继续优化触发按钮')
 })
 
-test('两个优化组后出现历史区，恢复为当前切回旧组', async () => {
+test('新建组运行期旧组原地不动，完成后折叠进历史并可恢复', async () => {
+  // 第二组挂起：运行期断言「旧组仍在当前位、历史区为空」（#64）；释放后断言折叠。
   let call = 0
-  stubFetch(() => {
+  let release: (() => void) | undefined
+  stubFetch((init) => {
     call += 1
-    return Promise.resolve(
-      jsonResponse({ requestId: `r${call}`, text: `结果 ${call}`, durationMs: 1 }),
-    )
+    if (call === 1)
+      return Promise.resolve(jsonResponse({ requestId: 'r1', text: '结果 1', durationMs: 1 }))
+    return new Promise<Response>((resolve, reject) => {
+      release = () => resolve(jsonResponse({ requestId: 'r2', text: '结果 2', durationMs: 1 }))
+      init?.signal?.addEventListener('abort', () => reject(new Error('aborted')))
+    })
   })
   await mount('把这句话改得更礼貌')
   await waitDone()
-  // 新建第二组，把第一组挤进历史。
   await act(async () => {
     findButton('action.start')?.click()
   })
-  await waitFor(() => document.querySelector('.dsh-po-history') !== null, '历史区出现')
+  await waitFor(() => findButton('action.stop') !== undefined, '运行中出现停止按钮')
+  // 运行期：旧结果仍在当前位（贴着 held 标记取，不靠 DOM 顺序），历史区不出现。
+  assert.equal(
+    document.querySelector('pre[data-dsh-po-held-version]')?.textContent,
+    '结果 1',
+    '运行期旧结果应留在当前位',
+  )
+  assert.equal(
+    document.querySelector('pre.dsh-po-preview--result')?.textContent,
+    'state.waiting',
+    '运行期结果区只显示流式占位',
+  )
+  assert.equal(document.querySelector('.dsh-po-history'), null, '运行期不应出现历史组')
+
+  // 让挂起的第二组返回，完成后旧组才折进历史；随后恢复旧组即为原用例场景。
+  await act(async () => {
+    release?.()
+    await Promise.resolve()
+  })
+  await waitFor(() => document.querySelector('.dsh-po-history') !== null, '完成后历史区出现')
+  assert.equal(
+    document.querySelector<HTMLTextAreaElement>('textarea.dsh-po-preview--result')?.value,
+    '结果 2',
+    '完成后当前位应是新组结果',
+  )
+  assert.equal(
+    document.querySelector('.dsh-po-history pre.dsh-po-preview')?.textContent,
+    '结果 1',
+    '完成后旧组应折进历史',
+  )
+
   const historyGroup = document.querySelector('.dsh-po-history [role="group"]')
   assert.ok(historyGroup !== null, '历史区应有版本条')
   assert.equal(
@@ -779,7 +988,6 @@ test('两个优化组后出现历史区，恢复为当前切回旧组', async ()
     'version.groupLabel',
     '版本条应有 aria-label',
   )
-
   const restore = findButton('history.restore')
   assert.ok(restore !== undefined, '应有恢复为当前')
   await act(async () => {
