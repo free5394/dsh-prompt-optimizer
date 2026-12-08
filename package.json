@@ -51,7 +51,7 @@
     "build": "pnpm run build:types && node scripts/build.mjs",
     "build:types": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
-    "lint": "node scripts/check-lint-rules.mjs && node scripts/check-host-deps.mjs && node scripts/check-spec-paths.mjs && node scripts/check-spec-config.mjs && node scripts/check-spec-card-state.mjs && node scripts/check-spec-card-transitions.mjs && node scripts/check-spec-errors.mjs && node scripts/check-spec-tables.mjs && node scripts/check-styles-indent.mjs && node scripts/check-styles-spec.mjs && node scripts/check-locale-keys.mjs && node scripts/check-docs-counts.mjs && node scripts/check-jsdom-preload.mjs && node scripts/check-commented-code.mjs && oxlint src test scripts",
+    "lint": "node scripts/check-lint-rules.mjs && node scripts/check-host-deps.mjs && node scripts/check-spec-paths.mjs && node scripts/check-spec-config.mjs && node scripts/check-spec-card-state.mjs && node scripts/check-spec-card-transitions.mjs && node scripts/check-spec-errors.mjs && node scripts/check-spec-tables.mjs && node scripts/check-styles-indent.mjs && node scripts/check-styles-spec.mjs && node scripts/check-locale-keys.mjs && node scripts/check-docs-counts.mjs && node scripts/check-jsdom-preload.mjs && node scripts/check-commented-code.mjs && node scripts/check-probe-route.mjs && oxlint src test scripts",
     "test": "pnpm run test:dot",
     "test:one": "node --import tsx --import ./test/jsdom.ts --test --test-timeout=30000",
     "test:list": "node --import tsx --import ./test/jsdom.ts --test --test-timeout=30000 test/*.test.ts",
