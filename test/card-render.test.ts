@@ -900,6 +900,85 @@ test('停止新组后回到空结果态，旧组留在历史且无回滚横幅',
   assert.equal(result?.value, '结果 1', '恢复后应展示旧组结果')
 })
 
+test('继续优化停止后保留结果并显示已停止横幅', async () => {
+  let call = 0
+  stubFetch((init) => {
+    call += 1
+    if (call === 1)
+      return Promise.resolve(jsonResponse({ requestId: 'r1', text: '结果 1', durationMs: 1 }))
+    return hangingFetch(init)
+  })
+  await mount('把这句话改得更礼貌', { t: tZh })
+  await waitDone(tZh)
+
+  await act(async () => {
+    findButton(tZh('action.continueOptimize'))?.click()
+  })
+  const textarea = document.querySelector<HTMLTextAreaElement>('#dsh-po-iterate-direction')
+  assert.ok(textarea !== null, '应有方向输入框')
+  const proto = Object.getPrototypeOf(textarea) as object
+  const valueSetter = Object.getOwnPropertyDescriptor(proto, 'value')?.set
+  assert.ok(typeof valueSetter === 'function')
+  await act(async () => {
+    valueSetter.call(textarea, '压缩到 3 条')
+    Simulate.change(textarea)
+  })
+  await act(async () => {
+    findButton(tZh('iterate.submit'))?.click()
+  })
+  await waitFor(() => findButton(tZh('action.stop')) !== undefined, '运行中出现停止按钮')
+  await act(async () => {
+    findButton(tZh('action.stop'))?.click()
+  })
+
+  await waitFor(
+    () => document.querySelector('.dsh-po-banner')?.textContent === tZh('state.stopped'),
+    '应显示已停止横幅',
+  )
+  assert.equal(
+    document.querySelector('.dsh-po-banner')?.getAttribute('role'),
+    'status',
+    '已停止横幅使用 status 语义',
+  )
+  const result = document.querySelector<HTMLTextAreaElement>('textarea.dsh-po-preview--result')
+  assert.equal(result?.value, '结果 1', '停止继续优化后应保留原结果')
+  assert.ok(findButton(tZh('action.continueOptimize')) !== undefined, '仍可继续优化')
+})
+
+test('运行中历史区显示禁用占位，不渲染可点历史组', async () => {
+  let call = 0
+  stubFetch((init) => {
+    call += 1
+    if (call <= 2)
+      return Promise.resolve(
+        jsonResponse({ requestId: `r${call}`, text: `结果 ${call}`, durationMs: 1 }),
+      )
+    return hangingFetch(init)
+  })
+  await mount('把这句话改得更礼貌', { t: tZh })
+  await waitDone(tZh)
+  await act(async () => {
+    findButton(tZh('action.start'))?.click()
+  })
+  await waitFor(
+    () => document.querySelectorAll('.dsh-po-history').length === 1,
+    '第 2 组完成后出现历史区',
+  )
+
+  await act(async () => {
+    findButton(tZh('action.start'))?.click()
+  })
+  await waitFor(
+    () => document.querySelector<HTMLDetailsElement>('#dsh-po-history') === null,
+    '运行中不渲染可展开历史区',
+  )
+  assert.equal(document.querySelectorAll('.dsh-po-history').length, 0, '不应渲染可点历史组')
+  assert.ok(
+    document.body.textContent?.includes(tZh('history.disabled')) === true,
+    '应显示历史区禁用占位',
+  )
+})
+
 test('新组失败后历史区仍可展开，底部为开始优化', async () => {
   let call = 0
   stubFetch(() => {
