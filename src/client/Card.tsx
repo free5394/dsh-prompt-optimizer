@@ -222,8 +222,12 @@ export function Card(props: CardProps) {
     return () => controller.abort()
   }, [dispatch])
 
-  /** 关闭：先中止在途请求。 */
+  /**
+   * 关闭等同「停止」再关闭（FR-02）：倒计时先取消、进行中先中断在途请求，
+   * 再由 `close` 丢弃本次会话的全部结果；草稿由宿主保留，这里从不写回。
+   */
   const close = useCallback(() => {
+    if (phaseRef.current === 'countdown') dispatch({ type: 'stop' })
     abortRef.current?.abort()
     abortRef.current = null
     dispatch({ type: 'close' })
@@ -1164,12 +1168,8 @@ export function Card(props: CardProps) {
               )
             : null}
         </div>
-        <div className="dsh-po-card__footer">
-          {footerActions()}
-          <button type="button" className="dsh-po-btn" onClick={close}>
-            {t('action.close')}
-          </button>
-        </div>
+        {/* 底部不设【关闭】：关闭只走头部 X / Esc / 点卡片外 / 再点入口（FR-02、AC-51）。 */}
+        <div className="dsh-po-card__footer">{footerActions()}</div>
       </div>
     </>,
     document.body,
