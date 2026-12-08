@@ -223,11 +223,11 @@ export function Card(props: CardProps) {
   }, [dispatch])
 
   /**
-   * 关闭等同「停止」再关闭（FR-02）：倒计时先取消、进行中先中断在途请求，
-   * 再由 `close` 丢弃本次会话的全部结果；草稿由宿主保留，这里从不写回。
+   * 关闭等同「停止」再关闭（FR-02）：先中断在途请求，再由 `close` 丢弃本次会话的
+   * 全部结果；倒计时由 `close` 清掉截止时间、计时器随相位清理。草稿由宿主保留，
+   * 这里从不写回。
    */
   const close = useCallback(() => {
-    if (phaseRef.current === 'countdown') dispatch({ type: 'stop' })
     abortRef.current?.abort()
     abortRef.current = null
     dispatch({ type: 'close' })
