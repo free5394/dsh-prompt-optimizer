@@ -82,24 +82,30 @@ describe('reduceCard', () => {
     assert.equal(state.requestId, undefined)
   })
 
-  it('无完整组时失败进入 error，有完整组时留在 done', () => {
+  it('无完整组时失败进入 error；已有历史组时不回滚、留在 error', () => {
     const failed = reduceCard(reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 }), {
       type: 'fail',
       code: 'E_MODEL_FAILED',
     })
     assert.equal(failed.phase, 'error')
     assert.equal(failed.errorCode, 'E_MODEL_FAILED')
+    assert.equal(failed.groups.length, 0)
 
-    let done = reduceCard(reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 }), {
+    let state = reduceCard(reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 }), {
       type: 'done',
       text: '结果',
       at: 2,
     })
-    done = reduceCard(done, { type: 'start', request: REQUEST, at: 3 })
-    done = reduceCard(done, { type: 'fail', code: 'E_INTERNAL' })
-    assert.equal(done.phase, 'done')
-    assert.equal(done.errorCode, 'E_INTERNAL')
-    assert.equal(selectedVersion(done)?.text, '结果')
+    const firstGroupId = state.activeGroupId
+    state = reduceCard(state, { type: 'start', request: REQUEST, at: 3 })
+    state = reduceCard(state, { type: 'fail', code: 'E_INTERNAL' })
+    assert.equal(state.phase, 'error')
+    assert.equal(state.errorCode, 'E_INTERNAL')
+    assert.equal(state.groups.length, 1)
+    assert.equal(state.activeGroupId, undefined)
+    assert.equal(state.groups[0]?.id, firstGroupId)
+    assert.equal(selectedVersion(state), undefined)
+    assert.equal(state.pendingRun, undefined)
   })
 
   it('本地预检失败不发请求也能进入 error', () => {
@@ -108,7 +114,7 @@ describe('reduceCard', () => {
     assert.equal(state.errorCode, 'E_TOO_LONG')
   })
 
-  it('运行中 stop 先进 STOPPING，stopped 无历史回 ready、有历史回 done', () => {
+  it('运行中 stop 先进 STOPPING，stopped 无历史回 ready、有历史也回 ready 且旧组留历史', () => {
     let stopped = reduceCard(reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 }), {
       type: 'stop',
     })
@@ -124,11 +130,15 @@ describe('reduceCard', () => {
       at: 2,
     })
     done = reduceCard(done, { type: 'start', request: REQUEST, at: 3 })
+    assert.equal(done.phase, 'running')
     done = reduceCard(done, { type: 'stop' })
     assert.equal(done.phase, 'stopping')
     done = reduceCard(done, { type: 'stopped' })
-    assert.equal(done.phase, 'done')
-    assert.equal(selectedVersion(done)?.text, '结果')
+    assert.equal(done.phase, 'ready')
+    assert.equal(done.groups.length, 1)
+    assert.equal(done.activeGroupId, undefined)
+    assert.equal(selectedVersion(done), undefined)
+    assert.equal(done.stopped, undefined)
   })
 
   it('armCountdown 仅在 ready 生效并记录截止时间', () => {
@@ -278,12 +288,10 @@ describe('优化组与版本链', () => {
     assert.ok(firstGroupId !== undefined)
     state = reduceCard(state, { type: 'start', request: REQUEST, at: 3 })
     assert.equal(state.phase, 'running')
-    // 运行期旧当前组保持当前位：不置空、不搬动（#64）。
-    assert.equal(state.activeGroupId, firstGroupId)
+    // 点击即归档：当前组置空，旧组留在 groups 里成为历史。
+    assert.equal(state.activeGroupId, undefined)
     assert.equal(state.groups.length, 1)
-    assert.equal(selectedVersion(state)?.text, '结果 1')
-    assert.equal(state.pendingRun?.rollbackGroupId, firstGroupId)
-    assert.equal(state.pendingRun?.rollbackVersionId, firstSelected)
+    assert.equal(state.pendingRun?.kind, 'new-group')
     state = reduceCard(state, { type: 'done', text: '结果 2', at: 4 })
     assert.equal(state.phase, 'done')
     assert.equal(state.groups.length, 2)
@@ -350,18 +358,57 @@ describe('优化组与版本链', () => {
     assert.equal(reduceCard(before, { type: 'version', versionId: 'nope' }), before)
   })
 
-  it('新建组失败：丢弃半截，恢复旧当前组与选中版本并显示错误', () => {
+  it('新建组失败：丢弃半截，旧组留在历史且不恢复为当前', () => {
     let state = doneWithGroup()
-    const firstGroupId = state.activeGroupId
     const firstSelected = groupAt(state).selectedVersionId
     state = reduceCard(state, { type: 'start', request: REQUEST, at: 3 })
     state = reduceCard(state, { type: 'fail', code: 'E_MODEL_FAILED' })
-    assert.equal(state.phase, 'done')
+    assert.equal(state.phase, 'error')
     assert.equal(state.groups.length, 1)
-    assert.equal(state.activeGroupId, firstGroupId)
+    assert.equal(state.activeGroupId, undefined)
     assert.equal(groupAt(state).selectedVersionId, firstSelected)
     assert.equal(state.errorCode, 'E_MODEL_FAILED')
     assert.equal(state.pendingRun, undefined)
+  })
+
+  it('新建组失败后历史组可恢复为当前', () => {
+    let state = doneWithGroup()
+    const firstGroupId = state.activeGroupId
+    assert.ok(firstGroupId !== undefined)
+    state = reduceCard(state, { type: 'start', request: REQUEST, at: 3 })
+    state = reduceCard(state, { type: 'fail', code: 'E_INTERNAL' })
+    state = reduceCard(state, { type: 'restoreGroup', groupId: firstGroupId })
+    assert.equal(state.phase, 'done')
+    assert.equal(state.activeGroupId, firstGroupId)
+    assert.equal(state.errorCode, undefined)
+    assert.equal(selectedVersion(state)?.text, '结果 1')
+  })
+
+  it('新建组停止后历史组可恢复为当前', () => {
+    let state = doneWithGroup()
+    const firstGroupId = state.activeGroupId
+    assert.ok(firstGroupId !== undefined)
+    state = reduceCard(state, { type: 'start', request: REQUEST, at: 3 })
+    state = reduceCard(state, { type: 'stop' })
+    state = reduceCard(state, { type: 'stopped' })
+    assert.equal(state.phase, 'ready')
+    assert.equal(state.groups.length, 1)
+    state = reduceCard(state, { type: 'restoreGroup', groupId: firstGroupId })
+    assert.equal(state.phase, 'done')
+    assert.equal(state.activeGroupId, firstGroupId)
+    assert.equal(selectedVersion(state)?.text, '结果 1')
+  })
+
+  it('新建组失败不消耗组号，下一次成功仍是第 2 组', () => {
+    let state = doneWithGroup()
+    state = reduceCard(state, { type: 'start', request: REQUEST, at: 3 })
+    state = reduceCard(state, { type: 'fail', code: 'E_INTERNAL' })
+    state = reduceCard(state, { type: 'start', request: REQUEST, at: 4 })
+    assert.equal(pendingGroupNumber(state), 2)
+    state = reduceCard(state, { type: 'done', text: '结果 2', at: 5 })
+    assert.equal(state.groups.length, 2)
+    assert.equal(activeGroupNumber(state), 2)
+    assert.equal(selectedVersion(state)?.version, 1)
   })
 
   it('继续优化失败：组与已有版本保留，选中恢复为基准并显示错误', () => {

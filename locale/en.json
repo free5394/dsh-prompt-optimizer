@@ -48,7 +48,7 @@
   "state.countdown": "Starting in…",
   "state.stopping": "Stopping…",
   "state.done": "Done",
-  "state.stopped": "Stopped; rolled back to the previous version",
+  "state.stopped": "Stopped",
   "state.error": "Optimization failed",
   "result.original": "Original",
   "result.current": "Selected version",

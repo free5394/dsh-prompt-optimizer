@@ -5,7 +5,7 @@
  * `docs/spec/03-data-model.md` §2 一致。相位覆盖 READY/COUNTDOWN/RUNNING/
  * STOPPING/DONE/ERROR/CLOSED（空草稿由入口拦截、不打开卡片，故无 EMPTY）：倒计时
  * （COUNTDOWN）由 `armCountdown` 进入，停止过渡（STOPPING）在 `stop` 后等待 `stopped`
- * 落到 READY 或 DONE。
+ * 落到 READY（新建组）或 DONE（继续优化）。
  */
 
 import type { ErrorCode, OptimizeMode, OptimizeRequestBody, TemplateSummary } from './api.ts'
@@ -45,10 +45,8 @@ export interface OptimizationGroup {
 /**
  * 进行中的请求。
  *
- * `new-group`：从 READY / ERROR / DONE 发起新优化组，成功建 v1。运行期间旧当前组
- * **原地不动**——它仍是 `activeGroupId`，既不在当前位被搬走、也不折进历史；只有新组
- * 完成后才折进历史（#64）。`rollbackGroupId`/`rollbackVersionId` 仍记录发起时的当前
- * 组与选中版本，失败时据此恢复选中。
+ * `new-group`：从 READY / ERROR / DONE 发起新优化组，成功建 v1；进入 RUNNING 时
+ * `activeGroupId` 置空，旧当前组立即成为历史，失败落 ERROR、停止落 READY，均不回滚。
  *
  * `iterate`：在当前组继续优化，成功向同组追加 vN+1；`groupId`/`baseVersionId` 记录
  * 目标组与基准版本，失败或停止时把选中版本恢复为基准。
@@ -59,10 +57,6 @@ export interface PendingRun {
   readonly groupId?: string
   /** iterate：基准版本 id（继续优化前的选中版本）。 */
   readonly baseVersionId?: string
-  /** new-group：发起前的当前组 id，失败或停止时恢复选中。 */
-  readonly rollbackGroupId?: string
-  /** new-group：发起前的选中版本 id，失败或停止时恢复选中。 */
-  readonly rollbackVersionId?: string
   readonly request: OptimizeRequestBody
   readonly startedAt: number
 }
@@ -83,7 +77,7 @@ export interface CardState {
   readonly replacedAt?: number
   /** COUNTDOWN 相位下的截止时间戳（毫秒）；仅用于驱动倒计时展示与触发。 */
   readonly countdownEndsAt?: number
-  /** 上一次运行是被用户停止（而非失败）：用于 DONE 后显示「已停止，已回滚」横幅。 */
+  /** 继续优化被用户停止：用于 DONE 显示「已停止」横幅；新建组停止不置位。 */
   readonly stopped?: boolean
 }
 
@@ -236,7 +230,6 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
     case 'start': {
       // 倒计时归零后从 COUNTDOWN 直接进入 RUNNING（倒计时只由首次打开布防）。
       if (!canStart(state) && state.phase !== 'countdown') return state
-      const previous = activeGroup(state)
       return {
         ...state,
         phase: 'running',
@@ -246,13 +239,10 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
         replacedAt: undefined,
         countdownEndsAt: undefined,
         stopped: undefined,
-        // 旧当前组在运行期原地不动（#64）：既不进历史、也不清空当前位，只有新组
-        // 完成后才折进历史。这里只登记发起时的选中版本，供失败回滚。
+        // 点击即归档：旧当前组立即成为历史，失败/停止都不回滚。
+        activeGroupId: undefined,
         pendingRun: {
           kind: 'new-group',
-          ...(previous === undefined
-            ? {}
-            : { rollbackGroupId: previous.id, rollbackVersionId: previous.selectedVersionId }),
           request: event.request,
           startedAt: event.at,
         },
@@ -315,7 +305,10 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
       }
     }
     case 'restoreGroup': {
-      if (state.phase !== 'done') return state
+      // ERROR/READY 下历史组仍可恢复为当前；恢复后回到 DONE，错误横幅随之清除。
+      if (state.phase !== 'done' && state.phase !== 'error' && state.phase !== 'ready') {
+        return state
+      }
       const target = state.groups.find((group) => group.id === event.groupId)
       if (target === undefined) return state
       const versionId = event.versionId
@@ -324,7 +317,11 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
       }
       return {
         ...state,
+        phase: 'done',
         activeGroupId: target.id,
+        errorCode: undefined,
+        stopped: undefined,
+        streamBuffer: '',
         groups:
           versionId === undefined
             ? state.groups
@@ -415,11 +412,13 @@ function restoreSelection(
 }
 
 /**
- * 失败 / 停止后的回滚。
+ * 失败 / 停止后的落点（一律不回滚）。
  *
- * - iterate：保留组与已有版本，把选中版本恢复为发起前的基准版本，落 DONE。
- * - new-group：恢复发起前的选中版本（运行期当前组原地不动，只需纠正选中），落 DONE；
- *   无旧组时按有无 `errorCode` 落到 ERROR（失败）或 READY（停止）。
+ * - iterate：保留组与已有版本，把选中版本恢复为发起前的基准版本，落 DONE；停止另置
+ *   `stopped` 供 DONE 顶部提示。
+ * - new-group：旧组在 `start` 时已进入历史，这里只丢弃半截——失败落 ERROR、停止落
+ *   READY，`activeGroupId` 保持为空。
+ * - 无 pending（发起前本地预检失败）：有当前组时留在 DONE，只记错误；否则落 ERROR。
  *
  * `errorCode === undefined` 表示停止（无错误横幅），否则为失败。
  */
@@ -434,25 +433,30 @@ function rollbackPending(
     pendingRun: undefined,
     requestId: undefined,
     countdownEndsAt: undefined,
-    ...(errorCode === undefined
-      ? { stopped: state.groups.length > 0 }
-      : { stopped: undefined, errorCode }),
+    ...(errorCode === undefined ? { stopped: undefined } : { stopped: undefined, errorCode }),
   }
 
   if (pending?.kind === 'iterate' && pending.groupId !== undefined) {
-    return restoreSelection(state, base, pending.groupId, pending.baseVersionId)
+    const restored = restoreSelection(state, base, pending.groupId, pending.baseVersionId)
+    return errorCode === undefined ? { ...restored, stopped: true } : restored
   }
 
-  const rollbackGroupId = pending?.rollbackGroupId
-  if (rollbackGroupId !== undefined) {
-    return restoreSelection(state, base, rollbackGroupId, pending?.rollbackVersionId)
+  if (pending?.kind === 'new-group') {
+    return {
+      ...base,
+      phase: errorCode === undefined ? 'ready' : 'error',
+      activeGroupId: undefined,
+    }
   }
 
-  let phase: CardPhase
-  if (state.groups.length > 0) phase = 'done'
-  else if (errorCode === undefined) phase = 'ready'
-  else phase = 'error'
-  return { ...base, phase }
+  if (state.groups.length > 0 && state.activeGroupId !== undefined) {
+    return { ...base, phase: 'done' }
+  }
+  return {
+    ...base,
+    phase: errorCode === undefined ? 'ready' : 'error',
+    activeGroupId: undefined,
+  }
 }
 
 /**

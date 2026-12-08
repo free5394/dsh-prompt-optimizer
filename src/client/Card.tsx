@@ -564,7 +564,9 @@ export function Card(props: CardProps) {
   // 当前组：标题与参数都取自组快照，不读输入框里可能已被改动的模板与方向。
   const group = activeGroup(state)
   const groupNumber = activeGroupNumber(state)
-  const historyGroups = state.groups.filter((item) => item.id !== state.activeGroupId)
+  const historyGroups = state.groups
+    .filter((item) => item.id !== state.activeGroupId)
+    .sort((a, b) => b.createdAt - a.createdAt)
   const hasHistory = historyGroups.length > 0
   const groupTemplate = state.templates.find((item) => item.id === group?.request.templateId)
   const groupTemplateName =
@@ -1102,7 +1104,10 @@ export function Card(props: CardProps) {
             </div>
           ) : null}
 
-          {state.phase === 'done' && hasHistory ? doneHistory() : null}
+          {hasHistory &&
+          (state.phase === 'done' || state.phase === 'error' || state.phase === 'ready')
+            ? doneHistory()
+            : null}
 
           {state.phase === 'error' ? (
             <div className="dsh-po-empty" role="alert">
