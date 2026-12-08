@@ -410,6 +410,31 @@ test('DONE 的复制与替换在底部按钮区，主按钮是替换', async () 
   assert.ok(copy?.classList.contains('dsh-po-btn--primary') === false, '复制应为次按钮')
 })
 
+test('本次结果与历史组共用结果操作组：动作种类与位置保持不变', async () => {
+  await mountWithGroups(2, tZh)
+  const kinds = (root: ParentNode): (string | null)[] =>
+    [...root.querySelectorAll('[data-dsh-po-action]')].map((node) =>
+      node.getAttribute('data-dsh-po-action'),
+    )
+
+  // 当前结果：复制/替换仍在底部按钮区，继续优化仍在结果动作行。
+  const footer = document.querySelector('.dsh-po-card__footer')
+  assert.ok(footer !== null, '应有底部按钮区')
+  assert.deepEqual(kinds(footer), ['copy', 'replace'], '底部应承载复制与替换')
+  const resultRow = document.querySelector('.dsh-po-compare__result > .dsh-po-actions')
+  assert.ok(resultRow !== null, '结果区应有动作行')
+  assert.deepEqual(kinds(resultRow), ['continueOptimize'], '结果动作行应只有继续优化')
+
+  // 历史组：只有复制，且仍是文本按钮。
+  const details = document.querySelector<HTMLDetailsElement>('#dsh-po-history')
+  assert.ok(details !== null, '应有历史区')
+  const entry = details.querySelector('.dsh-po-history')
+  assert.ok(entry !== null, '应有历史组条目')
+  assert.deepEqual(kinds(entry), ['copy'], '历史组只提供复制')
+  const historyCopy = entry.querySelector('[data-dsh-po-action="copy"]')
+  assert.ok(historyCopy?.classList.contains('dsh-po-btn--text') === true, '历史复制应是文本按钮')
+})
+
 test('复制写入当前选中版本全文并回显已复制', async () => {
   const clipboard = stubClipboard()
   try {
