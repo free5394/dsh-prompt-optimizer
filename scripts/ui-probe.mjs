@@ -26,6 +26,7 @@ const TEXT = readTextTable({
   stop: '停止',
   running: '仍在生成…',
   done: '已完成',
+  emptyToast: '请在输入内容之后重试',
 })
 
 const OPTIMIZE_PATH = '**/dsh-prompt-optimizer/optimize'
@@ -77,6 +78,32 @@ async function dismissDialogs() {
 }
 
 try {
+  // 确定性 SSE 回包：本探针校验的是卡片界面契约（组/版本/历史/停止），不该依赖宿主是否
+  // 配了模型。停止那一轮要验「在途可停」，会临时撤掉它再挂回去。
+  const successRoute = async (route) => {
+    let body = {}
+    try {
+      body = route.request().postDataJSON() ?? {}
+    } catch {
+      body = {}
+    }
+    const text = `优化后的提示词（界面探针模拟）：${String(body.prompt ?? '').slice(0, 40)}`
+    const sse = [
+      `event: start\ndata: ${JSON.stringify({ requestId: 'probe_1', templateId: body.templateId, mode: body.mode, model: { provider: 'probe', model: 'mock' } })}\n\n`,
+      `event: delta\ndata: ${JSON.stringify({ requestId: 'probe_1', text })}\n\n`,
+      `event: done\ndata: ${JSON.stringify({ requestId: 'probe_1', text, durationMs: 1 })}\n\n`,
+    ].join('')
+    await route.fulfill({
+      status: 200,
+      contentType: 'text/event-stream; charset=utf-8',
+      body: sse,
+    })
+  }
+  // 要验真实模型联调时设 UI_PROBE_REAL_MODEL=1，全程不打桩。
+  if (process.env.UI_PROBE_REAL_MODEL !== '1') {
+    await page.route(OPTIMIZE_PATH, successRoute)
+  }
+
   await page.goto(baseUrl, { waitUntil: 'networkidle' })
   await dismissDialogs()
 
@@ -124,7 +151,11 @@ try {
     .innerText()
     .catch(() => null)
   evidence.emptyVisible = await page.locator('[data-dsh-po-card] [data-dsh-po-empty]').count()
-  evidence.detailsOpen = await page.locator('[data-dsh-po-history]').evaluate((el) => el.open)
+  // 历史区只在 DONE 且已有历史组时渲染；刚打开时可能还没有，缺元素按 null 记，不能等到超时。
+  evidence.detailsOpen = await page
+    .locator('[data-dsh-po-history]')
+    .evaluate((el) => el.open)
+    .catch(() => null)
   evidence.overlayProbeCount = await page.locator('[data-dsh-po-overlay-probe]').count()
   evidence.errorTextVisible = await page.locator('[data-dsh-po-error]').count()
 
@@ -158,13 +189,13 @@ try {
   )
 
   // 错误分支：拦下 optimize 请求返回 400，确认卡片显示错误文案而不是卡在生成中。
-  await page.route(OPTIMIZE_PATH, (route) =>
+  const failRoute = (route) =>
     route.fulfill({
       status: 400,
       contentType: 'application/json',
       body: JSON.stringify({ code: 'E_BAD_REQUEST', message: '界面探针注入的失败' }),
-    }),
-  )
+    })
+  await page.route(OPTIMIZE_PATH, failRoute)
   await entry.first().click()
   await page.waitForSelector('[data-dsh-po-card]', { timeout: 10_000 })
   await maybeStart()
@@ -180,30 +211,27 @@ try {
     .innerText()
     .catch(() => null)
   await page.screenshot({ path: resolve(outDir, 'card-error.png'), fullPage: true })
-  await page.unroute(OPTIMIZE_PATH)
+  // 只撤掉 400 这条覆盖，让上面注册的确定性 SSE 重新接管；全撤会把成功路径也撤掉。
+  await page.unroute(OPTIMIZE_PATH, failRoute)
   await page.getByRole('button', { name: TEXT.close, exact: true }).last().click()
   await page.waitForTimeout(300)
 
-  // 空草稿态：清空输入框后重新打开，确认空态文案与禁用的开始按钮。
+  // 空草稿态：清空输入框后点入口只弹 toast，不打开卡片（06 §2，EMPTY 相位已移除）。
   await editor.click()
   await page.keyboard.press('Control+A')
   await page.keyboard.press('Backspace')
   await page.waitForTimeout(300)
   await entry.first().click()
-  await page.waitForSelector('[data-dsh-po-card]', { timeout: 10_000 })
-  await page.waitForTimeout(400)
-  evidence.emptyStateVisible = await page.locator('[data-dsh-po-card] [data-dsh-po-empty]').count()
-  evidence.emptyStateText = await page
-    .locator('[data-dsh-po-card] [data-dsh-po-empty]')
+  // 等 toast 文案出现（卡片本就是不该出现的，等卡片只会等成超时）。
+  evidence.emptyToastText = await page
+    .getByText(TEXT.emptyToast, { exact: true })
+    .first()
     .innerText()
     .catch(() => null)
-  evidence.emptyStartDisabled = await page
-    .getByRole('button', { name: TEXT.start, exact: true })
-    .isDisabled()
-    .catch(() => null)
+  evidence.cardAfterEmptyClick = await page.locator('[data-dsh-po-card]').count()
   await page.screenshot({ path: resolve(outDir, 'card-empty.png'), fullPage: true })
-  await page.keyboard.press('Escape')
-  await page.waitForTimeout(200)
+  // 点入口不打开卡片，Esc 无处可关；等 toast 自行消失即可，不按 Esc 免得关掉别的东西。
+  await page.waitForTimeout(3200)
 
   // 优化组 / 版本链 / 历史区 / 停止横幅（PR #46 回归，对应规格 06 §4）。
   await editor.click()
@@ -237,9 +265,9 @@ try {
   const waitDone = () =>
     page.waitForFunction(
       (doneText) =>
-        document
-          .querySelector('[data-dsh-po-card] [data-dsh-po-status]')
-          ?.textContent?.includes(doneText) === true,
+        [...document.querySelectorAll('[data-dsh-po-card] [data-dsh-po-status]')].some(
+          (node) => node.textContent?.includes(doneText) === true,
+        ),
       TEXT.done,
       { timeout: 120_000 },
     )
@@ -261,8 +289,9 @@ try {
       .innerText()
       .catch(() => null)
 
-  // 1) 首次优化产出 v1（单版本不显示版本条）。
-  await maybeStart()
+  // 1) 首次优化产出 v1（单版本不显示版本条）。卡片打开时会自动跑一次并已到 DONE，
+  //    所以这里只按一次「开始优化」新建一组，用组标题与版本条数量核对。
+  await page.getByRole('button', { name: TEXT.start, exact: true }).last().click()
   await waitLeaveDone()
   await waitDone()
   evidence.groupFirstTitle = await currentGroupTitle()
@@ -292,13 +321,17 @@ try {
   evidence.selectedAfterSwitch = await selectedVersionLabel()
 
   // 4) 继续优化运行中：组号应为当前组（1）而非下一组（2）；停止后显示「已停止」横幅、版本保留。
+  //    这里换成一个永不回包的桩：要验的是「在途可停」，秒回的 SSE 或本机没模型时秒失败的真请求
+  //    都点不到「停止」。桩只要不 fulfill/abort 就一直挂着，客户端 abort 时它自行失效。
+  const pendingRoute = () => new Promise(() => {})
+  await page.unroute(OPTIMIZE_PATH, successRoute)
+  await page.route(OPTIMIZE_PATH, pendingRoute)
   await page.getByRole('button', { name: TEXT.continueOptimize, exact: true }).click()
   await page.waitForSelector('#dsh-po-iterate-direction', { timeout: 10_000 })
   await page.fill('#dsh-po-iterate-direction', '再压缩一版')
   await page.getByRole('button', { name: TEXT.iterateConfirm, exact: true }).click()
-  await waitLeaveDone()
   let runningTitle = null
-  for (let attempt = 0; attempt < 40; attempt += 1) {
+  for (let attempt = 0; attempt < 60; attempt += 1) {
     if ((await statusText()).includes(TEXT.running)) {
       runningTitle = await currentGroupTitle()
       break
@@ -307,6 +340,13 @@ try {
   }
   evidence.runningTitle = runningTitle
   await page.screenshot({ path: resolve(outDir, 'card-running.png'), fullPage: true })
+  await page
+    .getByRole('button', { name: TEXT.stop, exact: true })
+    .waitFor({ state: 'visible', timeout: 15_000 })
+    .catch(() => undefined)
+  evidence.stopVisibleWhileRunning = await page
+    .getByRole('button', { name: TEXT.stop, exact: true })
+    .count()
   await page.getByRole('button', { name: TEXT.stop, exact: true }).click()
   await waitDone()
   await page.waitForTimeout(400)
@@ -318,8 +358,9 @@ try {
   evidence.versionCountAfterStop = await page.locator('[data-dsh-po-versions] button').count()
   await page.screenshot({ path: resolve(outDir, 'card-stopped.png'), fullPage: true })
 
-  // 5) 新建第二组：历史区出现，组号变 2。
-  await maybeStart()
+  // 5) 新建第二组：历史区出现，组号变 2。停止后回到 DONE 态，需先点底部「开始优化」。
+  await page.route(OPTIMIZE_PATH, successRoute)
+  await page.getByRole('button', { name: TEXT.start, exact: true }).last().click()
   await waitLeaveDone()
   await waitDone()
   evidence.secondGroupTitle = await currentGroupTitle()
