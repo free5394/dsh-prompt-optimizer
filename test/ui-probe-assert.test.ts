@@ -12,9 +12,24 @@ function passEvidence(): OptimizeEvidence {
   return {
     countdownVisible: true,
     startVisibleInCountdown: false,
+    countdownTemplateDisabled: true,
+    countdownFooterButtons: ['停止'],
     doneText: '改写后的提示词全文',
     actions: ['复制', '替换', '继续优化'],
+    footerButtons: ['开始优化'],
+    originalCollapsed: true,
+    originalReadonly: true,
+    doneEditable: true,
+    editApplied: true,
     clipboardMatchesResult: true,
+    clipboardMatchesEdited: true,
+    iterateTemplateOptionCount: 1,
+    iterateTemplateDisabled: true,
+    iterateFooterButtons: ['提交'],
+    iterateClosedStaysDone: true,
+    resultStillEdited: true,
+    errorFooterButtons: ['开始优化'],
+    errorTemplateDisabled: false,
     composerMatchesResult: true,
     cardAfterClose: 0,
     cardAfterAbort: 0,
@@ -42,6 +57,77 @@ test('倒计时里出现「开始优化」→ 失败', () => {
   })
   assert.equal(result.ok, false)
   assert.ok(result.failures.some((one) => one.includes('只有「停止」')))
+})
+
+test('DONE 底部出现「关闭」→ 失败', () => {
+  const result = evaluateOptimizeEvidence({
+    ...passEvidence(),
+    footerButtons: ['开始优化', '关闭'],
+  })
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('底部不应出现')))
+})
+
+test('倒计时模板未禁用 → 失败', () => {
+  const result = evaluateOptimizeEvidence({
+    ...passEvidence(),
+    countdownTemplateDisabled: false,
+  })
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('模板选择器应禁用')))
+})
+
+test('原始提示词未默认折叠 → 失败', () => {
+  const result = evaluateOptimizeEvidence({
+    ...passEvidence(),
+    originalCollapsed: false,
+  })
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('默认折叠')))
+})
+
+test('结果不可编辑或编辑未生效 → 失败', () => {
+  const result = evaluateOptimizeEvidence({
+    ...passEvidence(),
+    doneEditable: false,
+    editApplied: false,
+  })
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('可编辑 textarea')))
+  assert.ok(result.failures.some((one) => one.includes('就地编辑未生效')))
+})
+
+test('继续优化界面模板项数不为 1 或底部多出动作 → 失败', () => {
+  const result = evaluateOptimizeEvidence({
+    ...passEvidence(),
+    iterateTemplateOptionCount: 2,
+    iterateFooterButtons: ['提交', '取消'],
+  })
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('只有 1 项')))
+  assert.ok(result.failures.some((one) => one.includes('底部应只有')))
+})
+
+test('关闭继续优化界面后离开 DONE 或丢掉编辑 → 失败', () => {
+  const result = evaluateOptimizeEvidence({
+    ...passEvidence(),
+    iterateClosedStaysDone: false,
+    resultStillEdited: false,
+  })
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('仍停在 DONE')))
+  assert.ok(result.failures.some((one) => one.includes('编辑内容丢失')))
+})
+
+test('错误态底部不是唯一「开始优化」或模板被锁 → 失败', () => {
+  const result = evaluateOptimizeEvidence({
+    ...passEvidence(),
+    errorFooterButtons: ['重试'],
+    errorTemplateDisabled: true,
+  })
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('错误态底部应只有')))
+  assert.ok(result.failures.some((one) => one.includes('错误态模板不应被锁')))
 })
 
 test('DONE 结果为空 → 失败', () => {
@@ -108,4 +194,31 @@ test('没有 optimize 的 200 响应 → 失败', () => {
   })
   assert.equal(result.ok, false)
   assert.ok(result.failures.some((one) => one.includes('optimize')))
+})
+
+test('倒计时底部按钮缺失 → 失败', () => {
+  const result = evaluateOptimizeEvidence({
+    ...passEvidence(),
+    countdownFooterButtons: [],
+  })
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('倒计时底部应只有')))
+})
+
+test('DONE 底部多出按钮 → 失败', () => {
+  const result = evaluateOptimizeEvidence({
+    ...passEvidence(),
+    footerButtons: ['开始优化', '关闭'],
+  })
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('DONE 底部应只有')))
+})
+
+test('继续优化界面底部多出按钮 → 失败', () => {
+  const result = evaluateOptimizeEvidence({
+    ...passEvidence(),
+    iterateFooterButtons: ['提交', '取消'],
+  })
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('继续优化界面底部应只有')))
 })

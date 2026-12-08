@@ -39,6 +39,7 @@ export function Tooltip({ label, anchor, visible }: TooltipProps) {
     <div
       className="dsh-po-tooltip"
       role="tooltip"
+      data-dsh-po-tooltip=""
       style={{ left: position.left, top: position.top, transform: 'translateY(-100%)' }}
     >
       {label}

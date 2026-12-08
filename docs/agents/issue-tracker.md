@@ -48,5 +48,5 @@ GitHub 的议题和 PR 共用一套编号，所以光写一个 `#42` 可能指�
 - **子工单**：一张作为 GitHub 子议题与地图关联的议题（见 **把一张议题设为某个父议题的子议题**）。子议题功能没启用时，把子议题加进地图正文里的任务列表，并在子议题正文最上面写 `Part of #<map>`。标签：`wayfinder:<type>`（`research`/`prototype`/`grilling`/`task`）。一旦认领，这张工单会指派给负责推进的开发者。
 - **阻塞**：见「约定」一节里的 **阻塞**。
 - **前沿查询**：列出地图下所有还没关闭的子议题（`gh issue list --state open`，范围限定在地图的子议题 / 任务列表），去掉有未关闭阻塞项的（见 **统计还没关闭的阻塞项**，或者 `Blocked by` 行里还有未关闭议题的）和已经有指派的；按地图顺序，最靠前的胜出。
-- **认领**：`gh issue edit <n> --add-assignee @me`，这是本次会话的第一次写入。
+- **认领**：`gh issue edit <n> --add-assignee "@me"`（PowerShell 会把裸 `@me` 当 splat 展开，必须加引号），这是本次会话的第一次写入。
 - **解决**：先用 `gh issue comment <n> --body "<answer>"` 写下答案，再用 `gh issue close <n>` 关闭，最后把一条上下文指针（要点 + 链接）追加到地图的 Decisions so far 一节。

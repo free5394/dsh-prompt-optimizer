@@ -606,9 +606,11 @@ export function Card(props: CardProps) {
    * 重渲染不重置。
    */
   const originalBlock = (
-    <details className="dsh-po-original">
+    <details className="dsh-po-original" data-dsh-po-original="">
       <summary className="dsh-po-card__label">{t('result.original')}</summary>
-      <pre className="dsh-po-preview dsh-po-preview--original">{state.snapshot.text}</pre>
+      <pre className="dsh-po-preview dsh-po-preview--original" data-dsh-po-original-text="">
+        {state.snapshot.text}
+      </pre>
     </details>
   )
   const statusText = (): string => {
@@ -699,14 +701,14 @@ export function Card(props: CardProps) {
   const resultBanner = (): ReactNode => {
     if (state.errorCode !== undefined) {
       return (
-        <div className="dsh-po-banner" role="alert">
+        <div className="dsh-po-banner" role="alert" data-dsh-po-banner="error">
           {t('error.banner')}
         </div>
       )
     }
     if (state.stopped === true) {
       return (
-        <div className="dsh-po-banner" role="status">
+        <div className="dsh-po-banner" role="status" data-dsh-po-banner="stopped">
           {t('state.stopped')}
         </div>
       )
@@ -729,11 +731,13 @@ export function Card(props: CardProps) {
   const heldCurrentGroup = () =>
     group === undefined ? null : (
       <div className="dsh-po-compare__result">
-        <div className="dsh-po-group-title">
+        <div className="dsh-po-group-title" data-dsh-po-group-title="">
           <span>
             {t('result.group')} · {t('result.groupLabel', { n: groupNumber })}
           </span>
-          <span className="dsh-po-status">{t('state.done')}</span>
+          <span className="dsh-po-status" data-dsh-po-status="done">
+            {t('state.done')}
+          </span>
         </div>
         {group.versions.length > 1 ? (
           <div
@@ -741,6 +745,7 @@ export function Card(props: CardProps) {
             role="group"
             aria-label={t('version.groupLabel')}
             aria-disabled="true"
+            data-dsh-po-versions=""
           >
             {group.versions.map((item) => (
               <button
@@ -775,6 +780,7 @@ export function Card(props: CardProps) {
         role="group"
         aria-label={t('version.groupLabel')}
         aria-disabled="true"
+        data-dsh-po-versions=""
       >
         {group.versions.map((item) => (
           <button
@@ -808,7 +814,7 @@ export function Card(props: CardProps) {
   /** DONE 态的历史区（折叠）；06 §4：位于结果区下方，按时间倒序。 */
   const doneHistory = () => (
     <div className="dsh-po-card__section">
-      <details id="dsh-po-history" className="dsh-po-details">
+      <details id="dsh-po-history" className="dsh-po-details" data-dsh-po-history="">
         <summary className="dsh-po-card__label">
           {t('history.title', { count: historyGroups.length })}
         </summary>
@@ -817,8 +823,8 @@ export function Card(props: CardProps) {
           const selected = historySelection[item.id] ?? item.selectedVersionId
           const selectedText = item.versions.find((entry) => entry.id === selected)?.text
           return (
-            <div key={item.id} className="dsh-po-history">
-              <div className="dsh-po-group-title">
+            <div key={item.id} className="dsh-po-history" data-dsh-po-history-group="">
+              <div className="dsh-po-group-title" data-dsh-po-group-title="">
                 <span>{t('result.groupLabel', { n: ordinal })}</span>
                 <button
                   type="button"
@@ -834,7 +840,12 @@ export function Card(props: CardProps) {
                   {t('history.restore')}
                 </button>
               </div>
-              <div className="dsh-po-versions" role="group" aria-label={t('version.groupLabel')}>
+              <div
+                className="dsh-po-versions"
+                role="group"
+                aria-label={t('version.groupLabel')}
+                data-dsh-po-versions=""
+              >
                 {item.versions.map((entry) => (
                   <button
                     key={entry.id}
@@ -859,11 +870,13 @@ export function Card(props: CardProps) {
               <p className="dsh-po-card__hint">
                 {t('history.versionCount', { count: item.versions.length })}
               </p>
-              <pre className="dsh-po-preview">{selectedText ?? ''}</pre>
+              <pre className="dsh-po-preview" data-dsh-po-result="">
+                {selectedText ?? ''}
+              </pre>
               <p className="dsh-po-card__hint">{t('history.readonly')}</p>
               {canSetDraft ? null : <p className="dsh-po-card__hint">{t('replace.manualPaste')}</p>}
               {/* 06 §4/§7：历史组结果右下角复制 + 替换，不提供继续优化。 */}
-              <div className="dsh-po-actions dsh-po-actions--result">
+              <div className="dsh-po-actions dsh-po-actions--result" data-dsh-po-actions="">
                 <ResultActions
                   actions={[
                     {
@@ -925,11 +938,14 @@ export function Card(props: CardProps) {
         onClick={(event) => event.stopPropagation()}
       >
         <div className="dsh-po-card__header">
-          <span className="dsh-po-card__title">{t('card.title')}</span>
+          <span className="dsh-po-card__title" data-dsh-po-card-title="">
+            {t('card.title')}
+          </span>
           <button
             type="button"
             className="dsh-po-card__close"
             aria-label={t('card.close')}
+            data-dsh-po-action="closeCard"
             onClick={close}
           >
             ×
@@ -943,6 +959,7 @@ export function Card(props: CardProps) {
             <select
               id="dsh-po-template"
               className="dsh-po-select"
+              data-dsh-po-template=""
               value={state.templateId}
               // ERROR 不锁：错误态收不到结果，让人先换个模板再试才有意义（06-ui §3）。
               disabled={!canStart(state) || grouped.length === 0}
@@ -985,7 +1002,7 @@ export function Card(props: CardProps) {
           )}
 
           {state.phase === 'ready' ? (
-            <div className="dsh-po-empty">
+            <div className="dsh-po-empty" data-dsh-po-empty="">
               <p className="dsh-po-card__hint">{t('state.ready')}</p>
             </div>
           ) : null}
@@ -1009,10 +1026,12 @@ export function Card(props: CardProps) {
 
           {generating ? (
             <div className="dsh-po-card__section">
-              <div className="dsh-po-group-title">
+              <div className="dsh-po-group-title" data-dsh-po-group-title="">
                 {/* 新建组用 pendingGroupNumber；iterate 追加版本不建组，用当前组号。 */}
                 <span>{t('state.runningGroup', { n: runningGroupNumber })}</span>
-                <span className="dsh-po-status">{statusText()}</span>
+                <span className="dsh-po-status" data-dsh-po-status="running">
+                  {statusText()}
+                </span>
               </div>
               {/* new-group 运行期旧当前组原地不动（#64）：仍渲染在「当前」位，不搬进历史。 */}
               {pendingNewGroup ? heldCurrentGroup() : disabledVersionBar()}
@@ -1020,6 +1039,7 @@ export function Card(props: CardProps) {
                 ref={resultRef}
                 className="dsh-po-preview dsh-po-preview--result"
                 aria-live="polite"
+                data-dsh-po-result=""
               >
                 {preview.length > 0 ? preview : t('state.waiting')}
               </pre>
@@ -1028,17 +1048,19 @@ export function Card(props: CardProps) {
           ) : null}
 
           {state.phase === 'done' ? (
-            <div className="dsh-po-card__section dsh-po-compare">
+            <div className="dsh-po-card__section dsh-po-compare" data-dsh-po-compare="">
               {resultBanner()}
               {/* 06 §4：永远上下两块，原始在上（可折叠），当前选中版本在下。 */}
               {originalBlock}
-              <div className="dsh-po-compare__divider" />
+              <div className="dsh-po-compare__divider" data-dsh-po-compare-divider="" />
               <div className="dsh-po-compare__result">
-                <div className="dsh-po-group-title">
+                <div className="dsh-po-group-title" data-dsh-po-group-title="">
                   <span>
                     {t('result.group')} · {t('result.groupLabel', { n: groupNumber })}
                   </span>
-                  <span className="dsh-po-status">{t('state.done')}</span>
+                  <span className="dsh-po-status" data-dsh-po-status="done">
+                    {t('state.done')}
+                  </span>
                 </div>
                 <p className="dsh-po-card__hint">
                   {t('result.params', {
@@ -1052,6 +1074,7 @@ export function Card(props: CardProps) {
                     className="dsh-po-versions"
                     role="group"
                     aria-label={t('version.groupLabel')}
+                    data-dsh-po-versions=""
                   >
                     {group.versions.map((item) => {
                       const base = versionBaseNumber(item.baseVersionId)
@@ -1084,6 +1107,7 @@ export function Card(props: CardProps) {
                 <textarea
                   className="dsh-po-preview dsh-po-preview--result dsh-po-preview--editable"
                   aria-label={t('result.editLabel')}
+                  data-dsh-po-result=""
                   value={version?.text ?? ''}
                   onChange={(event) => dispatch({ type: 'edit', text: event.target.value })}
                   onKeyDown={onResultKeyDown}
@@ -1097,7 +1121,7 @@ export function Card(props: CardProps) {
                   <p className="dsh-po-card__hint">{t('replace.manualPaste')}</p>
                 )}
                 {/* 06 §4：复制/替换/继续优化固定结果右下角，跟随当前显示版本。 */}
-                <div className="dsh-po-actions dsh-po-actions--result">
+                <div className="dsh-po-actions dsh-po-actions--result" data-dsh-po-actions="">
                   <ResultActions actions={resultActions()} />
                 </div>
               </div>
@@ -1110,7 +1134,7 @@ export function Card(props: CardProps) {
             : null}
 
           {state.phase === 'error' ? (
-            <div className="dsh-po-empty" role="alert">
+            <div className="dsh-po-empty" role="alert" data-dsh-po-error="">
               <p className="dsh-po-empty__title">{t('state.error')}</p>
               <p className="dsh-po-error-text">
                 {t(ERROR_I18N_KEY[state.errorCode ?? 'E_INTERNAL'] ?? 'error.internal', {
@@ -1133,6 +1157,7 @@ export function Card(props: CardProps) {
                 <div
                   className="dsh-po-modal"
                   role="presentation"
+                  data-dsh-po-modal=""
                   onClick={(event) => {
                     // 点遮罩只关闭模态框，停留 DONE（规格 06 §14）。
                     if (event.target === event.currentTarget) setIterateOpen(false)
@@ -1172,6 +1197,7 @@ export function Card(props: CardProps) {
                         type="button"
                         className="dsh-po-card__close"
                         aria-label={t('action.close')}
+                        data-dsh-po-action="closeIterate"
                         onClick={() => setIterateOpen(false)}
                       >
                         ×
@@ -1194,6 +1220,7 @@ export function Card(props: CardProps) {
                       <select
                         id="dsh-po-iterate-template"
                         className="dsh-po-select"
+                        data-dsh-po-iterate-template=""
                         value={iterateTemplateValue}
                         disabled
                       >
@@ -1212,6 +1239,7 @@ export function Card(props: CardProps) {
                         id="dsh-po-iterate-direction"
                         ref={iterateDirectionRef}
                         className="dsh-po-input"
+                        data-dsh-po-iterate-direction=""
                         rows={3}
                         maxLength={MAX_DIRECTION_CHARS}
                         value={iterateDirection}
@@ -1245,6 +1273,7 @@ export function Card(props: CardProps) {
                       <button
                         type="button"
                         className="dsh-po-btn dsh-po-btn--primary"
+                        data-dsh-po-action="iterateSubmit"
                         disabled={!canConfirmIterate}
                         onClick={() => void continueOptimize()}
                       >
@@ -1258,7 +1287,9 @@ export function Card(props: CardProps) {
             : null}
         </div>
         {/* 底部不设【关闭】：关闭只走头部 X / Esc / 点卡片外 / 再点入口（FR-02、AC-51）。 */}
-        <div className="dsh-po-card__footer">{footerActions()}</div>
+        <div className="dsh-po-card__footer" data-dsh-po-footer="">
+          {footerActions()}
+        </div>
       </div>
     </>,
     document.body,

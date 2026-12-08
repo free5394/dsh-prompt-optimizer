@@ -1,6 +1,6 @@
 # 贡献指南
 
-<!-- gate-counts: gates=14 probes=78 steps=6 -->
+<!-- gate-counts: gates=16 probes=84 steps=6 -->
 
 面向人类开发者的入口。规格写在 `docs/specs/`，实施计划写在 `docs/plans/`，工程规范由 `AGENTS.md` 统一约束。
 
@@ -29,6 +29,15 @@ pnpm install
 ```
 
 装完再跑门禁。同理，worktree 里也不共享 `.scratch/`、`dist/`、`.husky/_`（钩子由 `pnpm install` 的 `prepare` 重新生成）。
+
+**开工前先把 worktree 快进到 `origin/main`。** worktree 的检出点是创建那一刻的 `main`，之后 `main` 再往前走，worktree 不会自己跟上——读到的是旧树。2026-12-08 就是这样读了落后 30 个提交的 `Card.tsx`，半小时后才发现白读一遍。装依赖后、动手前先做这一步：
+
+```sh
+git fetch origin
+git merge --ff-only origin/main
+```
+
+`--ff-only` 是关键：分支上已有本地提交时它会显式失败，这时停下来确认，不要改用 `git rebase` 或 `git reset` 去凑——改写历史是另一件事，得单独决定。要让 worktree 与 `main` 脱钩（长期特性分支），就跳过这一步，改用 `git show origin/main:<path>` 读最新版本。
 
 装好后一律走 `pnpm run` / `pnpm exec`，不要用 `npx`：worktree 的上级目录里可能有别人的 `node_modules`，`npx` 会解析到错误位置（实测报 `MODULE_NOT_FOUND`）。例如格式化用 `pnpm exec prettier --write <file>`，不要用 `npx prettier`。
 
@@ -142,6 +151,8 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 | `check-docs-counts.mjs`           | 顶部 `<!-- gate-counts -->` 块的三个数字 == `package.json` 的 lint 链条数、`verify` 步数与 `scripts/quality-probe.mjs` 的 `check(` 条数                                                                                                                                               | 计数漂移，只能靠人眼发现                                                                                                                                           |
 | `check-jsdom-preload.mjs`         | 测试命令都带 `--import ./test/jsdom.ts`；import 了 `react`/`react-dom` 的测试文件必须同时 import `./jsdom.ts` 且位置在前                                                                                                                                                              | React 退回 IE9 `propertychange` polyfill，测试仍绿但每次输入刷 `attachEvent` 报错，dot reporter 还会把噪音吞掉                                                     |
 | `check-commented-code.mjs`        | `src/`、`test/`、`scripts/` 的块注释里不得出现断言调用、`expect` 括号、箭头函数、孤立的收尾括号行；示例行尾写 `check-commented-code: allow` 放行                                                                                                                                      | 注释对 tsc/oxlint/prettier 都是惰性的；实测四行测试残片躺在块注释里，六层门禁全绿，只由评审人眼发现                                                                |
+| `check-probe-route.mjs`           | `scripts/ui-*.mjs` 里 `page.route`/`page.unroute` 的 pattern 必须是绝对 URL 或以 `**` 开头的 glob；变量形式解析同文件 `const` 定义再判                                                                                                                                                | Playwright 对裸路径静默不命中，注入的响应从未出现而探针全绿（2026-12-08 实测：改成 `**/…` 前真实 `E_MODEL_FAILED` 直接回到页面）                                   |
+| `check-probe-selectors.mjs`       | `scripts/ui-*.mjs` 里 `locator` / `querySelector` / `querySelectorAll` / `waitForSelector` 的字符串实参不得含 `.dsh-po-` 类名选择器；`#dsh-po-config-*` 这类 id 放行（`<label htmlFor>` 绑定）                                                                                        | 探针按类名定位，改一个 BEM 修饰符就让证据指向空气，失败只报「找不到」；`data-dsh-po-*` 锚点见 `GLOSSARY.md`「探针锚点」                                            |
 | `check-commit-scope.mjs`          | `.husky/commit-msg` 钩子（不进 lint 链）：`docs` 类提交不得含 `test/**`、`src/**`，`test` 类不得含 `docs/**`、`src/**`，删除与改名同样判（`--no-renames`）；回放、Merge、复合类主题放行                                                                                               | 提交信息没有任何门禁看得见；实测 `docs(spec)` 提交夹带一行测试断言，全靠评审读 diff 才发现                                                                         |
 
 ## 门禁自检
@@ -168,26 +179,26 @@ $env:DSH_UI_URL="http://127.0.0.1:3099/?token=<TOKEN>"; pnpm run verify:ui
 Get-NetTCPConnection -LocalPort 3099 -State Listen | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }
 ```
 
-`scripts/ui-*.mjs` 用本机浏览器打开真实宿主页面做验收，不进发布产物，也不进 `verify`（CI 上没有宿主与浏览器）。但**改过 `src/client/**` 的推送必须过 `verify:ui`**：
+`scripts/ui-*.mjs` 用本机浏览器打开真实宿主页面做验收，不进发布产物，也不进 `verify`（CI 上没有宿主与浏览器）。但**改过 `src/client/**`、`scripts/ui-*.mjs` 或 `scripts/ui-probe-assert.ts` 的推送必须过 `verify:ui`**：
 
 ```bash
 pnpm run build
-dsh plugin --profile po-web add .
-dsh --profile po-web --port 3099 --no-open
+dsh plugin --profile po-<worktree 后缀> add .
+dsh --profile po-<worktree 后缀> --port 3099 --no-open
 DSH_UI_URL="http://127.0.0.1:3099/?token=<TOKEN>" pnpm run verify:ui
 ```
 
 **后台起宿主时拿不到 token**：`?token=` 只在 `dsh` 的启动横幅里出现一次，横幅走 stdout，被后台任务的日志吞掉就再也拿不到。把 stdout 重定向到文件再读：
 
 ```pwsh
-Start-Process -FilePath node.exe -ArgumentList '…\dsh\lib\bin.js','--profile','po-web','--port','3099','--no-open' -RedirectStandardOutput .scratch/host3099.log
+Start-Process -FilePath node.exe -ArgumentList '…\dsh\lib\bin.js','--profile','po-<worktree 后缀>','--port','3099','--no-open' -RedirectStandardOutput .scratch/host3099.log
 Select-String -Path .scratch/host3099.log -Pattern 'token='
 ```
 
 token 由宿主的 `processLaunchToken()` 现生成、只写进横幅与 `authenticatedUrl()`，**没有配置文件可查**——不要在 `node_modules` 里搜它的来源（2026-12-08 实测白搜一轮）。前台交互 shell 里起宿主会被后续 `pre-push` 卡住，自动化一律走后台 + 重定向。
 
-- `pre-push` 的 `scripts/pre-push-ui-guard.ts` 用 `merge-base HEAD origin/main` 判改动面：命中 `src/client/**` 且没有 `DSH_UI_URL` 时**拒绝推送**；确无宿主可用时 `DSH_UI_SKIP=1` 才放行，并在 PR 描述里写明「ui-probe 未跑」及原因。
-- **worktree 里这条路径同样成立**：`add .` 装的就是当前 worktree 的构建产物，先 `pnpm run build` 再 `add`，profile 用独立名字（`po-web`），别和 3080 上跑着的宿主抢同一份安装。跑完 `dsh plugin --profile po-web remove` 收口，避免下个 worktree 的构建混进同一个 profile。
+- `pre-push` 的 `scripts/pre-push-ui-guard.ts` 用 `merge-base HEAD origin/main` 判改动面：命中 `src/client/**`、`scripts/ui-*.mjs`、`scripts/ui-probe-assert.ts` 或 `test/ui-probe-assert.test.ts`，且没有 `DSH_UI_URL` 时**拒绝推送**；确无宿主可用时 `DSH_UI_SKIP=1` 才放行，并在 PR 描述里写明「ui-probe 未跑」及原因。
+- **worktree 里这条路径同样成立**：`add .` 装的就是当前 worktree 的构建产物，先 `pnpm run build` 再 `add`。profile 必须按 worktree 取名（`po-<worktree 后缀>`，例如 `po-65`），不要共用 `po-web`——共用会把上一个 worktree 的构建当成当前产物验收。跑完 `dsh plugin --profile po-<worktree 后缀> remove` 收口。
 - `verify:ui` = `build` + `ui-optimize-probe` + `ui-probe-assert` 判定。探针只负责记录证据，**退出码由断言决定**（`scripts/ui-probe-assert.ts`）：首次打开无倒计时、倒计时里冒出「开始优化」、结果为空或结果动作行缺「复制」「替换」「继续优化」、复制/替换不一致、关闭或中止后卡片仍在、空草稿打开卡片或缺少提示语、optimize 非 200，任一成立即 1。证据写到 `.scratch/ui-probe/verify-<sha>/evidence.json`。
 - 手工逐项验收仍用原命令：
 

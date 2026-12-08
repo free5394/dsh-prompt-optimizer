@@ -65,6 +65,8 @@ const bins = {
   jsdomPreloadGate: join(repoRoot, 'scripts', 'check-jsdom-preload.mjs'),
   commentedCodeGate: join(repoRoot, 'scripts', 'check-commented-code.mjs'),
   commitScopeGate: join(repoRoot, 'scripts', 'check-commit-scope.mjs'),
+  probeRouteGate: join(repoRoot, 'scripts', 'check-probe-route.mjs'),
+  probeSelectorGate: join(repoRoot, 'scripts', 'check-probe-selectors.mjs'),
 }
 
 function run(bin, args) {
@@ -1150,6 +1152,66 @@ function main() {
     '块注释检查在扫描根缺失时报错',
     missingRun.status !== 0 && /扫描根 test\//.test(missingRun.output),
     `exit=${missingRun.status}`,
+  )
+
+  // 探针路由 pattern：裸路径不会命中任何请求，注入的响应从没出现，探针却全绿——
+  // 这条只能靠静态检查咬住，因为失败形态是「什么都没发生」。
+  const probeRouteRoot = (name, content) => {
+    const dir = join(workDir, name)
+    mkdirSync(join(dir, 'scripts'), { recursive: true })
+    writeFileSync(join(dir, 'scripts', 'ui-fixture.mjs'), content, 'utf8')
+    return run(bins.probeRouteGate, ['--root', dir])
+  }
+
+  const branchPath = probeRouteRoot(
+    'probe-route-bare',
+    "const OPTIMIZE_PATH = '/dsh-prompt-optimizer/optimize'\nexport const path = OPTIMIZE_PATH\nawait page.route(OPTIMIZE_PATH, () => {})\n",
+  )
+  check(
+    '探针路由检查拦下「变量里的裸路径」',
+    branchPath.status !== 0 && /ui-fixture\.mjs/.test(branchPath.output),
+    `exit=${branchPath.status}`,
+  )
+
+  const globPath = probeRouteRoot(
+    'probe-route-glob',
+    "const OPTIMIZE_PATH = '**/dsh-prompt-optimizer/optimize'\nexport const path = OPTIMIZE_PATH\nawait page.route(OPTIMIZE_PATH, () => {})\nawait page.route('http://127.0.0.1/x', () => {})\n",
+  )
+  check('探针路由检查放行 glob 与绝对 URL', globPath.status === 0, `exit=${globPath.status}`)
+
+  const probeRouteReal = run(bins.probeRouteGate, [])
+  check('探针路由检查放行真实仓库', probeRouteReal.status === 0, `exit=${probeRouteReal.status}`)
+
+  // 探针选择器：类名定位会在改 BEM 修饰符时静默失配，探针照样跑完、证据却指向空气。
+  // 例外是 `#dsh-po-config-*`——它是 `<label htmlFor>` 的绑定目标，改名是显式改动。
+  const probeSelectorRoot = (name, content) => {
+    const dir = join(workDir, name)
+    mkdirSync(join(dir, 'scripts'), { recursive: true })
+    writeFileSync(join(dir, 'scripts', 'ui-fixture.mjs'), content, 'utf8')
+    return run(bins.probeSelectorGate, ['--root', dir])
+  }
+
+  const classSelector = probeSelectorRoot(
+    'probe-selector-class',
+    "await page.locator('.dsh-po-actions--result button').click()\ndocument.querySelector('pre.dsh-po-preview--original')\n",
+  )
+  check(
+    '探针选择器检查拦下类名定位',
+    classSelector.status !== 0 && /ui-fixture\.mjs:1/.test(classSelector.output),
+    `exit=${classSelector.status}`,
+  )
+
+  const anchorSelector = probeSelectorRoot(
+    'probe-selector-anchor',
+    "await page.locator('[data-dsh-po-actions] button').click()\ndocument.querySelector('#dsh-po-config-modelOverride')\n",
+  )
+  check('探针选择器检查放行锚点与 id', anchorSelector.status === 0, `exit=${anchorSelector.status}`)
+
+  const probeSelectorReal = run(bins.probeSelectorGate, [])
+  check(
+    '探针选择器检查放行真实仓库',
+    probeSelectorReal.status === 0,
+    `exit=${probeSelectorReal.status}`,
   )
 }
 

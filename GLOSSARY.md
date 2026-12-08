@@ -90,6 +90,12 @@ _Avoid_: 组装、拼接、模板填充。
 
 _Avoid_: 测试、自检、健康检查（那指整体状态）。
 
+## 探针锚点（Probe anchor）
+
+界面上给 `scripts/ui-*.mjs` 定位用的 `data-dsh-po-*` 属性：结构锚点（`data-dsh-po-card`、`data-dsh-po-actions`）无值，动作锚点（`data-dsh-po-action="replace"`）取动作名。它是产品标记的一部分，不是测试专用的旁路——类名会随样式调整改名，锚点只在结构真的变了时才动。设置页的 `#dsh-po-config-*` 是另一条路：那里 id 被 `<label htmlFor>` 绑定，测试直接用 id。
+
+_Avoid_: 测试钩子、选择器、data 属性。
+
 ## 错误码（ErrorCode）
 
 七类可枚举的失败原因（`src/shared/api.ts` 的 `ErrorCode`），映射到 HTTP 状态、i18n 文案与是否可重试三张表（`src/shared/errors.ts`）。

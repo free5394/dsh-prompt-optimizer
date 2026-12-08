@@ -17,9 +17,24 @@ export interface ProbeResponse {
 export interface OptimizeEvidence {
   countdownVisible?: boolean
   startVisibleInCountdown?: boolean
+  countdownTemplateDisabled?: boolean
+  countdownFooterButtons?: string[]
   doneText?: string
   actions?: string[]
+  footerButtons?: string[]
+  originalCollapsed?: boolean
+  originalReadonly?: boolean
+  doneEditable?: boolean
+  editApplied?: boolean
   clipboardMatchesResult?: boolean
+  clipboardMatchesEdited?: boolean
+  iterateTemplateOptionCount?: number
+  iterateTemplateDisabled?: boolean
+  iterateFooterButtons?: string[]
+  iterateClosedStaysDone?: boolean
+  resultStillEdited?: boolean
+  errorFooterButtons?: string[]
+  errorTemplateDisabled?: boolean
   composerMatchesResult?: boolean
   cardAfterClose?: number
   cardAfterAbort?: number
@@ -38,6 +53,18 @@ const RESULT_ACTIONS = ['复制', '替换', '继续优化'] as const
 
 /** 空草稿提示语（06-ui.md §4 的 EMPTY 说明）。 */
 const EMPTY_TOAST = '请在输入内容之后重试'
+
+/** 底部关闭按钮文案；底部任何状态都不应出现（AC-51）。 */
+const FOOTER_CLOSE = '关闭'
+
+/** 可开始优化与错误态复用的主按钮文案（06-ui.md §7）。 */
+const START_BUTTON = '开始优化'
+
+/** 继续优化界面底部唯一动作（06-ui.md §14）。 */
+const ITERATE_SUBMIT = '提交'
+
+/** 倒计时底部唯一动作（06-ui.md §5）。 */
+const COUNTDOWN_STOP = '停止'
 
 /** 判定一次 `ui-optimize-probe` 的证据是否通过；每失败一项都给出可读原因。 */
 export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionResult {
@@ -74,6 +101,79 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
   }
   if (!(evidence.emptyToastText ?? '').includes(EMPTY_TOAST)) {
     failures.push(`空草稿没有弹「${EMPTY_TOAST}」：实际 ${evidence.emptyToastText ?? '空'}`)
+  }
+  if (evidence.countdownTemplateDisabled !== true) {
+    failures.push('倒计时期间模板选择器应禁用：避免倒计时中途改选')
+  }
+  if (evidence.countdownFooterButtons !== undefined) {
+    // 逐项等于「停止」不足以区分「只剩停止」与「底部为空」，按规格要求恰好一项。
+    const buttons = evidence.countdownFooterButtons
+    if (buttons.length !== 1 || buttons[0] !== COUNTDOWN_STOP) {
+      failures.push(`倒计时底部应只有「${COUNTDOWN_STOP}」：实际 ${buttons.join('、') || '空'}`)
+    }
+  }
+  if (evidence.footerButtons !== undefined) {
+    if (evidence.footerButtons.includes(FOOTER_CLOSE)) {
+      failures.push(
+        `DONE 底部不应出现「${FOOTER_CLOSE}」：关闭只走头部 X / Esc / 点卡片外 / 再点入口`,
+      )
+    }
+    // 同样查「恰好一项」，多出任何按钮都不能只靠「含开始优化」混过去。
+    if (evidence.footerButtons.length !== 1 || evidence.footerButtons[0] !== START_BUTTON) {
+      failures.push(
+        `DONE 底部应只有「${START_BUTTON}」：实际 ${evidence.footerButtons.join('、') || '空'}`,
+      )
+    }
+  }
+  if (evidence.originalCollapsed !== true) {
+    failures.push('原始提示词应默认折叠：details 初始为关闭态')
+  }
+  if (evidence.originalReadonly !== true) {
+    failures.push('原始提示词应只读：只渲染 pre，不提供可编辑控件')
+  }
+  if (evidence.doneEditable !== true) {
+    failures.push('DONE 结果应为可编辑 textarea：就地编辑入口缺失')
+  }
+  if (evidence.editApplied !== true) {
+    failures.push('结果就地编辑未生效：编辑后 textarea 值未保留标记')
+  }
+  if (evidence.clipboardMatchesEdited !== true) {
+    failures.push('编辑后复制内容与编辑结果不一致：剪贴板未拿到编辑全文')
+  }
+  if (evidence.iterateTemplateOptionCount !== 1) {
+    failures.push(
+      `继续优化界面迭代模板应只有 1 项：实际 ${String(evidence.iterateTemplateOptionCount)}`,
+    )
+  }
+  if (evidence.iterateTemplateDisabled !== true) {
+    failures.push('继续优化界面迭代模板应禁用改选：本期只认内置通用迭代模板')
+  }
+  if (evidence.iterateFooterButtons !== undefined) {
+    const buttons = evidence.iterateFooterButtons
+    if (buttons.length !== 1 || buttons[0] !== ITERATE_SUBMIT) {
+      failures.push(
+        `继续优化界面底部应只有「${ITERATE_SUBMIT}」：实际 ${buttons.join('、') || '空'}`,
+      )
+    }
+  }
+  if (evidence.iterateClosedStaysDone !== true) {
+    failures.push('关闭继续优化界面后应仍停在 DONE：卡片与结果动作不得消失')
+  }
+  if (evidence.resultStillEdited !== true) {
+    failures.push('关闭继续优化界面后结果编辑内容丢失：应保留就地编辑文本')
+  }
+  if (evidence.errorFooterButtons !== undefined) {
+    if (
+      evidence.errorFooterButtons.length !== 1 ||
+      evidence.errorFooterButtons[0] !== START_BUTTON
+    ) {
+      failures.push(
+        `错误态底部应只有「${START_BUTTON}」：实际 ${evidence.errorFooterButtons.join('、') || '空'}`,
+      )
+    }
+  }
+  if (evidence.errorTemplateDisabled === true) {
+    failures.push('错误态模板不应被锁：允许换模板后重新开始')
   }
   const optimize = evidence.responses?.filter((item) => item.url.includes('/optimize')) ?? []
   if (!optimize.some((item) => item.status === 200)) {
