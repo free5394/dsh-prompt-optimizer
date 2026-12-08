@@ -19,6 +19,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { Simulate } from 'react-dom/test-utils'
 
 import { Card, type CardProps } from '../src/client/Card.tsx'
+import { ResultActions } from '../src/client/ResultActions.tsx'
 import type { InputState, Translate } from '../src/client/types.ts'
 
 Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true)
@@ -433,6 +434,47 @@ test('本次结果与历史组共用结果操作组：动作种类与位置保�
   assert.deepEqual(kinds(entry), ['copy'], '历史组只提供复制')
   const historyCopy = entry.querySelector('[data-dsh-po-action="copy"]')
   assert.ok(historyCopy?.classList.contains('dsh-po-btn--text') === true, '历史复制应是文本按钮')
+})
+
+test('结果操作组按复制、替换、继续优化的固定顺序渲染，层级类名与按钮句柄不变', async () => {
+  // 分组本身要能承载三种动作：两个调用点各自只用其中一部分，这里直接验组的能力。
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  roots.push(root)
+  let continueButton: HTMLButtonElement | null = null
+  await act(async () => {
+    root.render(
+      createElement(ResultActions, {
+        actions: [
+          { kind: 'copy', label: '复制', onClick: () => undefined, variant: 'secondary' },
+          { kind: 'replace', label: '替换', onClick: () => undefined, variant: 'primary' },
+          {
+            kind: 'continueOptimize',
+            label: '继续优化',
+            onClick: () => undefined,
+            variant: 'text',
+            buttonRef: (node: HTMLButtonElement | null) => {
+              continueButton = node
+            },
+          },
+        ],
+      }),
+    )
+  })
+
+  const buttons = [...container.querySelectorAll<HTMLButtonElement>('[data-dsh-po-action]')]
+  assert.deepEqual(
+    buttons.map((button) => button.getAttribute('data-dsh-po-action')),
+    ['copy', 'replace', 'continueOptimize'],
+    '顺序固定：复制 → 替换 → 继续优化',
+  )
+  assert.deepEqual(
+    buttons.map((button) => button.className),
+    ['dsh-po-btn', 'dsh-po-btn dsh-po-btn--primary', 'dsh-po-btn dsh-po-btn--text'],
+    '层级映射沿用既有类名',
+  )
+  assert.equal(continueButton, buttons[2], '继续优化的按钮句柄透传给调用方')
 })
 
 test('复制写入当前选中版本全文并回显已复制', async () => {
