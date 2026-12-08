@@ -20,6 +20,7 @@ const TEXT = readTextTable({
   workspace: '选择工作区',
   pluginTitle: 'dsh-prompt-optimizer',
   start: '开始优化',
+  countdown: '即将开始优化…',
   close: '关闭',
   done: '已完成',
   copy: '复制',
@@ -48,6 +49,17 @@ const context = await browser.newContext({
   permissions: ['clipboard-read', 'clipboard-write'],
 })
 const page = await context.newPage()
+/**
+ * 结果区在流式中是 `pre`、DONE 后是可编辑 `textarea`；`innerText` 读不到 React 写到
+ * `value` 属性上的文本，会让「结果为空」伪装成「复制/替换不一致」。统一按可见文本读。
+ */
+async function readResultText() {
+  return page
+    .locator('.dsh-po-preview--result')
+    .evaluate((node) =>
+      node instanceof HTMLTextAreaElement ? node.value : (node.textContent ?? ''),
+    )
+}
 const evidence = {}
 const logs = []
 const responses = []
@@ -70,21 +82,52 @@ page.on('response', async (response) => {
   }
 })
 
+/**
+ * 全新 profile 首跑会弹「预览版说明」，它把应用根节点置为 inert，卡片入口一律点不动。
+ * 这里只关掉挡路的对话框，并且只在启动阶段调用——之后出现的卡片对话框属于被测对象。
+ */
+async function dismissBlockingDialogs(page, budgetMs = 30_000) {
+  const deadline = Date.now() + budgetMs
+  let dismissed = 0
+  while (Date.now() < deadline) {
+    const dialog = page.locator('[role="dialog"]').first()
+    if ((await dialog.count()) === 0) {
+      if (dismissed > 0) break
+      await page.waitForTimeout(500)
+      continue
+    }
+    const buttons = dialog.locator('button')
+    const total = await buttons.count()
+    if (total === 0) {
+      await page.waitForTimeout(500)
+      continue
+    }
+    let index = total - 1
+    for (let i = 0; i < total; i += 1) {
+      const label = ((await buttons.nth(i).innerText()) || '').trim()
+      if (label === TEXT.continue) {
+        index = i
+        break
+      }
+    }
+    const before = await page.locator('[role="dialog"]').count()
+    try {
+      await buttons.nth(index).click({ timeout: 5_000 })
+    } catch {
+      await page.waitForTimeout(300)
+      continue
+    }
+    await page.waitForTimeout(400)
+    const after = await page.locator('[role="dialog"]').count()
+    if (after < before) dismissed += 1
+  }
+  return dismissed
+}
+
 try {
   await page.goto(baseUrl, { waitUntil: 'networkidle' })
   await page.waitForTimeout(800)
-  for (let attempt = 0; attempt < 8; attempt += 1) {
-    const hasDialog = await page.evaluate(() => document.querySelector('[role="dialog"]') !== null)
-    if (!hasDialog) break
-    await page.evaluate((continueText) => {
-      const dialog = document.querySelector('[role="dialog"]')
-      if (dialog === null) return
-      const buttons = [...dialog.querySelectorAll('button')]
-      const target = buttons.find((b) => b.textContent?.trim() === continueText) ?? buttons.at(-1)
-      target?.click()
-    }, TEXT.continue)
-    await page.waitForTimeout(700)
-  }
+  await dismissBlockingDialogs(page)
 
   const chooseWorkspace = page.getByRole('button', { name: TEXT.workspace, exact: true })
   if (await chooseWorkspace.count()) {
@@ -113,7 +156,7 @@ try {
   await entry.first().waitFor({ timeout: 15_000 })
   await entry.first().click()
   await page.waitForSelector('[data-dsh-po-card]', { timeout: 15_000 })
-  await page.waitForTimeout(1200)
+  await page.waitForTimeout(800)
   evidence.readyText = await page.locator('[data-dsh-po-card]').innerText()
   evidence.templateOptions = await page
     .locator('[data-dsh-po-card] select option')
@@ -121,23 +164,24 @@ try {
   evidence.cardParent = await page
     .locator('[data-dsh-po-card]')
     .evaluate((el) => el.parentElement?.tagName ?? null)
-  await page.screenshot({ path: resolve(outDir, 'card-ready.png'), fullPage: true })
+  // 首次打开是 COUNTDOWN：自动倒计时，只有「停止」，没有「开始优化」（06-ui.md §4/§5）。
+  evidence.countdownVisible = evidence.readyText.includes(TEXT.countdown)
+  evidence.startVisibleInCountdown =
+    (await page.getByRole('button', { name: TEXT.start, exact: true }).count()) > 0
+  await page.screenshot({ path: resolve(outDir, 'card-countdown.png'), fullPage: true })
 
-  const start = page.getByRole('button', { name: TEXT.start, exact: true })
-  evidence.startEnabled = await start.isEnabled()
-  await start.click()
-
-  await page.waitForFunction(
-    (doneText) => {
-      const card = document.querySelector('[data-dsh-po-card]')
-      return card !== null && card.textContent?.includes(doneText)
-    },
-    TEXT.done,
-    { timeout: 90_000 },
-  )
-  evidence.doneText = await page.locator('.dsh-po-preview--result').innerText()
-  evidence.doneStatus = await page.locator('.dsh-po-status').last().innerText()
-  evidence.actions = await page.locator('.dsh-po-actions button').allTextContents()
+  // DONE 的结构标记：结果右下角动作行只在 DONE 渲染（06-ui.md §4 FR-19/FR-38/FR-43）。
+  await page.waitForSelector('.dsh-po-actions--result', { timeout: 90_000 })
+  await page.waitForTimeout(300)
+  evidence.doneText = await readResultText()
+  evidence.doneStatus = (await page.locator('.dsh-po-status').count())
+    ? (await page.locator('.dsh-po-status').last().innerText()).trim()
+    : null
+  evidence.actions = await page.locator('.dsh-po-actions--result button').allTextContents()
+  evidence.footerButtons = await page.locator('.dsh-po-card__footer button').allTextContents()
+  const startInDone = page.getByRole('button', { name: TEXT.start, exact: true })
+  evidence.startEnabled =
+    (await startInDone.count()) > 0 ? await startInDone.first().isEnabled() : false
   evidence.optimizeResponse =
     responses.filter((item) => item.url.includes('/optimize')).at(-1) ?? null
   // 上下对照结构：原始在上、结果在下，中间一条分隔线。
@@ -145,16 +189,21 @@ try {
     const card = document.querySelector('[data-dsh-po-card]')
     if (card === null) return null
     const original = card.querySelector('pre.dsh-po-preview--original')
-    const result = card.querySelector('pre.dsh-po-preview--result')
+    const result = card.querySelector('textarea.dsh-po-preview--result, pre.dsh-po-preview--result')
+    const resultText =
+      result instanceof HTMLTextAreaElement ? result.value : (result?.textContent ?? null)
     return {
       originalText: original?.textContent?.slice(0, 80) ?? null,
-      resultText: result?.textContent?.slice(0, 80) ?? null,
+      resultText: resultText === null ? null : resultText.slice(0, 80),
       hasDivider: card.querySelector('.dsh-po-compare__divider') !== null,
       originalBeforeResult:
         original !== null && result !== null
           ? Boolean(original.compareDocumentPosition(result) & Node.DOCUMENT_POSITION_FOLLOWING)
           : null,
       footerButtons: [...card.querySelectorAll('.dsh-po-card__footer button')].map((button) =>
+        button.textContent?.trim(),
+      ),
+      resultActions: [...card.querySelectorAll('.dsh-po-actions--result button')].map((button) =>
         button.textContent?.trim(),
       ),
     }
@@ -193,40 +242,42 @@ try {
     normalizeDraftText(evidence.doneText),
   )
   evidence.footerButtonsAfterReplace = await page
-    .locator('.dsh-po-card__footer button')
+    .locator('.dsh-po-actions--result button')
     .allTextContents()
   evidence.replacedLabel = await page
     .getByRole('button', { name: TEXT.replaced, exact: true })
     .allTextContents()
   await page.screenshot({ path: resolve(outDir, 'card-after-replace.png'), fullPage: true })
 
-  // 关闭即中止：重新打开并开始，随即关闭，确认卡片消失且无错误弹层。
+  // 关闭即中止：重新打开（进入倒计时）随即关闭，确认卡片消失且无残留。
   await page.getByRole('button', { name: TEXT.close, exact: true }).last().click()
   await page.waitForTimeout(400)
   evidence.cardAfterClose = await page.locator('[data-dsh-po-card]').count()
   await entry.first().click()
   await page.waitForSelector('[data-dsh-po-card]', { timeout: 10_000 })
-  await page.getByRole('button', { name: TEXT.start, exact: true }).click()
   await page.waitForTimeout(300)
   await page.getByRole('button', { name: TEXT.close, exact: true }).last().click()
   await page.waitForTimeout(600)
   evidence.cardAfterAbort = await page.locator('[data-dsh-po-card]').count()
 
-  // 空草稿态。
+  // 空草稿态：不打开卡片，只弹 toast「请在输入内容之后重试」（06-ui.md §4 EMPTY 说明）。
   await editor.click()
   await page.keyboard.press('Control+A')
   await page.keyboard.press('Backspace')
   await page.waitForTimeout(300)
   await entry.first().click()
-  await page.waitForSelector('[data-dsh-po-card]', { timeout: 10_000 })
-  await page.waitForTimeout(600)
-  evidence.emptyText = await page.locator('[data-dsh-po-card]').innerText()
-  const emptyStart = page.getByRole('button', { name: TEXT.start, exact: true })
-  evidence.emptyStartDisabled =
-    (await emptyStart.count()) === 0 ? true : await emptyStart.isDisabled()
+  await page.waitForTimeout(800)
+  evidence.emptyCardCount = await page.locator('[data-dsh-po-card]').count()
+  evidence.emptyToastText = await page.evaluate(() => {
+    const nodes = [...document.querySelectorAll('body *')].filter(
+      (one) => one.children.length === 0 && one.textContent?.includes('请在输入内容之后重试'),
+    )
+    return nodes
+      .map((one) => (one.textContent ?? '').trim())
+      .join(' | ')
+      .slice(0, 120)
+  })
   await page.screenshot({ path: resolve(outDir, 'card-empty.png'), fullPage: true })
-  await page.keyboard.press('Escape')
-  await page.waitForTimeout(200)
 } finally {
   evidence.responses = responses
   evidence.logs = logs.slice(-30)

@@ -52,6 +52,7 @@ const bins = {
   tsc: resolveBin('typescript', 'bin/tsc'),
   rulesGate: join(repoRoot, 'scripts', 'check-lint-rules.mjs'),
   stylesGate: join(repoRoot, 'scripts', 'check-styles-indent.mjs'),
+  specStylesGate: join(repoRoot, 'scripts', 'check-styles-spec.mjs'),
   localeGate: join(repoRoot, 'scripts', 'check-locale-keys.mjs'),
   hostDepsGate: join(repoRoot, 'scripts', 'check-host-deps.mjs'),
   specPathsGate: join(repoRoot, 'scripts', 'check-spec-paths.mjs'),
@@ -198,7 +199,11 @@ function main() {
   const docOk = fixture('docs-ok.md', '| `a.b` | 中文 | English |\n')
   const localeZhOk = fixture('zh-ok.json', '{"a.b":"中文"}')
   const localeEnOk = fixture('en-ok.json', '{"a.b":"English"}')
-  const localeArgs = ['--zh', localeZhOk, '--en', localeEnOk, '--doc', docOk]
+  // 死键检查要读取源码引用：给夹具一个只引用 a.b 的扫描根，别让本仓库真实源码代答。
+  const localeSrc = join(workDir, 'locale-src')
+  mkdirSync(localeSrc, { recursive: true })
+  writeFileSync(join(localeSrc, 'refs.ts'), "export const label = t('a.b')\n", 'utf8')
+  const localeArgs = ['--zh', localeZhOk, '--en', localeEnOk, '--doc', docOk, '--src', localeSrc]
   const localeOkRun = run(bins.localeGate, localeArgs)
   check('文案键层放行已登记键', localeOkRun.status === 0, `exit=${localeOkRun.status}`)
 
@@ -210,6 +215,8 @@ function main() {
     localeEnOk,
     '--doc',
     docOk,
+    '--src',
+    localeSrc,
   ])
   check(
     '文案键层拦下未登记的新键',
@@ -229,6 +236,8 @@ function main() {
     localeEnOk,
     '--doc',
     localeDocGhost,
+    '--src',
+    localeSrc,
   ])
   check(
     '文案键层拦下「文档独有且不在白名单的新键」',
@@ -248,6 +257,8 @@ function main() {
     localeEnOk,
     '--doc',
     docValueMismatch,
+    '--src',
+    localeSrc,
   ])
   check(
     '文案键层拦下「键对但文案正文不一致」',
@@ -266,8 +277,47 @@ function main() {
     localeEnOk,
     '--doc',
     docValueOk,
+    '--src',
+    localeSrc,
   ])
   check('文案键层放行「键与文案正文都一致」', valueOkRun.status === 0, `exit=${valueOkRun.status}`)
+
+  // 死键：词典里有、源码里没有任何引用——删了调用点却没删文案，必须拦下（#58 的教训）。
+  const localeZhDead = fixture('zh-dead.json', '{"a.b":"中文","a.dead":"没人用"}')
+  const localeDeadRun = run(bins.localeGate, [
+    '--zh',
+    localeZhDead,
+    '--en',
+    localeEnOk,
+    '--doc',
+    docOk,
+    '--src',
+    localeSrc,
+  ])
+  check(
+    '文案键层拦下「词典有、源码无引用」的死键',
+    localeDeadRun.status !== 0 && /a\.dead/.test(localeDeadRun.output),
+    `exit=${localeDeadRun.status}`,
+  )
+
+  // 扫描根真的读到源码：换一个空目录当扫描根，a.b 就没人引用，必须转红——证明检查不是空转。
+  const emptySrc = join(workDir, 'locale-src-empty')
+  mkdirSync(emptySrc, { recursive: true })
+  const localeEmptySrcRun = run(bins.localeGate, [
+    '--zh',
+    localeZhOk,
+    '--en',
+    localeEnOk,
+    '--doc',
+    docOk,
+    '--src',
+    emptySrc,
+  ])
+  check(
+    '文案键层在空扫描根下把 a.b 判成死键（证明真读了源码）',
+    localeEmptySrcRun.status !== 0 && /a\.b/.test(localeEmptySrcRun.output),
+    `exit=${localeEmptySrcRun.status}`,
+  )
 
   // 文档计数：CONTRIBUTING/AGENTS 里的手写计数必须与 package.json、probe 实际值一致
   const countsRoot = join(workDir, 'counts-root')
@@ -551,6 +601,63 @@ function main() {
     '样式缩进层不被字符串里的花括号带偏 at-rule 深度',
     stylesMediaStringRun.status !== 0 && /color: blue/.test(stylesMediaStringRun.output),
     `exit=${stylesMediaStringRun.status}`,
+  )
+
+  // 06 §8 样式规格层：模板字符串同样躲过 prettier 与 oxlint，这一层是样式硬约束的唯一机器守卫
+  const specStylesGood = fixture(
+    'styles-spec-good.ts',
+    'export const STYLES = `\n.a {\n  color: var(--dsw-alias-label-primary);\n  transition: color 120ms ease, background-color 150ms ease;\n}\n.b {\n  transition: opacity 120ms cubic-bezier(0.4, 0, 0.2, 1);\n}\n`\n',
+  )
+  const specStylesGoodRun = run(bins.specStylesGate, ['--file', specStylesGood])
+  check(
+    '样式规格层放行 token 颜色与白名单动画',
+    specStylesGoodRun.status === 0,
+    `exit=${specStylesGoodRun.status}`,
+  )
+
+  // 实测踩过的坑：折叠箭头的 transform 过渡一路绿到 Spec 轴评审才被判为规格外
+  const specStylesTransform = fixture(
+    'styles-spec-transform.ts',
+    'export const STYLES = `\n.a {\n  transition: transform 120ms ease;\n}\n`\n',
+  )
+  const specStylesTransformRun = run(bins.specStylesGate, ['--file', specStylesTransform])
+  check(
+    '样式规格层拦下白名单外的 transform 过渡',
+    specStylesTransformRun.status !== 0 && /transform/.test(specStylesTransformRun.output),
+    `exit=${specStylesTransformRun.status}`,
+  )
+
+  const specStylesHex = fixture(
+    'styles-spec-hex.ts',
+    'export const STYLES = `\n.a {\n  color: #888;\n}\n`\n',
+  )
+  const specStylesHexRun = run(bins.specStylesGate, ['--file', specStylesHex])
+  check(
+    '样式规格层拦下硬编码十六进制色值',
+    specStylesHexRun.status !== 0 && /#888/.test(specStylesHexRun.output),
+    `exit=${specStylesHexRun.status}`,
+  )
+
+  const specStylesSlow = fixture(
+    'styles-spec-slow.ts',
+    'export const STYLES = `\n.a {\n  animation: fade 200ms ease;\n}\n`\n',
+  )
+  const specStylesSlowRun = run(bins.specStylesGate, ['--file', specStylesSlow])
+  check(
+    '样式规格层拦下超过 150ms 的动画',
+    specStylesSlowRun.status !== 0 && /200ms/.test(specStylesSlowRun.output),
+    `exit=${specStylesSlowRun.status}`,
+  )
+
+  const specStylesKeyframes = fixture(
+    'styles-spec-keyframes.ts',
+    'export const STYLES = `\n.a {\n  animation: spin 100ms linear;\n}\n`\n',
+  )
+  const specStylesKeyframesRun = run(bins.specStylesGate, ['--file', specStylesKeyframes])
+  check(
+    '样式规格层拦下 fade 之外的关键帧',
+    specStylesKeyframesRun.status !== 0 && /spin/.test(specStylesKeyframesRun.output),
+    `exit=${specStylesKeyframesRun.status}`,
   )
 
   // 23. 规则自检：有生效规则却漏写 plugins，插件集不可判定，必须报错

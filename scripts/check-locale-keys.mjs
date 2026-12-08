@@ -15,22 +15,48 @@
  * 3. 文档里有、`zh` 里没有的键：默认提示；但只允许出现在 `PENDING_ALLOWLIST`
  *    （冻结的「尚未实现」名单）里。出现新的文档独有键即失败——否则退役一个键、只从
  *    locale 删掉而忘了删规格行，会以「pending」名义静默留在规格里（#49 实测）。
+ * 4. 反方向：`zh` 的每个键都必须在 `src/`、`test/`、`scripts/` 里被引用过，否则是
+ *    死键。#58 实测——删掉底部【关闭】按钮后 `action.close` 只剩文档和词典两处，
+ *    三道配置自检全绿，唯一手段是人眼 grep。键名可文本判定，所以归到脚本里。
+ * 5. 引用扫描必须是闭集：除 `SOURCE_SCAN` 外任何被跟踪的源码/夹具都属于「没被扫」，
+ *    出现即失败。往 `src/` 新加一层目录而忘了登记，会让死键检查静默变成半分。
  *
  * 不覆盖：同一键在两种语言里的措辞差异，以及文档表格里非键名的字面量。
  */
 
-import { readFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { readFileSync, readdirSync } from 'node:fs'
+import { dirname, join, relative, resolve, sep } from 'node:path'
+import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
-/** `--zh` / `--en` / `--doc` 覆盖默认路径，便于用夹具验证检查器本身。 */
+/** `--zh` / `--en` / `--doc` / `--src` 覆盖默认路径，便于用夹具验证检查器本身。 */
 function argPath(flag, fallback) {
   const index = process.argv.indexOf(flag)
   if (index === -1 || !process.argv[index + 1]) return fallback
   return resolve(process.cwd(), process.argv[index + 1])
 }
+
+/**
+ * 引用扫描的根目录列表。
+ *
+ * 生产环境不传 `--src`，只扫 `SOURCE_SCAN` 这三处——绝不能退化成扫整个仓库：本地
+ * `dist/`、`coverage/` 等产物里会把词典键整条烘进去，于是死键一律「有引用」，CI
+ * 干净检出却全部报死键（#69 实测：本地绿、CI 红，就是扫了 `dist/`）。
+ *
+ * 夹具传 `--src <临时目录>`，把「引用扫描」这一层单独验出来——否则夹具里的键会被
+ * 本仓库真实源码误判成已引用。
+ */
+const srcFlag = process.argv.reduce(
+  (accumulated, arg, index) =>
+    arg === '--src' && process.argv[index + 1] ? process.argv[index + 1] : accumulated,
+  '',
+)
+const srcRoots = () =>
+  srcFlag === ''
+    ? SOURCE_SCAN.map((root) => join(repoRoot, root))
+    : [resolve(process.cwd(), srcFlag)]
 
 const zhPath = argPath('--zh', join(repoRoot, 'locale/zh.json'))
 const enPath = argPath('--en', join(repoRoot, 'locale/en.json'))
@@ -63,6 +89,72 @@ const PENDING_ALLOWLIST = new Set([
   'done.text',
   'plugins.bundle.config',
 ])
+
+/** 扫描根：仓库内相对 POSIX 路径，只用正斜杠，便于与 `git ls-files` 输出直接比对。 */
+const SOURCE_SCAN = ['src/', 'test/', 'scripts/']
+
+/** 认作源码或夹具的扩展名；`vue`/`html` 之类真出现时由闭集检查逼着登记。 */
+const SOURCE_EXT_RE = /\.(?:tsx?|mjs|cjs|jsx?)$/
+
+/**
+ * 由模板字面量动态拼出的键前缀：配置表单按 schema 字段名拼键，源码里只有
+ * `` `config.field.${field.key}` `` 这种形态，整条键名并不逐字出现。这类前缀只要
+ * 在源码里出现过模板字面量（`` `config.field. ``）就认作该前缀下所有键的引用——
+ * 键清单由 schema 决定，不能凭空多出词典里没有的键。
+ */
+const DYNAMIC_KEY_PREFIXES = ['config.field.', 'config.hint.']
+
+/**
+ * 键被「引用」的判定依据：源码里逐字出现的 `'键'` / `"键"` / `` `键` ``。
+ *
+ * 只认字面量——`t(someVar)` 这种推导键不算引用。唯一例外是 `DYNAMIC_KEY_PREFIXES`
+ * 下的键：`config.field.${field.key}` 这类模板字面量，整条键名不逐字出现，但前缀
+ * `` `config.field. `` 可见，且键清单由 schema 决定，故按前缀认作引用。
+ */
+function referencesKey(source, key) {
+  if (source.includes(`'${key}'`) || source.includes(`"${key}"`) || source.includes(`\`${key}\``)) {
+    return true
+  }
+  return DYNAMIC_KEY_PREFIXES.some(
+    (prefix) => key.startsWith(prefix) && source.includes(`\`${prefix}`),
+  )
+}
+
+/**
+ * 宿主清单文案：宿主在加载插件时直接读 `locale/*.json` 的 `meta` 对象，从不经过
+ * `src/` 的 `flatten`/`translate`，所以源码里没有引用是正确形态。豁免只给这两条。
+ */
+const HOST_MANIFEST_KEYS = new Set(['meta.title', 'meta.description'])
+
+/** 列出扫描根下的源码与夹具文件（绝对路径）。 */
+function listSourceFiles(root) {
+  const files = []
+  const pending = [root]
+  while (pending.length > 0) {
+    const dir = pending.pop()
+    const entries = readdirSync(dir, { withFileTypes: true })
+    for (const entry of entries) {
+      if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue
+      const path = join(dir, entry.name)
+      if (entry.isDirectory()) pending.push(path)
+      else if (SOURCE_EXT_RE.test(entry.name)) files.push(path)
+    }
+  }
+  return files
+}
+
+/** 仓库内被跟踪的源码与夹具，POSIX 相对路径；用来证明扫描根是闭集。 */
+function trackedSourceFiles() {
+  const result = spawnSync('git', ['ls-files', ...SOURCE_SCAN], { cwd: repoRoot, encoding: 'utf8' })
+  if (result.status !== 0) {
+    console.error(`[check-locale-keys] git ls-files 失败：${result.stderr ?? ''}`)
+    process.exit(1)
+  }
+  return result.stdout
+    .split('\n')
+    .filter((line) => SOURCE_EXT_RE.test(line))
+    .sort()
+}
 
 /**
  * 递归取叶子字符串键值对，按点号拼接路径。
@@ -194,6 +286,35 @@ function main() {
     if (zhKeys.has(key) || !documented.has(key)) stalePending.push(key)
   }
 
+  // 闭集：被跟踪的源码与夹具必须全部落在扫描根下，否则死键检查只扫了一半。
+  const tracked = trackedSourceFiles()
+  const scanned = srcRoots()
+    .flatMap((root) => listSourceFiles(root))
+    .map((path) => relative(repoRoot, path).split(sep).join('/'))
+    .sort()
+  const unscanned = tracked.filter(
+    (path) => !SOURCE_SCAN.some((root) => path.startsWith(root)) && !path.endsWith('.d.ts'),
+  )
+  if (unscanned.length > 0) {
+    problems.push(
+      `这些源码不在 SOURCE_SCAN（${SOURCE_SCAN.join(' ')}）里，死键检查扫不到它们：${unscanned.join('、')}——把它加进 SOURCE_SCAN`,
+    )
+  }
+
+  // 引用扫描：词典里的键必须在源码或夹具里被逐字引用过，否则就是删了调用点没删文案。
+  const sources = scanned.map((path) => readFileSync(join(repoRoot, path), 'utf8'))
+  const deadKeys = []
+  for (const key of zhKeys) {
+    if (HOST_MANIFEST_KEYS.has(key)) continue
+    if (sources.some((source) => referencesKey(source, key))) continue
+    deadKeys.push(key)
+  }
+  for (const key of deadKeys) {
+    problems.push(
+      `${key}（zh 有、源码没有引用）：删掉这条文案，或补回它的调用点——留着只会让词典与界面各说一套`,
+    )
+  }
+
   // 值级比对：§7 的中英两列必须与 locale 词典逐字一致。
   const documentedValues = collectDocumentedValues(docText)
   let valueChecked = 0
@@ -223,7 +344,7 @@ function main() {
 
   if (problems.length > 0) {
     for (const problem of problems) console.error(`[check-locale-keys] ${problem}`)
-    console.error('[check-locale-keys] 文案键与规格文档对不上，先补文档或补另一种语言再提交。')
+    console.error('[check-locale-keys] 文案键与规格文档、源码引用对不上，先补齐再提交。')
     process.exit(1)
   }
 
@@ -231,7 +352,9 @@ function main() {
   console.log(
     `[check-locale-keys] ${zhKeys.size} 条文案：${noted} 条已登记、` +
       `${zhKeys.size - noted} 条属历史缺口（BASELINE ${BASELINE.size} 条）、` +
-      `${valueChecked} 条中英值与 §7 一致`,
+      `${valueChecked} 条中英值与 §7 一致、` +
+      `${zhKeys.size - deadKeys.length - HOST_MANIFEST_KEYS.size} 条有源码引用` +
+      `（${scanned.length} 个文件，另 ${HOST_MANIFEST_KEYS.size} 条由宿主清单读取）`,
   )
   if (pending.length > 0) {
     console.log(

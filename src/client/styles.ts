@@ -306,6 +306,22 @@ export const STYLES = `
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.dsh-po-original > summary {
+  cursor: pointer;
+  list-style: none;
+  margin-bottom: 6px;
+}
+.dsh-po-original > summary::-webkit-details-marker {
+  display: none;
+}
+.dsh-po-original > summary::before {
+  content: '▸';
+  display: inline-block;
+  margin-right: 4px;
+}
+.dsh-po-original[open] > summary::before {
+  transform: rotate(90deg);
+}
 .dsh-po-preview--original {
   max-height: 120px;
   color: var(--dsw-alias-label-secondary);
@@ -364,8 +380,16 @@ export const STYLES = `
   gap: 8px;
   margin-top: 8px;
 }
-.dsh-po-actions--footer {
-  margin-top: 0;
+.dsh-po-actions--result {
+  justify-content: flex-end;
+}
+.dsh-po-preview--editable {
+  display: block;
+  width: 100%;
+  min-height: 96px;
+  box-sizing: border-box;
+  resize: none;
+  border: 1px solid var(--dsw-alias-border-l1);
 }
 .dsh-po-link {
   display: inline-block;
@@ -493,7 +517,6 @@ export const STYLES = `
   content: '▸';
   display: inline-block;
   margin-right: 4px;
-  transition: transform 120ms ease;
 }
 .dsh-po-iterate-preview[open] summary::before {
   transform: rotate(90deg);

@@ -219,7 +219,11 @@ export function Card(props: CardProps) {
     return () => controller.abort()
   }, [dispatch])
 
-  /** 关闭：先中止在途请求。 */
+  /**
+   * 关闭等同「停止」再关闭（FR-02）：先中断在途请求，再由 `close` 丢弃本次会话的
+   * 全部结果；倒计时由 `close` 清掉截止时间、计时器随相位清理。草稿由宿主保留，
+   * 这里从不写回。
+   */
   const close = useCallback(() => {
     abortRef.current?.abort()
     abortRef.current = null
@@ -478,10 +482,11 @@ export function Card(props: CardProps) {
    * （06 §6）。有选区时不拦截，让浏览器复制用户实际选中的片段。
    */
   const onResultKeyDown = useCallback(
-    (event: ReactKeyboardEvent<HTMLPreElement>) => {
+    (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'c') return
-      const selection = window.getSelection()
-      if (selection !== null && selection.toString().length > 0) return
+      // 结果区是可编辑 textarea，选区走 selectionStart/End；有选区时不拦截，交给浏览器复制。
+      const field = event.currentTarget
+      if (field.selectionStart !== field.selectionEnd) return
       event.preventDefault()
       copy()
     },
@@ -584,14 +589,16 @@ export function Card(props: CardProps) {
   const preview = generating ? state.streamBuffer : (version?.text ?? '')
   const replaced = state.replacedAt !== undefined && clock - state.replacedAt < 2000
   /**
-   * 原始文本块。始终展开、只读，不提供折叠控件；超长内容由预览区的
-   * 最大高度 + 内部滚动承载（规格 06 §4）。未完成态与 DONE 态各复用一次。
+   * 原始文本块。只读、提供折叠控件且默认折叠；展开后保留原始空白与换行、
+   * 不截断，超长内容由预览区的最大高度 + 内部滚动承载（规格 06 §4、FR-18）。
+   * 未完成态与 DONE 态各复用一次；展开态由原生 `<details>` 维护，同一子树内
+   * 重渲染不重置。
    */
   const originalBlock = (
-    <div className="dsh-po-original">
-      <div className="dsh-po-card__label">{t('result.original')}</div>
+    <details className="dsh-po-original">
+      <summary className="dsh-po-card__label">{t('result.original')}</summary>
       <pre className="dsh-po-preview dsh-po-preview--original">{state.snapshot.text}</pre>
-    </div>
+    </details>
   )
   const statusText = (): string => {
     if (state.phase === 'stopping') return t('state.stopping')
@@ -623,38 +630,11 @@ export function Card(props: CardProps) {
       )
     }
     if (state.phase === 'done') {
-      // 复制/替换与历史组共用结果操作组；「开始优化」不属于结果操作，仍单列。
-      const resultFooterActions: ResultAction[] = [
-        {
-          kind: 'copy',
-          label: copied ? t('action.copied') : t('action.copy'),
-          onClick: copy,
-          // 宿主没有写回能力时替换缺席，复制接任唯一主按钮。
-          variant: canSetDraft ? 'secondary' : 'primary',
-        },
-      ]
-      if (canSetDraft) {
-        resultFooterActions.push({
-          kind: 'replace',
-          label: replaced ? t('action.replaced') : t('action.replace'),
-          onClick: replace,
-          variant: 'primary',
-        })
-      }
+      // 复制/替换/继续优化已移入结果区右下角（FR-19、06 §4）；这里只留「开始优化」文本按钮。
       return (
-        <>
-          {/* 06 §3：DONE 时替换为主按钮、复制为次、开始优化降为文本按钮。 */}
-          <div className="dsh-po-actions dsh-po-actions--footer">
-            <ResultActions actions={resultFooterActions} />
-          </div>
-          <button
-            type="button"
-            className="dsh-po-btn dsh-po-btn--text"
-            onClick={() => void start()}
-          >
-            {t('action.start')}
-          </button>
-        </>
+        <button type="button" className="dsh-po-btn dsh-po-btn--text" onClick={() => void start()}>
+          {t('action.start')}
+        </button>
       )
     }
     return (
@@ -667,6 +647,41 @@ export function Card(props: CardProps) {
         {state.phase === 'error' ? t('action.retry') : t('action.start')}
       </button>
     )
+  }
+
+  /**
+   * 本次结果右下角三动作：复制 → 替换（宿主支持写回时）→ 继续优化，固定顺序，
+   * 全部作用于当前显示版本（FR-19、FR-40、06 §4）。
+   */
+  const resultActions = (): ResultAction[] => {
+    const actions: ResultAction[] = [
+      {
+        kind: 'copy',
+        label: copied ? t('action.copied') : t('action.copy'),
+        onClick: copy,
+        // 宿主没有写回能力时替换缺席，复制接任唯一主按钮。
+        variant: canSetDraft ? 'secondary' : 'primary',
+      },
+    ]
+    if (canSetDraft) {
+      actions.push({
+        kind: 'replace',
+        label: replaced ? t('action.replaced') : t('action.replace'),
+        onClick: replace,
+        variant: 'primary',
+      })
+    }
+    actions.push({
+      kind: 'continueOptimize',
+      label: t('action.continueOptimize'),
+      onClick: () => {
+        setIterateDirection('')
+        setIterateOpen(true)
+      },
+      buttonRef: continueButtonRef,
+      variant: 'secondary',
+    })
+    return actions
   }
 
   /** DONE 顶部横幅：失败优先，其次「已停止」提示。 */
@@ -894,14 +909,14 @@ export function Card(props: CardProps) {
                   </div>
                 ) : null}
                 <div className="dsh-po-card__label">{t('result.current')}</div>
-                {/* 06 §6：焦点在结果区时 Ctrl/Cmd+C 复制当前选中版本。 */}
-                <pre
-                  className="dsh-po-preview dsh-po-preview--result"
-                  tabIndex={0}
+                {/* 06 §4/§10：本次优化结果就地编辑；纯文本、不改版本号、不重发请求（FR-48）。 */}
+                <textarea
+                  className="dsh-po-preview dsh-po-preview--result dsh-po-preview--editable"
+                  aria-label={t('result.editLabel')}
+                  value={version?.text ?? ''}
+                  onChange={(event) => dispatch({ type: 'edit', text: event.target.value })}
                   onKeyDown={onResultKeyDown}
-                >
-                  {version?.text ?? ''}
-                </pre>
+                />
                 {replaceNotice === null ? null : (
                   <p className="dsh-po-card__hint" role="status">
                     {t(REPLACE_NOTICE_KEY[replaceNotice])}
@@ -910,20 +925,9 @@ export function Card(props: CardProps) {
                 {canSetDraft ? null : (
                   <p className="dsh-po-card__hint">{t('replace.manualPaste')}</p>
                 )}
-                <div className="dsh-po-actions">
-                  <ResultActions
-                    actions={[
-                      {
-                        kind: 'continueOptimize',
-                        label: t('action.continueOptimize'),
-                        onClick: () => {
-                          setIterateDirection('')
-                          setIterateOpen(true)
-                        },
-                        buttonRef: continueButtonRef,
-                      },
-                    ]}
-                  />
+                {/* 06 §4：复制/替换/继续优化固定结果右下角，跟随当前显示版本。 */}
+                <div className="dsh-po-actions dsh-po-actions--result">
+                  <ResultActions actions={resultActions()} />
                 </div>
               </div>
             </div>
@@ -1157,12 +1161,8 @@ export function Card(props: CardProps) {
               )
             : null}
         </div>
-        <div className="dsh-po-card__footer">
-          {footerActions()}
-          <button type="button" className="dsh-po-btn" onClick={close}>
-            {t('action.close')}
-          </button>
-        </div>
+        {/* 底部不设【关闭】：关闭只走头部 X / Esc / 点卡片外 / 再点入口（FR-02、AC-51）。 */}
+        <div className="dsh-po-card__footer">{footerActions()}</div>
       </div>
     </>,
     document.body,
