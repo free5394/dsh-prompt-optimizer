@@ -115,6 +115,8 @@ export function Card(props: CardProps) {
   const [copied, setCopied] = useState(false)
   // 替换未能写回时给出的原因：草稿已变化（用户取消确认）或写入本身失败。
   const [replaceNotice, setReplaceNotice] = useState<'changed' | 'failed' | null>(null)
+  /** 历史组替换的已替换回显：只回显刚被点的那一组，避免误读成「当前结果已替换」。 */
+  const [historyReplaced, setHistoryReplaced] = useState<string | null>(null)
   const [stillGenerating, setStillGenerating] = useState(false)
   // 继续优化模态框：只存在于组件本地状态，确认时才生成 PendingRun（规格 03 §2）。
   const [iterateOpen, setIterateOpen] = useState(false)
@@ -135,6 +137,13 @@ export function Card(props: CardProps) {
   // .oxlintrc.json 已把 react/refs 设为 off 并注明此写法有意为之。
   iterateOpenRef.current = iterateOpen
   const copyTimerRef = useRef<number | undefined>(undefined)
+  const historyTimerRef = useRef<number | undefined>(undefined)
+  useEffect(
+    () => () => {
+      if (historyTimerRef.current !== undefined) window.clearTimeout(historyTimerRef.current)
+    },
+    [],
+  )
   const abortRef = useRef<AbortController | null>(null)
   const latest = useRef({ draft, draftRev })
   latest.current = { draft, draftRev }
@@ -497,34 +506,44 @@ export function Card(props: CardProps) {
   const canSetDraft = typeof inputActions.setDraft === 'function'
 
   /**
-   * 把当前选中版本整体替换回输入框。
+   * 把一段结果文本整体替换回输入框；成功返回 true。
    *
-   * 单次 `setDraft` 调用写入整段纯文本（NFR-12 原子性），不会有「先清空再写入」
-   * 的中间态；写入抛错时状态机不动，输入框保持原样。草稿相对打开时已变化时先
-   * 确认一次（FR-39），取消则不写回并说明原因。
+   * 本次结果的【替换】与历史组的【替换】共用：单次 `setDraft` 调用写入整段纯
+   * 文本（NFR-12 原子性），不会有「先清空再写入」的中间态；写入抛错时状态机不动，
+   * 输入框保持原样。草稿相对打开时已变化时先确认一次（FR-39），取消则不写回并
+   * 说明原因。
    */
+  const writeBack = useCallback(
+    (text: string): boolean => {
+      const changed = draftChanged(baselineRef.current, {
+        text: latest.current.draft,
+        rev: latest.current.draftRev,
+      })
+      if (changed && !window.confirm(t('confirm.draftChanged'))) {
+        setReplaceNotice('changed')
+        return false
+      }
+      try {
+        inputActions.setDraft?.(text)
+      } catch {
+        setReplaceNotice('failed')
+        return false
+      }
+      // 写回后草稿就是这版结果；基准改成文本比对，重复点击不会误判为「用户改过」。
+      baselineRef.current = { text, rev: null }
+      return true
+    },
+    [inputActions, t],
+  )
+
+  /** 把当前选中版本整体替换回输入框（FR-38/FR-39）。 */
   const replace = useCallback(() => {
     const version = selectedVersion(state)
     if (version === undefined || !canSetDraft) return
     setReplaceNotice(null)
-    const changed = draftChanged(baselineRef.current, {
-      text: latest.current.draft,
-      rev: latest.current.draftRev,
-    })
-    if (changed && !window.confirm(t('confirm.draftChanged'))) {
-      setReplaceNotice('changed')
-      return
-    }
-    try {
-      inputActions.setDraft(version.text)
-    } catch {
-      setReplaceNotice('failed')
-      return
-    }
-    // 写回后草稿就是这版结果；基准改成文本比对，重复点击不会误判为「用户改过」。
-    baselineRef.current = { text: version.text, rev: null }
+    if (!writeBack(version.text)) return
     dispatch({ type: 'replaced', at: Date.now() })
-  }, [canSetDraft, dispatch, inputActions, state, t])
+  }, [canSetDraft, dispatch, state, writeBack])
 
   const currentTemplate = useMemo(
     () => state.templates.find((item) => item.id === state.templateId),
@@ -588,6 +607,8 @@ export function Card(props: CardProps) {
       : 0
   const preview = generating ? state.streamBuffer : (version?.text ?? '')
   const replaced = state.replacedAt !== undefined && clock - state.replacedAt < 2000
+  const historyReplaceLabel = (groupId: string): string =>
+    historyReplaced === groupId ? t('action.replaced') : t('action.replace')
   /**
    * 原始文本块。只读、提供折叠控件且默认折叠；展开后保留原始空白与换行、
    * 不截断，超长内容由预览区的最大高度 + 内部滚动承载（规格 06 §4、FR-18）。
@@ -992,20 +1013,48 @@ export function Card(props: CardProps) {
                       </p>
                       <pre className="dsh-po-preview">{selectedText ?? ''}</pre>
                       <p className="dsh-po-card__hint">{t('history.readonly')}</p>
-                      <ResultActions
-                        actions={[
-                          {
-                            kind: 'copy',
-                            label: t('action.copy'),
-                            variant: 'text',
-                            onClick: () => {
-                              if (selectedText !== undefined) {
-                                void navigator.clipboard?.writeText(selectedText)
-                              }
+                      {canSetDraft ? null : (
+                        <p className="dsh-po-card__hint">{t('replace.manualPaste')}</p>
+                      )}
+                      {/* 06 §4/§7：历史组结果右下角复制 + 替换，不提供继续优化。 */}
+                      <div className="dsh-po-actions dsh-po-actions--result">
+                        <ResultActions
+                          actions={[
+                            {
+                              kind: 'copy',
+                              label: t('action.copy'),
+                              variant: canSetDraft ? 'secondary' : 'primary',
+                              onClick: () => {
+                                if (selectedText !== undefined) {
+                                  void navigator.clipboard?.writeText(selectedText)
+                                }
+                              },
                             },
-                          },
-                        ]}
-                      />
+                            ...(canSetDraft
+                              ? [
+                                  {
+                                    kind: 'replace' as const,
+                                    label: historyReplaceLabel(item.id),
+                                    variant: 'primary' as const,
+                                    onClick: () => {
+                                      if (selectedText === undefined) return
+                                      setReplaceNotice(null)
+                                      if (!writeBack(selectedText)) return
+                                      setHistoryReplaced(item.id)
+                                      if (historyTimerRef.current !== undefined) {
+                                        window.clearTimeout(historyTimerRef.current)
+                                      }
+                                      historyTimerRef.current = window.setTimeout(
+                                        () => setHistoryReplaced(null),
+                                        2000,
+                                      )
+                                    },
+                                  },
+                                ]
+                              : []),
+                          ]}
+                        />
+                      </div>
                     </div>
                   )
                 })}
