@@ -271,14 +271,19 @@ describe('优化组与版本链', () => {
     assert.equal(reduceCard(state, { type: 'edit', text: 'x' }), state)
   })
 
-  it('DONE 新建组：旧组保留，新组建 v1 成为当前组', () => {
+  it('DONE 新建组：运行期旧组原地不动，完成后才折进历史', () => {
     let state = doneWithGroup()
     const firstGroupId = state.activeGroupId
+    const firstSelected = groupAt(state).selectedVersionId
+    assert.ok(firstGroupId !== undefined)
     state = reduceCard(state, { type: 'start', request: REQUEST, at: 3 })
     assert.equal(state.phase, 'running')
-    // 新组进行中当前组置空，旧组由 rollback 指向。
-    assert.equal(state.activeGroupId, undefined)
+    // 运行期旧当前组保持当前位：不置空、不搬动（#64）。
+    assert.equal(state.activeGroupId, firstGroupId)
+    assert.equal(state.groups.length, 1)
+    assert.equal(selectedVersion(state)?.text, '结果 1')
     assert.equal(state.pendingRun?.rollbackGroupId, firstGroupId)
+    assert.equal(state.pendingRun?.rollbackVersionId, firstSelected)
     state = reduceCard(state, { type: 'done', text: '结果 2', at: 4 })
     assert.equal(state.phase, 'done')
     assert.equal(state.groups.length, 2)
@@ -286,8 +291,24 @@ describe('优化组与版本链', () => {
     assert.equal(selectedVersion(state)?.text, '结果 2')
     assert.equal(selectedVersion(state)?.version, 1)
     assert.equal(selectedVersion(state)?.kind, 'initial')
-    // 旧组仍在，且保留其结果。
+    // 旧组仍在，且保留其结果；此时成为历史组。
     assert.equal(versionAt(groupAt(state), 0).text, '结果 1')
+    // 新建组运行期旧组不走「停止回滚」的 stopped 横幅语义：它有完整组，所以停止才标 stopped。
+    assert.equal(state.stopped, undefined)
+  })
+
+  it('新建组运行期停止：半截丢弃，旧组仍在当前位', () => {
+    let state = doneWithGroup()
+    const firstGroupId = state.activeGroupId
+    state = reduceCard(state, { type: 'start', request: REQUEST, at: 3 })
+    state = reduceCard(state, { type: 'delta', text: '半截' })
+    state = reduceCard(state, { type: 'stop' })
+    state = reduceCard(state, { type: 'stopped' })
+    assert.equal(state.phase, 'done')
+    assert.equal(state.groups.length, 1)
+    assert.equal(state.activeGroupId, firstGroupId)
+    assert.equal(selectedVersion(state)?.text, '结果 1')
+    assert.equal(state.streamBuffer, '')
   })
 
   it('继续优化：向当前组追加 vN+1 并选中，不新建组', () => {
@@ -444,6 +465,16 @@ describe('pendingGroupNumber', () => {
     assert.equal(pendingGroupNumber(state), 3)
     assert.equal(activeGroupNumber(state), 2)
     assert.equal(pendingGroupNumber(state), activeGroupNumber(state) + 1)
+  })
+
+  it('运行期当前组原地不动，pendingGroupNumber 仍指向新组（#64）', () => {
+    let state = reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 })
+    state = reduceCard(state, { type: 'done', text: 'v1', at: 2 })
+    state = reduceCard(state, { type: 'start', request: REQUEST, at: 3 })
+    // 旧组还在 groups 里、还在当前位，所以「已完成组数 + 1」仍是新组号。
+    assert.equal(state.groups.length, 1)
+    assert.equal(activeGroupNumber(state), 1)
+    assert.equal(pendingGroupNumber(state), 2)
   })
 })
 
