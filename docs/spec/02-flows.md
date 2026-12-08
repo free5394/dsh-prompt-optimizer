@@ -191,14 +191,14 @@ DONE ──点「替换」──→ 校验 draftRev
 | TM-11 | `COUNTDOWN` | 关闭                                                          | `CLOSED`         | 清计时器                                                                        |
 | TM-12 | `RUNNING`   | 收到 `delta`                                                  | `RUNNING`        | 追加缓冲、渲染                                                                  |
 | TM-13 | `RUNNING`   | 收到 `done`                                                   | `DONE`           | 定稿                                                                            |
-| TM-14 | `RUNNING`   | 收到 `error`                                                  | `DONE` / `ERROR` | 有完整组→记录错误横幅、保留组/版本、恢复原选中版本；无完整组→记录错误码、清缓冲 |
+| TM-14 | `RUNNING`   | 收到 `error`                                                  | `ERROR` / `DONE` | 新建组→`ERROR`，保留已有组/版本、不回滚；继续优化→`DONE`+错误横幅、回到基准版本 |
 | TM-15 | `RUNNING`   | 点「停止」                                                    | `STOPPING`       | `abort()`                                                                       |
-| TM-16 | `STOPPING`  | abort 确认                                                    | `READY` / `DONE` | 无完整组→清缓冲、丢弃本次；有完整组→丢弃未完成组/版本，恢复原选中版本           |
-| TM-17 | `STOPPING`  | 收到迟到 `done`                                               | `READY` / `DONE` | 忽略该帧；有完整组进 `DONE`，无完整组进 `READY`                                 |
-| TM-18 | `DONE`      | 点「开始优化」                                                | `RUNNING`        | 原当前组原地不动；登记 pending 新组、立即发请求、无倒计时                       |
+| TM-16 | `STOPPING`  | abort 确认                                                    | `READY` / `DONE` | 新建组→`READY`（丢弃 pending、不回滚）；继续优化→`DONE`（回到基准版本）         |
+| TM-17 | `STOPPING`  | 收到迟到 `done`                                               | `READY` / `DONE` | 忽略该帧；新建组→`READY`，继续优化→`DONE`                                       |
+| TM-18 | `DONE`      | 点「开始优化」                                                | `RUNNING`        | 原当前组立即进历史并自动折叠；登记 pending 新组、立即发请求、无倒计时           |
 | TM-19 | `DONE`      | 点「替换」                                                    | `DONE`           | 校验 `draftRev` → `setDraft(当前选中版本)`                                      |
 | TM-20 | `DONE`      | 关闭                                                          | `CLOSED`         | 保留草稿；丢弃全部优化组/版本                                                   |
-| TM-21 | `ERROR`     | 点「开始优化」                                                | `RUNNING`        | 按当前模板/模式/草稿重建请求后重发；可先换模板再点（仅无完整组时存在 `ERROR`）  |
+| TM-21 | `ERROR`     | 点「开始优化」                                                | `RUNNING`        | 新建组并以 v1 重发（底部不再有「重试」）                                        |
 | TM-22 | `ERROR`     | 关闭                                                          | `CLOSED`         | 无                                                                              |
 | TM-23 | 任意        | 切换会话                                                      | `CLOSED`         | 若在 `RUNNING`/`STOPPING` 先 `abort()`                                          |
 | TM-24 | `DONE`      | 继续优化确认                                                  | `RUNNING`        | 当前组追加未完成版本，`pendingRun.kind='iterate'`                               |
@@ -219,7 +219,7 @@ DONE ──点「替换」──→ 校验 draftRev
 | E-03 | 草稿超长（> `maxInputChars`） | 前端预检；无完整组进 `ERROR`，有完整组留在 `DONE` + 横幅，文案「内容超出 20000 字符上限」，不发请求          | NFR-03、FR-27、FR-47 |
 | E-04 | 无可用模型                    | 无完整组进 `ERROR`，`E_NO_MODEL`，附「前往模型设置」链接；有完整组留在 `DONE` + 横幅                         | FR-28、FR-47         |
 | E-05 | 鉴权失败（403）               | 无完整组进 `ERROR`，`E_AUTH`，文案「会话鉴权失败，请刷新页面」；有完整组留在 `DONE` + 横幅                   | FR-27、FR-47         |
-| E-06 | 模型调用失败（502）           | 无完整组进 `ERROR`，`E_MODEL_FAILED`，提供「重试」；有完整组留在 `DONE` + 横幅                               | FR-27、FR-47         |
+| E-06 | 模型调用失败（502）           | 无完整组进 `ERROR`，`E_MODEL_FAILED`，底部为「开始优化」；有完整组留在 `DONE` + 横幅                         | FR-27、FR-47         |
 | E-07 | SSE 连接中断（非用户停止）    | 无完整组进 `ERROR`，`E_MODEL_FAILED`；有完整组留在 `DONE` + 横幅；已收半截文本丢弃，不提供复制/替换          | FR-27、FR-47         |
 | E-08 | 连点按钮 / 连点「开始优化」   | 按钮在 `RUNNING`/`STOPPING` 期间禁用；重复事件被忽略                                                         | FR-17                |
 | E-09 | 倒计时中关闭卡片              | 清计时器进 `CLOSED`，不残留定时任务                                                                          | FR-02                |
