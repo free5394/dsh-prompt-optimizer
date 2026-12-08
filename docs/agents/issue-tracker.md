@@ -8,6 +8,7 @@
 - **读取议题**：`gh issue view <number> --json number,title,body,labels,comments`。
 - **列出议题**：`gh issue list --state open --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'`，再配合合适的 `--label` 和 `--state` 过滤条件。
 - **把一张议题设为某个父议题的子议题**：用 `gh issue create --parent <parent> ...`，或者事后再用 `gh issue edit <parent> --add-sub-issue <child>`（`gh` 2.94+）。旧版 `gh`：`gh api --method POST repos/<owner>/<repo>/issues/<parent>/sub_issues -F sub_issue_id=<child-db-id>`（传的是数据库 id，与下面 **阻塞** 一节的做法相同）。没有子议题功能时，在子议题正文最上面写 `Part of #<parent>`。
+- **查一张议题的父议题**：`gh issue view <n> --json parent`，`null` 即没有父议题（`gh` 2.94+；更旧版本缺该字段时会直接报错，不会静默给 `null`）。不要用 `gh issue list --search "<n> in:body"` 反推——那是正文全文检索，认不出真正的父子边。
 - **阻塞**：用 GitHub 的**原生议题依赖**，这是规范做法，也是在界面上直接看得见的表示。加一条边可以用 `gh issue create --blocked-by <n>,<n> ...`，或者用 `gh issue edit <child> --add-blocked-by <blocker>`（`gh` 2.94+）。旧版 `gh`：`gh api --method POST repos/<owner>/<repo>/issues/<child>/dependencies/blocked_by -F issue_id=<blocker-db-id>`，其中 `<blocker-db-id>` 是阻塞项的**数据库数字 id**（`gh api repos/<owner>/<repo>/issues/<n> --jq .id`，_不是_ `#number`，也不是 `node_id`）。依赖功能不可用时，回退成在子议题正文最上面写一行 `Blocked by: #<n>, #<n>`。所有阻塞项都关闭之后，这张工单才算解除阻塞。
 - **统计还没关闭的阻塞项**：`gh api repos/<owner>/<repo>/issues/<n> --jq .issue_dependencies_summary.blocked_by`（只数还没关闭的阻塞项；结果为 0 表示可以开工）。`gh issue view <n> --json blockedBy` 也会列出已经关闭的阻塞项，所以要再过滤一下：`--jq '[.blockedBy.nodes[] | select(.state == "OPEN")] | length'`。
 - **给议题写评论**：`gh issue comment <number> --body "..."`
