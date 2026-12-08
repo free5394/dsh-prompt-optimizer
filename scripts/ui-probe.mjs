@@ -104,9 +104,9 @@ try {
 
   await entry.first().hover()
   await page.waitForTimeout(650)
-  evidence.tooltipVisible = await page.locator('.dsh-po-tooltip').count()
+  evidence.tooltipVisible = await page.locator('[data-dsh-po-tooltip]').count()
   evidence.tooltipText =
-    evidence.tooltipVisible > 0 ? await page.locator('.dsh-po-tooltip').innerText() : null
+    evidence.tooltipVisible > 0 ? await page.locator('[data-dsh-po-tooltip]').innerText() : null
 
   await entry.first().click()
   await page.waitForSelector('[data-dsh-po-card]', { timeout: 10_000 })
@@ -115,18 +115,18 @@ try {
   const card = page.locator('[data-dsh-po-card]')
   evidence.cardParent = await card.evaluate((el) => el.parentElement?.tagName ?? null)
   evidence.cardTitle = await page
-    .locator('.dsh-po-card__title')
+    .locator('[data-dsh-po-card-title]')
     .innerText()
     .catch(() => null)
   evidence.statusText = await page
-    .locator('.dsh-po-status')
+    .locator('[data-dsh-po-status]')
     .last()
     .innerText()
     .catch(() => null)
-  evidence.emptyVisible = await page.locator('[data-dsh-po-card] .dsh-po-empty').count()
-  evidence.detailsOpen = await page.locator('.dsh-po-details').evaluate((el) => el.open)
+  evidence.emptyVisible = await page.locator('[data-dsh-po-card] [data-dsh-po-empty]').count()
+  evidence.detailsOpen = await page.locator('[data-dsh-po-history]').evaluate((el) => el.open)
   evidence.overlayProbeCount = await page.locator('[data-dsh-po-overlay-probe]').count()
-  evidence.errorTextVisible = await page.locator('.dsh-po-error-text').count()
+  evidence.errorTextVisible = await page.locator('[data-dsh-po-error]').count()
 
   const cardBox = await card.boundingBox()
   const composerBox = await page.locator('[data-composer-card]').evaluate((el) => {
@@ -168,14 +168,14 @@ try {
   await entry.first().click()
   await page.waitForSelector('[data-dsh-po-card]', { timeout: 10_000 })
   await maybeStart()
-  await page.waitForSelector('.dsh-po-error-text', { timeout: 10_000 }).catch(() => undefined)
-  evidence.errorTextVisibleAfterStart = await page.locator('.dsh-po-error-text').count()
+  await page.waitForSelector('[data-dsh-po-error]', { timeout: 10_000 }).catch(() => undefined)
+  evidence.errorTextVisibleAfterStart = await page.locator('[data-dsh-po-error]').count()
   evidence.errorText = await page
-    .locator('.dsh-po-error-text')
+    .locator('[data-dsh-po-error]')
     .innerText()
     .catch(() => null)
   evidence.statusAfterError = await page
-    .locator('.dsh-po-status')
+    .locator('[data-dsh-po-status]')
     .last()
     .innerText()
     .catch(() => null)
@@ -192,9 +192,9 @@ try {
   await entry.first().click()
   await page.waitForSelector('[data-dsh-po-card]', { timeout: 10_000 })
   await page.waitForTimeout(400)
-  evidence.emptyStateVisible = await page.locator('[data-dsh-po-card] .dsh-po-empty').count()
+  evidence.emptyStateVisible = await page.locator('[data-dsh-po-card] [data-dsh-po-empty]').count()
   evidence.emptyStateText = await page
-    .locator('[data-dsh-po-card] .dsh-po-empty')
+    .locator('[data-dsh-po-card] [data-dsh-po-empty]')
     .innerText()
     .catch(() => null)
   evidence.emptyStartDisabled = await page
@@ -217,19 +217,19 @@ try {
   const cardEl = page.locator('[data-dsh-po-card]')
   const statusText = () =>
     page
-      .locator('[data-dsh-po-card] .dsh-po-status')
+      .locator('[data-dsh-po-card] [data-dsh-po-status]')
       .last()
       .innerText()
       .catch(() => '')
   const currentGroupTitle = async () => {
-    const compare = page.locator('.dsh-po-compare .dsh-po-group-title')
+    const compare = page.locator('[data-dsh-po-compare] [data-dsh-po-group-title]')
     if ((await compare.count()) > 0)
       return compare
         .last()
         .innerText()
         .catch(() => null)
     return page
-      .locator('.dsh-po-group-title')
+      .locator('[data-dsh-po-group-title]')
       .first()
       .innerText()
       .catch(() => null)
@@ -238,7 +238,7 @@ try {
     page.waitForFunction(
       (doneText) =>
         document
-          .querySelector('[data-dsh-po-card] .dsh-po-status')
+          .querySelector('[data-dsh-po-card] [data-dsh-po-status]')
           ?.textContent?.includes(doneText) === true,
       TEXT.done,
       { timeout: 120_000 },
@@ -247,7 +247,7 @@ try {
     page
       .waitForFunction(
         (doneText) => {
-          const status = document.querySelector('[data-dsh-po-card] .dsh-po-status')
+          const status = document.querySelector('[data-dsh-po-card] [data-dsh-po-status]')
           return status !== null && status.textContent?.includes(doneText) !== true
         },
         TEXT.done,
@@ -256,7 +256,7 @@ try {
       .catch(() => undefined)
   const selectedVersionLabel = () =>
     page
-      .locator('.dsh-po-versions button[aria-pressed="true"]')
+      .locator('[data-dsh-po-versions] button[aria-pressed="true"]')
       .first()
       .innerText()
       .catch(() => null)
@@ -266,28 +266,28 @@ try {
   await waitLeaveDone()
   await waitDone()
   evidence.groupFirstTitle = await currentGroupTitle()
-  evidence.groupFirstVersionBar = await page.locator('.dsh-po-versions button').count()
+  evidence.groupFirstVersionBar = await page.locator('[data-dsh-po-versions] button').count()
 
   // 2) 继续优化 → 追加 v2，版本条出现两个版本且选中 v2。
   await page.getByRole('button', { name: TEXT.continueOptimize, exact: true }).click()
   await page.waitForSelector('#dsh-po-iterate-direction', { timeout: 10_000 })
   evidence.iterateModalParent = await page
-    .locator('.dsh-po-modal')
+    .locator('[data-dsh-po-modal]')
     .evaluate((el) => el.parentElement?.tagName ?? null)
   await page.fill('#dsh-po-iterate-direction', '更简短，控制在三句话内')
   await page.getByRole('button', { name: TEXT.iterateConfirm, exact: true }).click()
   await waitLeaveDone()
   await waitDone()
-  evidence.versionLabels = await page.locator('.dsh-po-versions button').allTextContents()
+  evidence.versionLabels = await page.locator('[data-dsh-po-versions] button').allTextContents()
   evidence.versionBarAriaLabel = await page
-    .locator('.dsh-po-versions')
+    .locator('[data-dsh-po-versions]')
     .first()
     .getAttribute('aria-label')
   evidence.selectedAfterV2 = await selectedVersionLabel()
   await page.screenshot({ path: resolve(outDir, 'card-version-bar.png'), fullPage: true })
 
   // 3) 切换版本：点 v1 → 选中切回 v1。
-  await page.locator('.dsh-po-versions button').first().click()
+  await page.locator('[data-dsh-po-versions] button').first().click()
   await page.waitForTimeout(300)
   evidence.selectedAfterSwitch = await selectedVersionLabel()
 
@@ -311,11 +311,11 @@ try {
   await waitDone()
   await page.waitForTimeout(400)
   evidence.stoppedBanner = await page
-    .locator('.dsh-po-banner')
+    .locator('[data-dsh-po-banner]')
     .last()
     .innerText()
     .catch(() => null)
-  evidence.versionCountAfterStop = await page.locator('.dsh-po-versions button').count()
+  evidence.versionCountAfterStop = await page.locator('[data-dsh-po-versions] button').count()
   await page.screenshot({ path: resolve(outDir, 'card-stopped.png'), fullPage: true })
 
   // 5) 新建第二组：历史区出现，组号变 2。
@@ -323,9 +323,9 @@ try {
   await waitLeaveDone()
   await waitDone()
   evidence.secondGroupTitle = await currentGroupTitle()
-  evidence.historyVisible = await page.locator('.dsh-po-history').count()
+  evidence.historyVisible = await page.locator('[data-dsh-po-history-group]').count()
   evidence.historySummary = await page
-    .locator('.dsh-po-details summary')
+    .locator('[data-dsh-po-history] summary')
     .last()
     .innerText()
     .catch(() => null)

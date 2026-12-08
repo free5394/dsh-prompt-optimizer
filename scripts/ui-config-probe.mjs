@@ -70,7 +70,7 @@ try {
         nodes.map((node) => (node.type === 'checkbox' ? String(node.checked) : node.value)),
       )
     evidence.title = await section
-      .locator('.dsh-po-config__title')
+      .locator('[data-dsh-po-config-title]')
       .innerText()
       .catch(() => null)
     await page.screenshot({ path: resolve(outDir, 'plugin-config.png'), fullPage: true })
@@ -78,12 +78,12 @@ try {
     const model = section.locator('#dsh-po-config-modelOverride')
     await model.fill('bad-model')
     await page.waitForTimeout(100)
-    await section.locator('.dsh-po-config__save').click()
+    await section.locator('[data-dsh-po-config-save]').click()
     await page.waitForTimeout(300)
     evidence.invalidModelMessage = await section.locator('[role="status"]').allInnerTexts()
     await model.fill('')
     await page.waitForTimeout(100)
-    await section.locator('.dsh-po-config__save').click()
+    await section.locator('[data-dsh-po-config-save]').click()
     await page.waitForTimeout(300)
 
     const maxInput = section.locator('#dsh-po-config-maxInputChars')
@@ -91,19 +91,19 @@ try {
       evidence.logs = logs.slice(-20)
     } else {
       await maxInput.fill('200001')
-      await section.locator('.dsh-po-config__save').click()
+      await section.locator('[data-dsh-po-config-save]').click()
       await page.waitForTimeout(400)
       evidence.invalidMessage = await section.locator('[role="status"]').allInnerTexts()
 
       await maxInput.fill('1000')
-      await section.locator('.dsh-po-config__save').click()
+      await section.locator('[data-dsh-po-config-save]').click()
       await page.waitForTimeout(500)
       evidence.minAcceptedMessage = await section.locator('[role="status"]').allInnerTexts()
       evidence.minAcceptedValue = await maxInput.inputValue()
 
       await maxInput.fill('30000')
       await page.waitForTimeout(150)
-      await section.locator('.dsh-po-config__save').click()
+      await section.locator('[data-dsh-po-config-save]').click()
       await page.waitForTimeout(1200)
       evidence.savedMessage = await section.locator('[role="status"]').allInnerTexts()
       evidence.maxInputAfterSave = await maxInput.inputValue()

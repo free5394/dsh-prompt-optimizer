@@ -184,7 +184,9 @@ export function ConfigForm({ form, t }: ConfigFormProps) {
 
   return (
     <section className="dsh-po-config" aria-label={translate('config.title')}>
-      <h3 className="dsh-po-config__title">{translate('config.title')}</h3>
+      <h3 className="dsh-po-config__title" data-dsh-po-config-title="">
+        {translate('config.title')}
+      </h3>
       <p className="dsh-po-config__intro">{translate('config.intro')}</p>
       {!snapshot.writable && (
         <p className="dsh-po-config__status">{translate('config.readonly')}</p>
@@ -241,6 +243,7 @@ export function ConfigForm({ form, t }: ConfigFormProps) {
       <div className="dsh-po-config__actions">
         <button
           className="dsh-po-config__save"
+          data-dsh-po-config-save=""
           type="button"
           disabled={disabled}
           onClick={() => void save()}
