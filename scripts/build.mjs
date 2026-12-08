@@ -2,7 +2,7 @@
  * 构建脚本：服务端入口输出 ESM，客户端入口输出宿主可加载的 CJS 包装。
  *
  * 客户端包装形态与官方 bundle 一致：
- * `window.__ModuleLoader__.load({ id, factory: (require) => { ...; return module.exports } })`。
+ * `window.__ModuleLoader__.load({ id, factory: (require) => { ...; return module.exports } })`。check-commented-code: allow（示意宿主加载形态）
  * `require` 只接受宿主壳白名单里的模块，其余一律打进 bundle。
  */
 
