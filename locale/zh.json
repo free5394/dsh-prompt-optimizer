@@ -52,6 +52,7 @@
   "state.error": "优化失败",
   "result.original": "原始",
   "result.current": "当前选中版本",
+  "result.editLabel": "编辑当前版本结果",
   "result.group": "本次优化",
   "result.groupLabel": "优化组 {n}",
   "result.params": "本组：{template} · 方向：{direction}",

@@ -61,6 +61,7 @@
     "format:md": "node scripts/format-md.mjs",
     "format:md:check": "node scripts/format-md.mjs --check",
     "verify": "pnpm run format:check && pnpm run format:md:check && pnpm run lint && pnpm run typecheck && pnpm run test:dot && pnpm run build",
+    "verify:ui": "pnpm run build && node --import tsx scripts/verify-ui.ts",
     "verify:full": "pnpm run verify && pnpm run probe:quality",
     "probe:quality": "node scripts/quality-probe.mjs",
     "prepare": "husky",

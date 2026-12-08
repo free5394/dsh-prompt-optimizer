@@ -412,34 +412,41 @@ test('模态框方向超过 450 字符时显示计数', async () => {
   )
 })
 
-test('DONE 上下对照：原始在上、结果在下、只读', async () => {
+test('DONE 上下对照：原始在上（只读）、结果在下（可编辑）', async () => {
   await mountDone('把这句话改得更礼貌')
   const compare = document.querySelector('.dsh-po-compare')
   assert.ok(compare !== null, '应渲染对照区')
   const original = compare.querySelector('pre.dsh-po-preview--original')
-  const result = compare.querySelector('pre.dsh-po-preview--result')
+  const result = compare.querySelector<HTMLTextAreaElement>('textarea.dsh-po-preview--result')
   assert.equal(original?.textContent, '把这句话改得更礼貌')
-  assert.equal(result?.textContent, '优化后的提示词')
+  assert.equal(result?.value, '优化后的提示词')
   assert.equal(
-    (original?.compareDocumentPosition(result) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING,
+    (original?.compareDocumentPosition(result ?? original) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING,
     Node.DOCUMENT_POSITION_FOLLOWING,
     '原始块应排在结果块之前',
   )
   assert.ok(compare.querySelector('.dsh-po-compare__divider') !== null, '两块之间应有分隔线')
-  assert.equal(result?.getAttribute('contenteditable'), null, '结果区只读')
-  assert.ok(result?.textContent?.includes('result.current') === false, '结果区只放文本')
+  assert.ok(result !== null, '结果区应为可编辑 textarea')
+  assert.equal(result?.readOnly, false, '结果区可编辑')
+  assert.equal(result?.getAttribute('aria-label'), 'result.editLabel', '编辑区应有 aria-label')
 })
 
-test('DONE 的复制与替换在底部按钮区，主按钮是替换', async () => {
+test('DONE 的复制/替换/继续优化在结果右下角，替换为主按钮', async () => {
   await mountDone('把这句话改得更礼貌')
-  const footer = document.querySelector('.dsh-po-card__footer')
-  assert.ok(footer !== null, '应有底部按钮区')
+  const resultRow = document.querySelector('.dsh-po-compare__result > .dsh-po-actions--result')
+  assert.ok(resultRow !== null, '结果区应有右下角动作行')
   const copy = findButton('action.copy')
   const replace = findButton('action.replace')
+  const cont = findButton('action.continueOptimize')
   assert.ok(copy !== undefined, '应有复制按钮')
   assert.ok(replace !== undefined, '应有替换按钮')
-  assert.ok(footer?.contains(copy) === true, '复制应在底部')
-  assert.ok(footer?.contains(replace) === true, '替换应在底部')
+  assert.ok(cont !== undefined, '应有继续优化按钮')
+  assert.ok(resultRow?.contains(copy) === true, '复制应在结果动作行')
+  assert.ok(resultRow?.contains(replace) === true, '替换应在结果动作行')
+  assert.ok(resultRow?.contains(cont) === true, '继续优化应在结果动作行')
+  const footer = document.querySelector('.dsh-po-card__footer')
+  assert.equal(footer?.contains(copy), false, '复制不应在底部按钮区')
+  assert.equal(footer?.contains(replace), false, '替换不应在底部按钮区')
   assert.ok(replace?.classList.contains('dsh-po-btn--primary') === true, '替换应为主按钮')
   assert.ok(copy?.classList.contains('dsh-po-btn--primary') === false, '复制应为次按钮')
 })
@@ -466,13 +473,9 @@ test('运行态底部只有停止，没有【关闭】', async () => {
   assertNoFooterClose('运行')
 })
 
-test('DONE 底部只有复制/替换/开始优化，没有【关闭】', async () => {
+test('DONE 底部只有开始优化，没有【关闭】', async () => {
   await mountDone('把这句话改得更礼貌')
-  assert.deepEqual(
-    footerLabels(),
-    ['action.copy', 'action.replace', 'action.start'],
-    'DONE 底部按钮',
-  )
+  assert.deepEqual(footerLabels(), ['action.start'], 'DONE 底部按钮')
   assertNoFooterClose('DONE')
 })
 
@@ -491,13 +494,17 @@ test('本次结果与历史组共用结果操作组：动作种类与位置保�
       node.getAttribute('data-dsh-po-action'),
     )
 
-  // 当前结果：复制/替换仍在底部按钮区，继续优化仍在结果动作行。
+  // 当前结果：复制/替换/继续优化都在结果右下角动作行，底部按钮区不再承载结果动作。
   const footer = document.querySelector('.dsh-po-card__footer')
   assert.ok(footer !== null, '应有底部按钮区')
-  assert.deepEqual(kinds(footer), ['copy', 'replace'], '底部应承载复制与替换')
+  assert.deepEqual(kinds(footer), [], '底部不再承载复制/替换')
   const resultRow = document.querySelector('.dsh-po-compare__result > .dsh-po-actions')
   assert.ok(resultRow !== null, '结果区应有动作行')
-  assert.deepEqual(kinds(resultRow), ['continueOptimize'], '结果动作行应只有继续优化')
+  assert.deepEqual(
+    kinds(resultRow),
+    ['copy', 'replace', 'continueOptimize'],
+    '结果动作行承载三动作且顺序固定',
+  )
 
   // 历史组：只有复制，且仍是文本按钮。
   const details = document.querySelector<HTMLDetailsElement>('#dsh-po-history')
@@ -568,7 +575,7 @@ test('焦点在结果区时 Ctrl+C 复制当前选中版本', async () => {
   const clipboard = stubClipboard()
   try {
     await mountDone('把这句话改得更礼貌')
-    const result = document.querySelector('pre.dsh-po-preview--result')
+    const result = document.querySelector('textarea.dsh-po-preview--result')
     await act(async () => {
       result?.dispatchEvent(
         new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, bubbles: true }),
@@ -716,8 +723,8 @@ test('两个优化组后出现历史区，恢复为当前切回旧组', async ()
   await act(async () => {
     restore?.click()
   })
-  const result = document.querySelector('pre.dsh-po-preview--result')
-  assert.equal(result?.textContent, '结果 1', '恢复后应展示旧组结果')
+  const result = document.querySelector<HTMLTextAreaElement>('textarea.dsh-po-preview--result')
+  assert.equal(result?.value, '结果 1', '恢复后应展示旧组结果')
 })
 
 test('停止新组后回到上一组并显示已停止横幅', async () => {
@@ -1153,7 +1160,7 @@ test('恢复历史组为当前：原当前组进历史、标题与选中同步',
     '恢复后当前应为优化组 1',
   )
   assert.equal(
-    document.querySelector('pre.dsh-po-preview--result')?.textContent,
+    document.querySelector<HTMLTextAreaElement>('textarea.dsh-po-preview--result')?.value,
     '结果 1',
     '恢复后展示优化组 1 的结果',
   )
@@ -1161,4 +1168,153 @@ test('恢复历史组为当前：原当前组进历史、标题与选中同步',
     ...document.querySelectorAll('#dsh-po-history .dsh-po-group-title span'),
   ].map((node) => node.textContent)
   assert.deepEqual(historyLabels, ['优化组 2'], '原当前组进入历史')
+})
+
+/** 取得 textarea 的原生 value setter，供受控输入在 jsdom 中触发 onChange。 */
+function textareaSetter(node: HTMLTextAreaElement) {
+  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(node), 'value')?.set
+  assert.ok(typeof setter === 'function', '应能拿到 textarea value setter')
+  return setter
+}
+
+test('本次结果就地编辑：按版本保留，切换版本再切回不丢', async () => {
+  stubSequentialResults()
+  await mount('把这句话改得更礼貌')
+  await waitDone()
+  // 造 v2：继续优化追加一个版本。
+  await act(async () => {
+    findButton('action.continueOptimize')?.click()
+  })
+  const direction = document.querySelector<HTMLTextAreaElement>('#dsh-po-iterate-direction')
+  assert.ok(direction !== null, '应有方向输入框')
+  const dirSetter = textareaSetter(direction)
+  await act(async () => {
+    dirSetter.call(direction, '更短一些')
+    Simulate.change(direction)
+  })
+  await act(async () => {
+    findButton('iterate.confirm')?.click()
+  })
+  await waitFor(
+    () => document.querySelectorAll('.dsh-po-compare .dsh-po-versions button').length >= 2,
+    'v2 版本条',
+  )
+  const resultValue = () =>
+    document.querySelector<HTMLTextAreaElement>('textarea.dsh-po-preview--result')?.value
+  assert.equal(resultValue(), '结果 2', 'v2 初始文本')
+  const result = document.querySelector<HTMLTextAreaElement>('textarea.dsh-po-preview--result')
+  assert.ok(result !== null, '结果区应为可编辑 textarea')
+  const setter = textareaSetter(result)
+  await act(async () => {
+    setter.call(result, '结果 2（改）')
+    Simulate.change(result)
+  })
+  assert.equal(resultValue(), '结果 2（改）', '编辑立即生效')
+  // 切到 v1：显示它自己未经编辑的文本。
+  await act(async () => {
+    document
+      .querySelectorAll<HTMLButtonElement>('.dsh-po-compare .dsh-po-versions button')[0]
+      ?.click()
+  })
+  assert.equal(resultValue(), '结果 1', 'v1 未被编辑')
+  // 切回 v2：编辑内容仍在。
+  await act(async () => {
+    document
+      .querySelectorAll<HTMLButtonElement>('.dsh-po-compare .dsh-po-versions button')[1]
+      ?.click()
+  })
+  assert.equal(resultValue(), '结果 2（改）', 'v2 编辑按版本保留')
+})
+
+test('复制取编辑后的文本', async () => {
+  const clipboard = stubClipboard()
+  try {
+    await mountDone('把这句话改得更礼貌')
+    const result = document.querySelector<HTMLTextAreaElement>('textarea.dsh-po-preview--result')
+    assert.ok(result !== null)
+    await act(async () => {
+      textareaSetter(result).call(result, '改过的结果')
+      Simulate.change(result)
+    })
+    await act(async () => {
+      findButton('action.copy')?.click()
+    })
+    assert.deepEqual(clipboard.writes, ['改过的结果'], '复制应取编辑后的文本')
+  } finally {
+    clipboard.restore()
+  }
+})
+
+test('替换写回编辑后的文本', async () => {
+  const written: string[] = []
+  await mountDone('把这句话改得更礼貌', { setDraft: (text) => written.push(text) })
+  const result = document.querySelector<HTMLTextAreaElement>('textarea.dsh-po-preview--result')
+  assert.ok(result !== null)
+  await act(async () => {
+    textareaSetter(result).call(result, '改过的结果')
+    Simulate.change(result)
+  })
+  await act(async () => {
+    findButton('action.replace')?.click()
+  })
+  assert.deepEqual(written, ['改过的结果'], '替换应写回编辑后的文本')
+})
+
+test('继续优化生成中不出现新版本号，完成后一次性追加', async () => {
+  let call = 0
+  let release: (() => void) | undefined
+  stubFetch(() => {
+    call += 1
+    if (call <= 2) {
+      return Promise.resolve(
+        jsonResponse({ requestId: `r${call}`, text: `结果 ${call}`, durationMs: 1 }),
+      )
+    }
+    return new Promise<Response>((resolve) => {
+      release = () => resolve(jsonResponse({ requestId: 'r3', text: '结果 3', durationMs: 1 }))
+    })
+  })
+  const fillAndConfirm = async (text: string) => {
+    await act(async () => {
+      findButton(tZh('action.continueOptimize'))?.click()
+    })
+    const direction = document.querySelector<HTMLTextAreaElement>('#dsh-po-iterate-direction')
+    assert.ok(direction !== null, '应有方向输入框')
+    await act(async () => {
+      textareaSetter(direction).call(direction, text)
+      Simulate.change(direction)
+    })
+    await act(async () => {
+      findButton(tZh('iterate.confirm'))?.click()
+    })
+  }
+  await mount('把这句话改得更礼貌', { t: tZh })
+  await waitDone(tZh)
+  await fillAndConfirm('第一轮')
+  await waitFor(
+    () => document.querySelectorAll('.dsh-po-compare .dsh-po-versions button').length >= 2,
+    'v2 完成',
+  )
+  await fillAndConfirm('第二轮')
+  await waitFor(() => findButton(tZh('action.stop')) !== undefined, '运行中')
+  const runningChips = [
+    ...document.querySelectorAll<HTMLButtonElement>('.dsh-po-versions button'),
+  ].map((button) => button.textContent)
+  assert.deepEqual(runningChips, ['v1', 'v2'], '生成中仅显示已有 v1、v2')
+  assert.ok(release !== undefined, '应有可控的完成释放器')
+  await act(async () => {
+    release?.()
+    await Promise.resolve()
+  })
+  await waitFor(
+    () => document.querySelectorAll('.dsh-po-compare .dsh-po-versions button').length >= 3,
+    'v3 完成',
+  )
+  const doneChips = [
+    ...document.querySelectorAll<HTMLButtonElement>('.dsh-po-compare .dsh-po-versions button'),
+  ].map((button) => button.textContent)
+  assert.deepEqual(doneChips, ['v1', 'v2', 'v3'], '完成后一次性追加 v3')
+  // 绑定结果区形态：完成后结果以可编辑 textarea 呈现并展示 v3 文本（回退为只读 pre 即转红）。
+  const resultField = document.querySelector<HTMLTextAreaElement>('textarea.dsh-po-preview--result')
+  assert.equal(resultField?.value, '结果 3', '完成后结果区为可编辑 textarea 且展示 v3')
 })
