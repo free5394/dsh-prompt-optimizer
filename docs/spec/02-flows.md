@@ -198,7 +198,7 @@ DONE ──点「替换」──→ 校验 draftRev
 | TM-18 | `DONE`      | 点「开始优化」                                                | `RUNNING`        | 原当前组进历史；登记 pending 新组、立即发请求、无倒计时                         |
 | TM-19 | `DONE`      | 点「替换」                                                    | `DONE`           | 校验 `draftRev` → `setDraft(当前选中版本)`                                      |
 | TM-20 | `DONE`      | 关闭                                                          | `CLOSED`         | 保留草稿；丢弃全部优化组/版本                                                   |
-| TM-21 | `ERROR`     | 点「重试」                                                    | `RUNNING`        | 同参数重发（仅无完整组时存在 `ERROR`）                                          |
+| TM-21 | `ERROR`     | 点「开始优化」                                                | `RUNNING`        | 按当前模板/模式/草稿重建请求后重发；可先换模板再点（仅无完整组时存在 `ERROR`）  |
 | TM-22 | `ERROR`     | 关闭                                                          | `CLOSED`         | 无                                                                              |
 | TM-23 | 任意        | 切换会话                                                      | `CLOSED`         | 若在 `RUNNING`/`STOPPING` 先 `abort()`                                          |
 | TM-24 | `DONE`      | 继续优化确认                                                  | `RUNNING`        | 当前组追加未完成版本，`pendingRun.kind='iterate'`                               |
