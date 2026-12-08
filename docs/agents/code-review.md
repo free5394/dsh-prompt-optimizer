@@ -33,6 +33,10 @@
 
 只评编码约定符合度、Fowler smell 基线、测试质量。不评规格符合度（那是 Spec 轴的事）。
 
+smell 基线十二条，一条不落写在这里，别让子代理去猜：Mysterious Name（名字看不出做什么 → 重命名）、Duplicated Code（同一逻辑形状出现在多处 → 提炼共享形状）、Feature Envy（方法更多碰别人的数据 → 方法搬到数据上）、Data Clumps（几个字段总一起走 → 打包成类型）、Primitive Obsession（原始值代指领域概念 → 给概念小类型）、Repeated Switches（同类型上的 switch/if 级联反复出现 → 多态或共享映射表）、Shotgun Surgery（一个改动散落多处 → 聚到一个模块）、Divergent Change（同一文件为多个无关原因被改 → 按原因拆分）、Speculative Generality（为规格没有的需求加抽象 → 删掉）、Message Chains（长 `a.b().c().d()` → 首个对象上包方法）、Middle Man（只做转发 → 砍掉直接调用）、Refused Bequest（子类覆盖大部分继承物 → 改用组合）。
+
+两条约束：仓库成文标准优先于基线（文档认可的做法要压制对应 smell）；基线每条都是「可能的 xx」判断项，不是硬违规。工具（oxlint / prettier / tsc / 门禁脚本）已能判定的问题跳过。
+
 报告按文件与 hunk 组织，每条分两类：
 - 硬违规：引用标准文件与具体规则条款，给出行号
 - 判断项：给理由与建议，不用「建议可以考虑」这类空话

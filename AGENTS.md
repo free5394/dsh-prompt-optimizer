@@ -44,3 +44,7 @@
 ### Domain docs
 
 single-context —— 仓库根目录一份 `GLOSSARY.md`，架构决定放在 `docs/spec/10-adr.md`（`docs/adr/` 不存在）。See `docs/agents/domain.md`。
+
+### Code review
+
+评审拆 Standards 轴与 Spec 轴派给只读子代理，派发模板（必读清单、diff 命令、报告格式）照抄 `docs/agents/code-review.md`，不要凭记忆拼。
