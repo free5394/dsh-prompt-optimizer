@@ -20,8 +20,10 @@
  *    三道配置自检全绿，唯一手段是人眼 grep。键名可文本判定，所以归到脚本里。
  * 5. 引用扫描必须是闭集：除 `SOURCE_SCAN` 外任何被跟踪的源码/夹具都属于「没被扫」，
  *    出现即失败。往 `src/` 新加一层目录而忘了登记，会让死键检查静默变成半分。
- * 6. 反方向的另一条：源码里 `t('a.b')` 这种整条字面量键，必须存在于 `zh` 词典。
- *    缺了运行时原样返回键名，界面直接显示 `a.b`，而所有测试全绿（2026-12-08 复盘实测）。
+ * 6. 反方向的另一条：源码里 `t('a.b')` 或 `translate('a.b')` 这种整条字面量键，必须存在于
+ *    `zh` 词典。缺了运行时原样返回键名，界面直接显示 `a.b`，而所有测试全绿（2026-12-08 复盘实测）。
+ *    `ConfigForm.tsx` 收的是 `translate` 这个别名，只认 `t(` 会漏掉整片配置表单文案。
+ *    键名由变量拼出来的（`translate(issue.key)`、`config.field.${field}`）判不了，只能靠人眼。
  *
  * 不覆盖：同一键在两种语言里的措辞差异，以及文档表格里非键名的字面量。
  */
@@ -133,11 +135,8 @@ function referencesKey(source, key) {
  */
 function collectCalledKeys(source) {
   const keys = new Set()
-  for (const match of source.matchAll(/\bt\(\s*'([^'\\\n]+)'/g)) {
-    if (KEY_RE.test(match[1])) keys.add(match[1])
-  }
-  for (const match of source.matchAll(/\bt\(\s*"([^"\\\n]+)"/g)) {
-    if (KEY_RE.test(match[1])) keys.add(match[1])
+  for (const match of source.matchAll(/\b(?:t|translate)\(\s*(['"])([^'"\\\n]+)\1/g)) {
+    if (KEY_RE.test(match[2])) keys.add(match[2])
   }
   return keys
 }
@@ -350,7 +349,9 @@ function main() {
   }
   for (const key of calledKeys) {
     if (zhKeys.has(key)) continue
-    problems.push(`${key}（源码里有 t('${key}')、locale/zh.json 没有）：补上中英文案，或把键名改对`)
+    problems.push(
+      `${key}（源码里有 t('${key}') 或 translate('${key}')、locale/zh.json 没有）：补上中英文案，或把键名改对`,
+    )
   }
 
   // 值级比对：§7 的中英两列必须与 locale 词典逐字一致。
@@ -392,7 +393,8 @@ function main() {
       `${zhKeys.size - noted} 条属历史缺口（BASELINE ${BASELINE.size} 条）、` +
       `${valueChecked} 条中英值与 §7 一致、` +
       `${zhKeys.size - deadKeys.length - HOST_MANIFEST_KEYS.size} 条有源码引用` +
-      `（${scanned.length} 个文件，另 ${HOST_MANIFEST_KEYS.size} 条由宿主清单读取）`,
+      `（${scanned.length} 个文件，另 ${HOST_MANIFEST_KEYS.size} 条由宿主清单读取）、` +
+      `${calledKeys.size} 个 t(…)/translate(…) 调用键都在词典里`,
   )
   if (pending.length > 0) {
     console.log(
