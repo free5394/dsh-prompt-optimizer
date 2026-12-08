@@ -20,6 +20,8 @@
  *    三道配置自检全绿，唯一手段是人眼 grep。键名可文本判定，所以归到脚本里。
  * 5. 引用扫描必须是闭集：除 `SOURCE_SCAN` 外任何被跟踪的源码/夹具都属于「没被扫」，
  *    出现即失败。往 `src/` 新加一层目录而忘了登记，会让死键检查静默变成半分。
+ * 6. 反方向的另一条：源码里 `t('a.b')` 这种整条字面量键，必须存在于 `zh` 词典。
+ *    缺了运行时原样返回键名，界面直接显示 `a.b`，而所有测试全绿（2026-12-08 复盘实测）。
  *
  * 不覆盖：同一键在两种语言里的措辞差异，以及文档表格里非键名的字面量。
  */
@@ -118,6 +120,26 @@ function referencesKey(source, key) {
   return DYNAMIC_KEY_PREFIXES.some(
     (prefix) => key.startsWith(prefix) && source.includes(`\`${prefix}`),
   )
+}
+
+/**
+ * 源码里调用了翻译函数的整条字面量键：`t('a.b')` / `t("a.b")`。
+ *
+ * 这是反方向的第二条：`referencesKey` 判「词典里的键有没有被引用」，这里判「引用的键
+ * 在不在词典里」。缺了运行时原样返回键名（`t('a.b')` 渲染成 `a.b`），界面错、测试全绿。
+ *
+ * 只认整条字面量：`t(key)`、`` t(`config.field.${field}`) `` 键名不是静态的，判不了，
+ * 留白而不是误判。
+ */
+function collectCalledKeys(source) {
+  const keys = new Set()
+  for (const match of source.matchAll(/\bt\(\s*'([^'\\\n]+)'/g)) {
+    if (KEY_RE.test(match[1])) keys.add(match[1])
+  }
+  for (const match of source.matchAll(/\bt\(\s*"([^"\\\n]+)"/g)) {
+    if (KEY_RE.test(match[1])) keys.add(match[1])
+  }
+  return keys
 }
 
 /**
@@ -313,6 +335,22 @@ function main() {
     problems.push(
       `${key}（zh 有、源码没有引用）：删掉这条文案，或补回它的调用点——留着只会让词典与界面各说一套`,
     )
+  }
+
+  // 反方向的第二条：源码引用了词典里没有的键，运行时原样显示键名，测试全绿。
+  //
+  // 只扫 `src/`（夹具传 `--src` 时扫该根）：`test/` 与 `scripts/` 里的 `t('a.b')` 多是
+  // 夹具字面量——`quality-probe.mjs` 自己就写着 `t('a.ghost')` 当反例，一起扫会把它
+  // 当成真实调用，门禁自己咬自己。
+  const orphanScan = srcFlag === '' ? scanned.filter((path) => path.startsWith('src/')) : scanned
+  const calledKeys = new Set()
+  for (const path of orphanScan) {
+    for (const key of collectCalledKeys(readFileSync(join(repoRoot, path), 'utf8')))
+      calledKeys.add(key)
+  }
+  for (const key of calledKeys) {
+    if (zhKeys.has(key)) continue
+    problems.push(`${key}（源码里有 t('${key}')、locale/zh.json 没有）：补上中英文案，或把键名改对`)
   }
 
   // 值级比对：§7 的中英两列必须与 locale 词典逐字一致。
