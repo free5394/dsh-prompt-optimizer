@@ -95,20 +95,31 @@ if (process.env.UI_PROBE_REAL_MODEL !== '1') {
   })
 }
 page.on('response', async (response) => {
-  if (response.url().includes('/dsh-prompt-optimizer/')) {
-    let body = null
+  const url = response.url()
+  if (!url.includes('/dsh-prompt-optimizer/')) return
+  let body = null
+  if (url.includes('/templates')) {
+    // 模板清单整份几十 KB，三条流程各写一遍会把 evidence.json 撑到要截断读取；
+    // 这里只留数量，模板名以下拉里的可见文本为准。
+    try {
+      const json = await response.json()
+      body = { templateCount: Array.isArray(json?.templates) ? json.templates.length : null }
+    } catch {
+      body = { templateCount: null }
+    }
+  } else {
     try {
       body = (await response.text()).slice(0, 2000)
     } catch {
       body = null
     }
-    responses.push({
-      url: response.url(),
-      status: response.status(),
-      type: response.headers()['content-type'],
-      body,
-    })
   }
+  responses.push({
+    url,
+    status: response.status(),
+    type: response.headers()['content-type'],
+    body,
+  })
 })
 
 /**
