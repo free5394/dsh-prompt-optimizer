@@ -19,7 +19,13 @@ import { createRoot, type Root } from 'react-dom/client'
 import { Simulate } from 'react-dom/test-utils'
 
 import { Card, type CardProps } from '../src/client/Card.tsx'
-import type { InputState, Translate } from '../src/client/types.ts'
+import { EntryButton } from '../src/client/EntryButton.tsx'
+import type {
+  InputActions,
+  InputState,
+  SnapshotSelectorHook,
+  Translate,
+} from '../src/client/types.ts'
 
 Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true)
 
@@ -100,6 +106,21 @@ function stubFetch(handler: (init?: RequestInit) => Promise<Response>) {
 
 function findButton(label: string) {
   return [...document.querySelectorAll('button')].find((button) => button.textContent === label)
+}
+
+/** 底部按钮区的按钮文案（按 DOM 顺序）。 */
+function footerLabels(): string[] {
+  const footer = document.querySelector('.dsh-po-card__footer')
+  return footer === null
+    ? []
+    : [...footer.querySelectorAll('button')].map((button) => button.textContent ?? '')
+}
+
+/** AC-51：卡片底部任何状态都不出现【关闭】。 */
+function assertNoFooterClose(label: string) {
+  const labels = footerLabels()
+  assert.equal(labels.includes('action.close'), false, `${label}：底部不应出现关闭按钮`)
+  assert.equal(labels.includes('关闭'), false, `${label}：底部不应出现「关闭」文案`)
 }
 
 /** 反复让出事件循环直到条件成立（最多 50 次），不依赖固定的微任务次数。 */
@@ -408,6 +429,38 @@ test('DONE 的复制与替换在底部按钮区，主按钮是替换', async () 
   assert.ok(footer?.contains(replace) === true, '替换应在底部')
   assert.ok(replace?.classList.contains('dsh-po-btn--primary') === true, '替换应为主按钮')
   assert.ok(copy?.classList.contains('dsh-po-btn--primary') === false, '复制应为次按钮')
+})
+
+test('倒计时与就绪态底部只有停止/开始，没有【关闭】', async () => {
+  stubFetch(() => new Promise<Response>(() => undefined))
+  await mount('把这句话改得更礼貌', { countdownSeconds: 60 })
+  await waitFor(() => document.querySelector('.dsh-po-countdown') !== null, '倒计时')
+  assert.deepEqual(footerLabels(), ['action.stop'], '倒计时底部只有停止')
+  assertNoFooterClose('倒计时')
+  await act(async () => {
+    findButton('action.stop')?.click()
+  })
+  await waitFor(() => findButton('action.start') !== undefined, '停止后回到就绪')
+  assert.deepEqual(footerLabels(), ['action.start'], '就绪底部只有开始优化')
+  assertNoFooterClose('就绪')
+})
+
+test('运行态底部只有停止，没有【关闭】', async () => {
+  stubFetch(() => new Promise<Response>(() => undefined))
+  await mount('把这句话改得更礼貌')
+  await waitFor(() => findButton('action.stop') !== undefined, '运行中')
+  assert.deepEqual(footerLabels(), ['action.stop'], '运行底部只有停止')
+  assertNoFooterClose('运行')
+})
+
+test('DONE 底部只有复制/替换/开始优化，没有【关闭】', async () => {
+  await mountDone('把这句话改得更礼貌')
+  assert.deepEqual(
+    footerLabels(),
+    ['action.copy', 'action.replace', 'action.start'],
+    'DONE 底部按钮',
+  )
+  assertNoFooterClose('DONE')
 })
 
 test('复制写入当前选中版本全文并回显已复制', async () => {
@@ -824,18 +877,157 @@ test('历史组只读：可查看并复制任意版本，无替换/继续优化'
   }
 })
 
-test('关闭卡片触发 onClose 并移除历史与结果 DOM（清空由状态层单测覆盖）', async () => {
+/**
+ * 断言一条关闭路径：onClose 恰好触发一次，历史与结果 DOM 随状态清空。
+ *
+ * 关闭后卡片仍挂在测试根上（生产由 onClose 卸载），所以断言落在「状态清空」。
+ */
+async function assertClosePath(trigger: () => void, label: string) {
   let closed = 0
   await mountWithGroups(2, t, () => {
     closed += 1
   })
-  assert.ok(document.querySelector('#dsh-po-history') !== null, '关闭前应有历史区')
+  assert.ok(document.querySelector('#dsh-po-history') !== null, `${label}：关闭前应有历史区`)
   await act(async () => {
-    findButton('action.close')?.click()
+    trigger()
+  })
+  assert.equal(closed, 1, `${label}：应触发 onClose`)
+  assert.equal(document.querySelector('#dsh-po-history'), null, `${label}：历史区应移除`)
+  assert.equal(document.querySelectorAll('.dsh-po-group-title').length, 0, `${label}：结果区应移除`)
+}
+
+test('关闭路径一：点头部 X', async () => {
+  await assertClosePath(
+    () => document.querySelector<HTMLButtonElement>('.dsh-po-card__close')?.click(),
+    '头部 X',
+  )
+})
+
+test('关闭路径二：点卡片外遮罩', async () => {
+  await assertClosePath(
+    () => document.querySelector<HTMLElement>('[data-dsh-po-backdrop]')?.click(),
+    '卡片外',
+  )
+})
+
+test('关闭路径三：按 Esc', async () => {
+  await assertClosePath(
+    () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
+    'Esc',
+  )
+})
+
+test('关闭路径四：卡片打开后再点入口按钮关闭', async () => {
+  stubFetch(() => new Promise<Response>(() => undefined))
+  const live: InputState = { draft: '把这句话改得更礼貌', draftRev: 1, phase: 'plain' }
+  const useInput: SnapshotSelectorHook<InputState> = (selector) => selector(live)
+  const inputActions: InputActions = { setDraft: () => undefined, submit: () => undefined }
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  roots.push(root)
+  await act(async () => {
+    root.render(
+      createElement(EntryButton, {
+        useInput,
+        inputActions,
+        t,
+        config: () => ({
+          maxInputChars: 20_000,
+          defaultTemplateId: 'user-basic',
+          stream: true,
+          countdownSeconds: 0,
+        }),
+      }),
+    )
+  })
+  const entry = container.querySelector<HTMLButtonElement>('[data-dsh-po-entry]')
+  assert.ok(entry !== null, '应渲染入口按钮')
+  await act(async () => {
+    entry.click()
+  })
+  await waitFor(() => document.querySelector('[data-dsh-po-card]') !== null, '打开卡片')
+  assert.equal(entry.getAttribute('aria-expanded'), 'true', '打开后 aria-expanded 应为 true')
+  await act(async () => {
+    entry.click()
+  })
+  assert.equal(document.querySelector('[data-dsh-po-card]'), null, '再点入口应关闭卡片')
+  assert.equal(entry.getAttribute('aria-expanded'), 'false', '关闭后 aria-expanded 应为 false')
+})
+
+test('运行中关闭：先中断在途请求再丢弃结果', async () => {
+  const observed: { signal: AbortSignal | null } = { signal: null }
+  stubFetch((init) => {
+    observed.signal = init?.signal ?? null
+    return new Promise<Response>(() => undefined)
+  })
+  let closed = 0
+  await mount('把这句话改得更礼貌', {
+    onClose: () => {
+      closed += 1
+    },
+  })
+  await waitFor(() => findButton('action.stop') !== undefined, '进入运行中')
+  assert.equal(observed.signal?.aborted, false, '关闭前请求仍在途')
+  await act(async () => {
+    document.querySelector<HTMLElement>('[data-dsh-po-backdrop]')?.click()
   })
   assert.equal(closed, 1, '应触发 onClose')
-  assert.equal(document.querySelector('#dsh-po-history'), null, '历史区应移除')
-  assert.equal(document.querySelectorAll('.dsh-po-group-title').length, 0, '结果区应移除')
+  assert.equal(observed.signal?.aborted, true, '关闭必须先中断在途请求')
+})
+
+test('倒计时中关闭：取消倒计时且不发起请求', async () => {
+  let calls = 0
+  stubFetch(() => {
+    calls += 1
+    return new Promise<Response>(() => undefined)
+  })
+  let closed = 0
+  await mount('把这句话改得更礼貌', {
+    countdownSeconds: 60,
+    onClose: () => {
+      closed += 1
+    },
+  })
+  await waitFor(() => document.querySelector('.dsh-po-countdown') !== null, '倒计时')
+  await act(async () => {
+    document.querySelector<HTMLButtonElement>('.dsh-po-card__close')?.click()
+  })
+  assert.equal(closed, 1, '应触发 onClose')
+  assert.equal(document.querySelector('.dsh-po-countdown'), null, '关闭后倒计时应消失（已取消）')
+  await act(async () => {
+    await Promise.resolve()
+  })
+  assert.equal(calls, 0, '倒计时中关闭不应发出优化请求')
+})
+
+test('关闭不改写草稿', async () => {
+  const written: string[] = []
+  await mountDone('把这句话改得更礼貌', { setDraft: (text) => written.push(text) })
+  await act(async () => {
+    document.querySelector<HTMLButtonElement>('.dsh-po-card__close')?.click()
+  })
+  assert.deepEqual(written, [], '关闭不应写回草稿')
+})
+
+test('替换后关闭：草稿停在替换后的内容，不再写回', async () => {
+  const written: string[] = []
+  let closed = 0
+  await mountDone('把这句话改得更礼貌', {
+    setDraft: (text) => written.push(text),
+    onClose: () => {
+      closed += 1
+    },
+  })
+  await act(async () => {
+    findButton('action.replace')?.click()
+  })
+  assert.deepEqual(written, ['优化后的提示词'], '替换应写回结果全文')
+  await act(async () => {
+    document.querySelector<HTMLElement>('[data-dsh-po-backdrop]')?.click()
+  })
+  assert.equal(closed, 1, '应触发 onClose')
+  assert.deepEqual(written, ['优化后的提示词'], '关闭不再写回，草稿停在替换后的内容')
 })
 
 test('恢复历史组为当前：原当前组进历史、标题与选中同步', async () => {
