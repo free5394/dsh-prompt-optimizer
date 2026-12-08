@@ -31,24 +31,25 @@ const t: Translate = (key) => key
 const zhMessages = JSON.parse(
   readFileSync(new URL('../locale/zh.json', import.meta.url), 'utf8'),
 ) as Record<string, string>
+
+/**
+ * 取真实中文文案：词典读不到就断言失败，不回落键名。
+ * 只断言键名只能证明「属性里存了键」，值被改歪照样绿；
+ * 但这条只挡得住组件里硬编码文案的漂移——词典自身被改值时，
+ * 渲染与期望读的是同一份值，断言仍会相等，那一半由 `check-locale-keys` 的 §7 对照负责。
+ */
+const zhText = (key: keyof typeof zhMessages): string => {
+  const value = zhMessages[key]
+  assert.ok(typeof value === 'string', `locale/zh.json 缺少 ${key}`)
+  return value
+}
+
 const tZh: Translate = (key, params) => {
-  const template = zhMessages[key] ?? key
+  const template = zhText(key) ?? key
   if (params === undefined) return template
   return template.replace(/\{(\w+)\}/g, (match, name: string) =>
     name in params ? String(params[name]) : match,
   )
-}
-
-/**
- * 断言用的真实中文文案：渲染走 tZh，期望值也直接从词典取。
- * 只断言键名只能证明「属性里存了键」，值被改歪照样绿。
- * 注意这条只挡得住组件里硬编码文案的漂移；词典自身被改值时，
- * 渲染与期望读的是同一份值，断言仍会相等。
- */
-const zhText = (key: string): string => {
-  const value = zhMessages[key]
-  assert.ok(typeof value === 'string', `locale/zh.json 缺少 ${key}`)
-  return value
 }
 
 const templatesBody = {
@@ -378,7 +379,7 @@ test('继续优化设置界面底部只有提交，关闭走标题旁 X（等同
     [zhText('iterate.submit')],
     '底部应只有提交按钮',
   )
-  // 退役键查不到文案，所以直接按已删除的旧文案断言它不再渲染。
+  // 上一行的 deepEqual 已固定「底部只有提交」，这里再按退役键的原文案确认取消按钮没有复活。
   assert.equal(findButton('取消'), undefined, '不应再有取消按钮')
 
   // 标题旁的关闭 X 只关界面：卡片仍在、继续优化入口仍在、选中版本不变。
