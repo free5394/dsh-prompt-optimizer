@@ -17,13 +17,13 @@
  * 造必失败的断言只能证明 `node --test` 自己会红）、以及 pre-commit「只改暂存文件」
  * 与 CI 命令序列——那两条要真跑 git 提交，属于集成行为，仍靠流程与 CI 现场保证。
  *
- * 第 9–12 项验样式缩进与文案键两条配置自检；第 13–18 项验 `scripts/check-host-deps.mjs`
- * 本身（造坏夹具证明拦得住、好夹具证明不误判）；第 19–20 项验 `scripts/check-spec-paths.mjs`；
- * 第 21–28 项补四个曾静默失效的分支：at-rule 块级跳过（含字符串花括号）、缺 `plugins`、
- * 宿主包子路径、规格路径的行号后缀与「（未创建）」粒度；第 29 项验「（未创建）标记却
- * 文件已存在」被拦（陈旧计划标记必须回收），第 30 项验「（未创建）且确实不存在」放行。
- * 另补：文案键「文档独有且不在 PENDING_ALLOWLIST」、`check-spec-config.mjs` 规格配置项
- * 一致性的正反两条。最终项数以运行输出的 `results.length` 为准。
+ * 已覆盖的主题：样式缩进与文案键两条配置自检、`scripts/check-host-deps.mjs` 本身、
+ * `scripts/check-spec-paths.mjs`、四个曾静默失效的分支（at-rule 块级跳过含字符串花括号、
+ * 缺 `plugins`、宿主包子路径、规格路径的行号后缀与「（未创建）」粒度）、文案键的
+ * 「文档独有且不在 PENDING_ALLOWLIST」、`check-spec-config.mjs` 规格配置项一致性、
+ * 块注释碎屑（拦下 / 放行散文 / 认 allow / 扫描根缺失报错）、提交类别（docs、test 两类各拦，
+ * feat 与 Merge 放行，docs 只含 docs 放行，消息文件分支照判）。最终项数以运行输出的
+ * `results.length` 为准，序号清单不再逐项维护——条目一多就会漂。
  */
 
 import { spawnSync } from 'node:child_process'
@@ -61,6 +61,8 @@ const bins = {
   specErrorsGate: join(repoRoot, 'scripts', 'check-spec-errors.mjs'),
   docsCountsGate: join(repoRoot, 'scripts', 'check-docs-counts.mjs'),
   jsdomPreloadGate: join(repoRoot, 'scripts', 'check-jsdom-preload.mjs'),
+  commentedCodeGate: join(repoRoot, 'scripts', 'check-commented-code.mjs'),
+  commitScopeGate: join(repoRoot, 'scripts', 'check-commit-scope.mjs'),
 }
 
 function run(bin, args) {
@@ -918,6 +920,111 @@ function main() {
     'jsdom 顺序检查不误报「import type 在 jsdom 之前」',
     jsdomTypeOnlyRun.status === 0,
     `exit=${jsdomTypeOnlyRun.status}`,
+  )
+
+  // 块注释里的代码碎屑：tsc/oxlint/prettier 都不进注释，这层是它唯一的机器守卫。
+  // 断言咬「点名了哪个文件」，不咬中文措辞。
+  const commentedRoot = join(workDir, 'commented-root')
+  for (const scope of ['src', 'test', 'scripts']) {
+    mkdirSync(join(commentedRoot, scope), { recursive: true })
+  }
+  const commentedCase = (name) => {
+    writeFileSync(join(commentedRoot, 'src', 'x.ts'), name, 'utf8')
+    return run(bins.commentedCodeGate, ['--root', commentedRoot])
+  }
+
+  const commentedBadRun = commentedCase(
+    "/**\n * 旧实现：\n * assert.deepEqual(labels, ['优化组 2'])\n */\nexport const x = 1\n",
+  )
+  check(
+    '块注释检查拦下注释里的断言残片',
+    commentedBadRun.status !== 0 && /src\/x\.ts/.test(commentedBadRun.output),
+    `exit=${commentedBadRun.status}`,
+  )
+
+  const commentedProseRun = commentedCase(
+    '/**\n * 事件→状态：草稿进来先落 pending，再等回包。\n * 断言入口在 test/jsdom.ts 里预加载。\n */\nexport const x = 1\n',
+  )
+  check(
+    '块注释检查放行正常散文',
+    commentedProseRun.status === 0,
+    `exit=${commentedProseRun.status}`,
+  )
+
+  const commentedAllowRun = commentedCase(
+    '/**\n * assert.equal(a, b) 举例说明（举例说明）check-commented-code: allow\n */\nexport const x = 1\n',
+  )
+  check(
+    '块注释检查认 allow 标记',
+    commentedAllowRun.status === 0,
+    `exit=${commentedAllowRun.status}`,
+  )
+
+  // 提交类别：只判两条无歧义越界。夹具显式给暂存清单，不读环境里的 git 状态。
+  const scopeFiles = fixture('scope-paths.txt', 'docs/spec/02-flows.md\ntest/card-render.test.ts\n')
+  const scopeRun = (message) =>
+    run(bins.commitScopeGate, ['--message', message, '--staged-file', scopeFiles])
+
+  const scopeDocsRun = scopeRun('docs(spec): 回写折叠时机')
+  check(
+    '提交类别拦下「docs 类提交含 test 路径」',
+    scopeDocsRun.status !== 0 && /test\/card-render\.test\.ts/.test(scopeDocsRun.output),
+    `exit=${scopeDocsRun.status}`,
+  )
+
+  const scopeTestRun = scopeRun('test(card): 补强断言')
+  check(
+    '提交类别拦下「test 类提交含 docs 路径」',
+    scopeTestRun.status !== 0 && /docs\/spec\/02-flows\.md/.test(scopeTestRun.output),
+    `exit=${scopeTestRun.status}`,
+  )
+
+  const scopeFeatRun = scopeRun('feat(card): 新交互')
+  check(
+    '提交类别放行「feat 类提交同时回写规格与测试」',
+    scopeFeatRun.status === 0,
+    `exit=${scopeFeatRun.status}`,
+  )
+
+  const scopeMergeRun = scopeRun("Merge branch 'origin/main'")
+  check('提交类别放行 Merge 提交', scopeMergeRun.status === 0, `exit=${scopeMergeRun.status}`)
+
+  // 生产路径是「消息文件 + 位置参数」，不是 --message；这条走真实分支。
+  const scopeMsgFile = fixture(
+    'scope-msg.txt',
+    'docs(spec): 回写折叠时机\n\n# 请为你的更改输入提交说明。\n',
+  )
+  const scopeFileRun = run(bins.commitScopeGate, [scopeMsgFile, '--staged-file', scopeFiles])
+  check(
+    '提交类别从消息文件取首行（跳过注释行）并照判',
+    scopeFileRun.status !== 0 && /test\/card-render\.test\.ts/.test(scopeFileRun.output),
+    `exit=${scopeFileRun.status}`,
+  )
+
+  const scopeDocsOnly = fixture(
+    'scope-docs.txt',
+    'docs/spec/02-flows.md\ndocs/spec/03-data-model.md\n',
+  )
+  const scopeDocsOnlyRun = run(bins.commitScopeGate, [
+    '--message',
+    'docs(spec): 回写折叠时机',
+    '--staged-file',
+    scopeDocsOnly,
+  ])
+  check(
+    '提交类别放行「docs 类提交只含 docs 路径」',
+    scopeDocsOnlyRun.status === 0,
+    `exit=${scopeDocsOnlyRun.status}`,
+  )
+
+  // 扫描根消失时必须报错，否则「扫过」这两个字变成空话。
+  const missingRoot = join(workDir, 'commented-missing')
+  mkdirSync(join(missingRoot, 'src'), { recursive: true })
+  const missingRun = run(bins.commentedCodeGate, ['--root', missingRoot])
+  check(
+    '块注释检查在扫描根缺失时报错',
+    missingRun.status !== 0 && /扫描根 test\//.test(missingRun.output),
+    `exit=${missingRun.status}`,
   )
 }
 
