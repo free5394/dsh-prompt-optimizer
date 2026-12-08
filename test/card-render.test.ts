@@ -305,6 +305,7 @@ test('倒计时在后台超时：回前台转可开始，不补发请求', async
     assert.equal(requests.length, 0, '后台超时不应补发请求')
   } finally {
     Date.now = realNow
+    // 删掉自有 getter 后回落到 jsdom 原型的 'visible'，无需另存 descriptor 再回写。
     Reflect.deleteProperty(document, 'visibilityState')
   }
 })

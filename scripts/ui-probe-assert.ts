@@ -106,9 +106,10 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
     failures.push('倒计时期间模板选择器应禁用：避免倒计时中途改选')
   }
   if (evidence.countdownFooterButtons !== undefined) {
-    const extra = evidence.countdownFooterButtons.filter((one) => one !== COUNTDOWN_STOP)
-    if (extra.length > 0) {
-      failures.push(`倒计时底部应只有「${COUNTDOWN_STOP}」：实际 ${extra.join('、')}`)
+    // 逐项等于「停止」不足以区分「只剩停止」与「底部为空」，按规格要求恰好一项。
+    const buttons = evidence.countdownFooterButtons
+    if (buttons.length !== 1 || buttons[0] !== COUNTDOWN_STOP) {
+      failures.push(`倒计时底部应只有「${COUNTDOWN_STOP}」：实际 ${buttons.join('、') || '空'}`)
     }
   }
   if (evidence.footerButtons !== undefined) {
@@ -117,9 +118,10 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
         `DONE 底部不应出现「${FOOTER_CLOSE}」：关闭只走头部 X / Esc / 点卡片外 / 再点入口`,
       )
     }
-    if (!evidence.footerButtons.includes(START_BUTTON)) {
+    // 同样查「恰好一项」，多出任何按钮都不能只靠「含开始优化」混过去。
+    if (evidence.footerButtons.length !== 1 || evidence.footerButtons[0] !== START_BUTTON) {
       failures.push(
-        `DONE 底部缺少「${START_BUTTON}」：实际 ${evidence.footerButtons.join('、') || '空'}`,
+        `DONE 底部应只有「${START_BUTTON}」：实际 ${evidence.footerButtons.join('、') || '空'}`,
       )
     }
   }
@@ -147,9 +149,11 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
     failures.push('继续优化界面迭代模板应禁用改选：本期只认内置通用迭代模板')
   }
   if (evidence.iterateFooterButtons !== undefined) {
-    const extra = evidence.iterateFooterButtons.filter((one) => one !== ITERATE_SUBMIT)
-    if (extra.length > 0) {
-      failures.push(`继续优化界面底部应只有「${ITERATE_SUBMIT}」：实际 ${extra.join('、')}`)
+    const buttons = evidence.iterateFooterButtons
+    if (buttons.length !== 1 || buttons[0] !== ITERATE_SUBMIT) {
+      failures.push(
+        `继续优化界面底部应只有「${ITERATE_SUBMIT}」：实际 ${buttons.join('、') || '空'}`,
+      )
     }
   }
   if (evidence.iterateClosedStaysDone !== true) {

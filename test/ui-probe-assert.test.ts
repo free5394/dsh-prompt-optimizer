@@ -195,3 +195,30 @@ test('没有 optimize 的 200 响应 → 失败', () => {
   assert.equal(result.ok, false)
   assert.ok(result.failures.some((one) => one.includes('optimize')))
 })
+
+test('倒计时底部按钮缺失 → 失败', () => {
+  const result = evaluateOptimizeEvidence({
+    ...passEvidence(),
+    countdownFooterButtons: [],
+  })
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('倒计时底部应只有')))
+})
+
+test('DONE 底部多出按钮 → 失败', () => {
+  const result = evaluateOptimizeEvidence({
+    ...passEvidence(),
+    footerButtons: ['开始优化', '关闭'],
+  })
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('DONE 底部应只有')))
+})
+
+test('继续优化界面底部多出按钮 → 失败', () => {
+  const result = evaluateOptimizeEvidence({
+    ...passEvidence(),
+    iterateFooterButtons: ['提交', '取消'],
+  })
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('继续优化界面底部应只有')))
+})
