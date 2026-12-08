@@ -592,14 +592,16 @@ export function Card(props: CardProps) {
   const preview = generating ? state.streamBuffer : (version?.text ?? '')
   const replaced = state.replacedAt !== undefined && clock - state.replacedAt < 2000
   /**
-   * 原始文本块。始终展开、只读，不提供折叠控件；超长内容由预览区的
-   * 最大高度 + 内部滚动承载（规格 06 §4）。未完成态与 DONE 态各复用一次。
+   * 原始文本块。只读、提供折叠控件且默认折叠；展开后保留原始空白与换行、
+   * 不截断，超长内容由预览区的最大高度 + 内部滚动承载（规格 06 §4、FR-18）。
+   * 未完成态与 DONE 态各复用一次；展开态由原生 `<details>` 维护，同一子树内
+   * 重渲染不重置。
    */
   const originalBlock = (
-    <div className="dsh-po-original">
-      <div className="dsh-po-card__label">{t('result.original')}</div>
+    <details className="dsh-po-original">
+      <summary className="dsh-po-card__label">{t('result.original')}</summary>
       <pre className="dsh-po-preview dsh-po-preview--original">{state.snapshot.text}</pre>
-    </div>
+    </details>
   )
   const statusText = (): string => {
     if (state.phase === 'stopping') return t('state.stopping')

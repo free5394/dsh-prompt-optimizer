@@ -1,6 +1,6 @@
 # 贡献指南
 
-<!-- gate-counts: gates=10 probes=53 steps=6 -->
+<!-- gate-counts: gates=11 probes=58 steps=6 -->
 
 面向人类开发者的入口。规格写在 `docs/specs/`，实施计划写在 `docs/plans/`，工程规范由 `AGENTS.md` 统一约束。
 
@@ -112,6 +112,7 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 | `check-spec-card-state.mjs` | `03-data-model.md` §2 的 `CardState`/`PendingRun`/`DraftSnapshot` 字段集与 `CardPhase` 字面量 == `src/shared/card.ts`                            | 状态模型字段漂移，规格读起来像另一套实现                                                                                                |
 | `check-spec-errors.mjs`     | `ERROR_CODES` 项数 == `03` §5、`04` §6 表行数，并与 `00` S-09 / `01` FR-27 / `09` T-19 的「N 个错误码」一致                                      | 三处口径互斥（曾有「六类/7 码」并存）                                                                                                   |
 | `check-styles-indent.mjs`   | `src/client/styles.ts` 的 `STYLES` 模板字符串只允许 0/2 空格缩进                                                                                 | Prettier 与 `.editorconfig` 都不进模板字符串，缩进没人管                                                                                |
+| `check-styles-spec.mjs`     | `STYLES` 符合 `06-ui.md` §8：禁硬编码十六进制色值、动画仅淡入淡出/按钮回显（`animation` 只认 `fade`）、时长 ≤ 150 ms                             | 同一处模板字符串，Prettier 与 oxlint 都不进；`transition: transform` 这类规格外动画曾一路绿到评审                                       |
 | `check-locale-keys.mjs`     | `locale/zh.json` 每个键登记进 `06-ui.md`、中英成对、§7 表中英文案与词典逐字一致                                                                  | 键在文案写错，或退役键借 pending 名义留在规格里                                                                                         |
 | `check-docs-counts.mjs`     | 顶部 `<!-- gate-counts -->` 块的三个数字 == `package.json` 的 lint 链条数、`verify` 步数与 `scripts/quality-probe.mjs` 的 `check(` 条数          | 计数漂移，只能靠人眼发现                                                                                                                |
 | `check-jsdom-preload.mjs`   | 测试命令都带 `--import ./test/jsdom.ts`；import 了 `react`/`react-dom` 的测试文件必须同时 import `./jsdom.ts` 且位置在前                         | React 退回 IE9 `propertychange` polyfill，测试仍绿但每次输入刷 `attachEvent` 报错，dot reporter 还会把噪音吞掉                          |
