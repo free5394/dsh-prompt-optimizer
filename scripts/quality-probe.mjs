@@ -61,6 +61,8 @@ const bins = {
   specErrorsGate: join(repoRoot, 'scripts', 'check-spec-errors.mjs'),
   docsCountsGate: join(repoRoot, 'scripts', 'check-docs-counts.mjs'),
   jsdomPreloadGate: join(repoRoot, 'scripts', 'check-jsdom-preload.mjs'),
+  commentedCodeGate: join(repoRoot, 'scripts', 'check-commented-code.mjs'),
+  commitScopeGate: join(repoRoot, 'scripts', 'check-commit-scope.mjs'),
 }
 
 function run(bin, args) {
@@ -889,6 +891,71 @@ function main() {
     jsdomTypeOnlyRun.status === 0,
     `exit=${jsdomTypeOnlyRun.status}`,
   )
+
+  // 块注释里的代码碎屑：tsc/oxlint/prettier 都不进注释，这层是它唯一的机器守卫。
+  // 断言咬「点名了哪个文件」，不咬中文措辞。
+  const commentedRoot = join(workDir, 'commented-root')
+  mkdirSync(join(commentedRoot, 'src'), { recursive: true })
+  const commentedCase = (name) => {
+    writeFileSync(join(commentedRoot, 'src', 'x.ts'), name, 'utf8')
+    return run(bins.commentedCodeGate, ['--root', commentedRoot])
+  }
+
+  const commentedBadRun = commentedCase(
+    "/**\n * 旧实现：\n * assert.deepEqual(labels, ['优化组 2'])\n */\nexport const x = 1\n",
+  )
+  check(
+    '块注释检查拦下注释里的断言残片',
+    commentedBadRun.status !== 0 && /src\/x\.ts/.test(commentedBadRun.output),
+    `exit=${commentedBadRun.status}`,
+  )
+
+  const commentedProseRun = commentedCase(
+    '/**\n * 事件→状态：草稿进来先落 pending，再等回包。\n * 断言入口在 test/jsdom.ts 里预加载。\n */\nexport const x = 1\n',
+  )
+  check(
+    '块注释检查放行正常散文',
+    commentedProseRun.status === 0,
+    `exit=${commentedProseRun.status}`,
+  )
+
+  const commentedAllowRun = commentedCase(
+    '/**\n * assert.equal(a, b) 示意 check-commented-code: allow（举例说明）\n */\nexport const x = 1\n',
+  )
+  check(
+    '块注释检查认 allow 标记',
+    commentedAllowRun.status === 0,
+    `exit=${commentedAllowRun.status}`,
+  )
+
+  // 提交类别：只判两条无歧义越界。夹具显式给暂存清单，不读环境里的 git 状态。
+  const scopeFiles = fixture('scope-paths.txt', 'docs/spec/02-flows.md\ntest/card-render.test.ts\n')
+  const scopeRun = (message) =>
+    run(bins.commitScopeGate, ['--message', message, '--staged-file', scopeFiles])
+
+  const scopeDocsRun = scopeRun('docs(spec): 回写折叠时机')
+  check(
+    '提交类别拦下「docs 类提交含 test 路径」',
+    scopeDocsRun.status !== 0 && /test\/card-render\.test\.ts/.test(scopeDocsRun.output),
+    `exit=${scopeDocsRun.status}`,
+  )
+
+  const scopeTestRun = scopeRun('test(card): 补强断言')
+  check(
+    '提交类别拦下「test 类提交含 docs 路径」',
+    scopeTestRun.status !== 0 && /docs\/spec\/02-flows\.md/.test(scopeTestRun.output),
+    `exit=${scopeTestRun.status}`,
+  )
+
+  const scopeFeatRun = scopeRun('feat(card): 新交互')
+  check(
+    '提交类别放行「feat 类提交同时回写规格与测试」',
+    scopeFeatRun.status === 0,
+    `exit=${scopeFeatRun.status}`,
+  )
+
+  const scopeMergeRun = scopeRun("Merge branch 'origin/main'")
+  check('提交类别放行 Merge 提交', scopeMergeRun.status === 0, `exit=${scopeMergeRun.status}`)
 }
 
 let crashed = null
