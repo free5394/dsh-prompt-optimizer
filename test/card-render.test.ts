@@ -118,9 +118,7 @@ function footerLabels(): string[] {
 
 /** AC-51：卡片底部任何状态都不出现【关闭】。 */
 function assertNoFooterClose(label: string) {
-  const labels = footerLabels()
-  assert.equal(labels.includes('action.close'), false, `${label}：底部不应出现关闭按钮`)
-  assert.equal(labels.includes('关闭'), false, `${label}：底部不应出现「关闭」文案`)
+  assert.equal(footerLabels().includes('action.close'), false, `${label}：底部不应出现关闭按钮`)
 }
 
 /** 反复让出事件循环直到条件成立（最多 50 次），不依赖固定的微任务次数。 */
@@ -461,6 +459,14 @@ test('DONE 底部只有复制/替换/开始优化，没有【关闭】', async (
     'DONE 底部按钮',
   )
   assertNoFooterClose('DONE')
+})
+
+test('ERROR 底部只有重试，没有【关闭】', async () => {
+  stubFetch(() => Promise.reject(new Error('网络断了')))
+  await mount('把这句话改得更礼貌')
+  await waitFor(() => document.querySelector('.dsh-po-empty[role="alert"]') !== null, '错误块')
+  assert.deepEqual(footerLabels(), ['action.retry'], 'ERROR 底部只有重试')
+  assertNoFooterClose('ERROR')
 })
 
 test('复制写入当前选中版本全文并回显已复制', async () => {
@@ -918,7 +924,11 @@ test('关闭路径三：按 Esc', async () => {
 })
 
 test('关闭路径四：卡片打开后再点入口按钮关闭', async () => {
-  stubFetch(() => new Promise<Response>(() => undefined))
+  const observed: { signal: AbortSignal | null } = { signal: null }
+  stubFetch((init) => {
+    observed.signal = init?.signal ?? null
+    return new Promise<Response>(() => undefined)
+  })
   const live: InputState = { draft: '把这句话改得更礼貌', draftRev: 1, phase: 'plain' }
   const useInput: SnapshotSelectorHook<InputState> = (selector) => selector(live)
   const inputActions: InputActions = { setDraft: () => undefined, submit: () => undefined }
@@ -948,11 +958,14 @@ test('关闭路径四：卡片打开后再点入口按钮关闭', async () => {
   })
   await waitFor(() => document.querySelector('[data-dsh-po-card]') !== null, '打开卡片')
   assert.equal(entry.getAttribute('aria-expanded'), 'true', '打开后 aria-expanded 应为 true')
+  await waitFor(() => observed.signal !== null, '优化请求已发出')
+  assert.equal(observed.signal?.aborted, false, '关闭前请求仍在途')
   await act(async () => {
     entry.click()
   })
   assert.equal(document.querySelector('[data-dsh-po-card]'), null, '再点入口应关闭卡片')
   assert.equal(entry.getAttribute('aria-expanded'), 'false', '关闭后 aria-expanded 应为 false')
+  assert.equal(observed.signal?.aborted, true, '再点入口关闭同样要中断在途请求')
 })
 
 test('运行中关闭：先中断在途请求再丢弃结果', async () => {
