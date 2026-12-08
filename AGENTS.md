@@ -17,7 +17,7 @@
 - `pre-commit` 只处理暂存文件；`pre-push` 跑 `verify:full`；CI 的 `quality` job 先跑 `verify`，再跑一步门禁自检。
 - 每个自检脚本各管什么、漏了会怎样：见 `CONTRIBUTING.md` 的「门禁脚本」表。改门禁、改配置、改规格前先读那张表；改 `docs/**` 前先读 `CONTRIBUTING.md` §格式边界（Markdown 只由 `format:md` 管，`prettier` 忽略文档）。
 - 门禁自检：`pnpm run probe:quality` 造违规夹具逐层验证「拦得住」，CI 在 `verify` 之后跑它。
-- 真实宿主验证见 `docs/spikes/host-contract-probes.md`：profile 启动命令、`?token=` URL 形态、改代码后先 `pnpm run build` 再重启宿主。`scripts/ui-*-probe.mjs` 是验证前端行为的唯一入口，单测与 JSDOM 不覆盖宿主集成。
+- 真实宿主验证见 `docs/spikes/host-contract-probes.md`：profile 启动命令、`?token=` URL 形态、改代码后先 `pnpm run build` 再重启宿主。`scripts/ui-*-probe.mjs` 是验证前端行为的唯一入口，单测与 JSDOM 不覆盖宿主集成；改过 `src/client/**` 的推送由 `pre-push` 强制 `verify:ui`（需 `DSH_UI_URL`，或 `DSH_UI_SKIP=1` 显式跳过并在 PR 写明）。
 
 ## 代码地图
 

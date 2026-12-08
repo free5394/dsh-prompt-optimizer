@@ -126,7 +126,18 @@ CI 在 `verify` 之后单独跑这一步，所以「门禁在 CI 上也能咬住
 
 ## 宿主界面探针
 
-`scripts/ui-*.mjs` 用本机浏览器打开真实宿主页面做手工验收，不进发布产物，也不进 `verify`：
+`scripts/ui-*.mjs` 用本机浏览器打开真实宿主页面做验收，不进发布产物，也不进 `verify`（CI 上没有宿主与浏览器）。但**改过 `src/client/**` 的推送必须过 `verify:ui`**：
+
+```bash
+pnpm run build
+dsh plugin --profile po-web add .
+dsh --profile po-web --port 3099 --no-open
+DSH_UI_URL="http://127.0.0.1:3099/?token=<TOKEN>" pnpm run verify:ui
+```
+
+- `pre-push` 的 `scripts/pre-push-ui-guard.ts` 用 `merge-base HEAD origin/main` 判改动面：命中 `src/client/**` 且没有 `DSH_UI_URL` 时**拒绝推送**；确无宿主可用时 `DSH_UI_SKIP=1` 才放行，并在 PR 描述里写明「ui-probe 未跑」及原因。
+- `verify:ui` = `build` + `ui-optimize-probe` + `ui-probe-assert` 判定。探针只负责记录证据，**退出码由断言决定**（`scripts/ui-probe-assert.ts`）：首次打开无倒计时、倒计时里冒出「开始优化」、结果为空或结果动作行缺「复制」「替换」「继续优化」、复制/替换不一致、关闭或中止后卡片仍在、空草稿打开卡片或缺少提示语、optimize 非 200，任一成立即 1。证据写到 `.scratch/ui-probe/verify-<sha>/evidence.json`。
+- 手工逐项验收仍用原命令：
 
 ```bash
 node scripts/ui-probe.mjs http://127.0.0.1:3080 .scratch/ui-probe

@@ -1,2 +1,4 @@
 # 推送前跑与 CI 相同的全量门禁（含门禁自检，防止检查器自己失效）
 pnpm run verify:full
+# 改过 src/client 必须跑真实宿主界面验收：缺 DSH_UI_URL 直接拒绝；DSH_UI_SKIP=1 才可显式跳过
+node --import tsx scripts/pre-push-ui-guard.ts
