@@ -1,0 +1,4 @@
+# 只判「一个提交一类事」的路径类别（见 scripts/check-commit-scope.mjs）。
+# rebase/cherry-pick 回放、Merge/Revert、复合类主题由脚本自行放行——历史里已有混类提交，
+# 对回放重判会凭空拦住 rebase。
+node scripts/check-commit-scope.mjs "$1"

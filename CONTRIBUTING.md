@@ -1,6 +1,6 @@
 # 贡献指南
 
-<!-- gate-counts: gates=11 probes=60 steps=6 -->
+<!-- gate-counts: gates=12 probes=70 steps=6 -->
 
 面向人类开发者的入口。规格写在 `docs/specs/`，实施计划写在 `docs/plans/`，工程规范由 `AGENTS.md` 统一约束。
 
@@ -37,6 +37,8 @@ pnpm install
 **带反引号、正则或 `$` 的脚本不要用 `node -e`。** PowerShell 会吞掉反引号，脚本报 `SyntaxError: Unterminated regexp literal`，看着像语法错、其实是引号被吃掉（2026-12-07 至少踩了两次）。写成 `.scratch/x.cjs` 再 `node .scratch/x.cjs`。
 
 **改文件不要用 `-replace` / `.Replace()` 拼多行串。** PowerShell 的替换串里 `` `r`n `` 不一定被解释，`-replace` 还按正则会误伤元字符；用 `.Replace()` 时缩进与行尾只要差一个字符就静默不命中，看起来「改了但没生效」。要改源码或夹具，优先用编辑器的定点替换；批量实验写成 `.scratch/x.cjs` 用 Node 读写，一次 `.scratch/x.cjs` 调用内完成「改 → 跑 → 还原」，别拆成多次 shell 调用（中间态被下次调用覆盖时很难查）。
+
+**不要按行号切片改代码。** `Select-String` 的 `LineNumber` 是 1-based、数组索引是 0-based，差一位就删错行；再把整段 `Set-Content` 写回去，缩进与尾随换行也一并变形。2026-12-08 实测三次误删，其中一次删掉了组件的收尾标签与括号，靠 `test:one` 才暴露。改源码一律 read 定位 + 定点替换；要整段重写就先 read 全文，别从切片结果拼。
 
 ## 常用命令
 
@@ -92,6 +94,12 @@ not ok 1 - 故意失败
 - 语义类问题（如 `eqeqeq` 的 `==`、`no-var`）：不可自动修，直接拦下并打印位置；手动改完重新 `git add` 再 `git commit`。
 - 钩子未生效（`git config --get core.hooksPath` 为空）：跑一次 `pnpm exec husky`。
 
+**commit-msg** 判「一个提交一类事」的路径类别（`scripts/check-commit-scope.mjs`）：`docs` 类提交不得含 `test/**`、`src/**`，`test` 类不得含 `docs/**`、`src/**`。`feat`/`fix`/`refactor` 不约束——规格回写与源码同提交是本仓库常态；`Merge`/`Revert`/`fixup!`/`squash!` 与复合类主题（`docs(spec)+chore(gate):`）放行。
+
+- `rebase`/`cherry-pick`/`revert`/`am` 回放复用既有提交信息、钩子照跑，脚本在检出进行中的回放状态时直接放行：历史里已有混类提交（`docs(spec)` 夹带一行测试断言），对回放重判会凭空拦住 rebase。
+- 判定用 `git rev-parse --git-path <marker>`，**不要拼 `.git/<marker>`**：worktree 里 `.git` 是文件，拼出来的路径永远不存在（实测据此误判「rebase 状态消失」）。残留的 `rebase-merge/` 用 `git rebase --quit` 清理，别手删。
+- `rebase --continue` 每次落提交都要跑 `pre-commit`，可能卡数十秒：命令超时就把超时放大，不要 kill——被打断后 HEAD 会停在半途、`rebase-merge/` 留在 git dir 里。
+
 **pre-push** 跑 `pnpm run verify:full`（门禁 + 门禁自检），任一环节失败就不推送。
 
 不要用 `--no-verify` 绕过；确有必要时先在 PR 或提交说明里讲清原因。
@@ -116,27 +124,29 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 
 ## 门禁脚本
 
-`pnpm run lint` 串起下面这些自检脚本，各有各的失败模式：
+`pnpm run lint` 串起下面这些自检脚本（末行那条只挂在 `.husky/commit-msg` 里，不进 `lint` 链），各有各的失败模式：
 
-| 脚本                        | 管什么                                                                                                                                                  | 漏了会怎样                                                                                                                              |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `check-lint-rules.mjs`      | 配置里每条规则都要写插件前缀（`eslint/eqeqeq`、`typescript/ban-ts-comment`），且插件在 `plugins` 里（`eslint` 除外）                                    | oxlint 漏列插件时规则可见但不触发；裸规则名直接报错。`categories` 展开的规则不在自检范围                                                |
-| `check-host-deps.mjs`       | `src/` 里**值导入**的 `@deepseek-ai/*` 必须同时是 peerDependency（非 optional）、devDependency 和 `scripts/build.mjs` 的 `SERVER_EXTERNALS` 成员        | 「缺包时悄悄跑起来」或「打包带进第二份宿主代码」。`import type` 与 `export type … from` 不计；内联 `import { type X }` 混写按值导入处理 |
-| `check-spec-paths.mjs`      | `docs/spec/*.md` 里反引号包住的 `src/`、`test/`、`scripts/` 路径必须存在（含通配符的条目除外）                                                          | 规格是活文档，实现换了分层没回写就找不到文件。「（未创建）」只放过紧邻它的那一个路径，不放过同一行其它路径；标记过期会报错要求移除      |
-| `check-spec-config.mjs`     | `03-data-model.md` §1、`01-requirements.md` FR-24、`06-ui.md` §11 的配置键集合 == `src/shared/config.ts` 的 `CONFIG_KEYS`                               | 改配置项漏回写三处规格（#49 移除 `autoStart` 后的漂移靠人工才发现）                                                                     |
-| `check-spec-card-state.mjs` | `03-data-model.md` §2 的 `CardState`/`PendingRun`/`DraftSnapshot` 字段集与 `CardPhase` 字面量 == `src/shared/card.ts`                                   | 状态模型字段漂移，规格读起来像另一套实现                                                                                                |
-| `check-spec-errors.mjs`     | `ERROR_CODES` 项数 == `03` §5、`04` §6 表行数，并与 `00` S-09 / `01` FR-27 / `09` T-19 的「N 个错误码」一致                                             | 三处口径互斥（曾有「六类/7 码」并存）                                                                                                   |
-| `check-styles-indent.mjs`   | `src/client/styles.ts` 的 `STYLES` 模板字符串只允许 0/2 空格缩进                                                                                        | Prettier 与 `.editorconfig` 都不进模板字符串，缩进没人管                                                                                |
-| `check-styles-spec.mjs`     | `STYLES` 符合 `06-ui.md` §8：禁硬编码十六进制色值、动画仅淡入淡出/按钮回显（`animation` 只认 `fade`）、时长 ≤ 150 ms                                    | 同一处模板字符串，Prettier 与 oxlint 都不进；`transition: transform` 这类规格外动画曾一路绿到评审                                       |
-| `check-locale-keys.mjs`     | `locale/zh.json` 每个键登记进 `06-ui.md`、中英成对、§7 表中英文案与词典逐字一致；每个键在 `src`/`test`/`scripts` 至少一处被引用（死键），且扫描根是闭集 | 键在文案写错、退役键借 pending 名义留在规格里，或删了调用点却没删文案（#58）                                                            |
-| `check-docs-counts.mjs`     | 顶部 `<!-- gate-counts -->` 块的三个数字 == `package.json` 的 lint 链条数、`verify` 步数与 `scripts/quality-probe.mjs` 的 `check(` 条数                 | 计数漂移，只能靠人眼发现                                                                                                                |
-| `check-jsdom-preload.mjs`   | 测试命令都带 `--import ./test/jsdom.ts`；import 了 `react`/`react-dom` 的测试文件必须同时 import `./jsdom.ts` 且位置在前                                | React 退回 IE9 `propertychange` polyfill，测试仍绿但每次输入刷 `attachEvent` 报错，dot reporter 还会把噪音吞掉                          |
+| 脚本                        | 管什么                                                                                                                                                                                  | 漏了会怎样                                                                                                                              |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `check-lint-rules.mjs`      | 配置里每条规则都要写插件前缀（`eslint/eqeqeq`、`typescript/ban-ts-comment`），且插件在 `plugins` 里（`eslint` 除外）                                                                    | oxlint 漏列插件时规则可见但不触发；裸规则名直接报错。`categories` 展开的规则不在自检范围                                                |
+| `check-host-deps.mjs`       | `src/` 里**值导入**的 `@deepseek-ai/*` 必须同时是 peerDependency（非 optional）、devDependency 和 `scripts/build.mjs` 的 `SERVER_EXTERNALS` 成员                                        | 「缺包时悄悄跑起来」或「打包带进第二份宿主代码」。`import type` 与 `export type … from` 不计；内联 `import { type X }` 混写按值导入处理 |
+| `check-spec-paths.mjs`      | `docs/spec/*.md` 里反引号包住的 `src/`、`test/`、`scripts/` 路径必须存在（含通配符的条目除外）                                                                                          | 规格是活文档，实现换了分层没回写就找不到文件。「（未创建）」只放过紧邻它的那一个路径，不放过同一行其它路径；标记过期会报错要求移除      |
+| `check-spec-config.mjs`     | `03-data-model.md` §1、`01-requirements.md` FR-24、`06-ui.md` §11 的配置键集合 == `src/shared/config.ts` 的 `CONFIG_KEYS`                                                               | 改配置项漏回写三处规格（#49 移除 `autoStart` 后的漂移靠人工才发现）                                                                     |
+| `check-spec-card-state.mjs` | `03-data-model.md` §2 的 `CardState`/`PendingRun`/`DraftSnapshot` 字段集与 `CardPhase` 字面量 == `src/shared/card.ts`                                                                   | 状态模型字段漂移，规格读起来像另一套实现                                                                                                |
+| `check-spec-errors.mjs`     | `ERROR_CODES` 项数 == `03` §5、`04` §6 表行数，并与 `00` S-09 / `01` FR-27 / `09` T-19 的「N 个错误码」一致                                                                             | 三处口径互斥（曾有「六类/7 码」并存）                                                                                                   |
+| `check-styles-indent.mjs`   | `src/client/styles.ts` 的 `STYLES` 模板字符串只允许 0/2 空格缩进                                                                                                                        | Prettier 与 `.editorconfig` 都不进模板字符串，缩进没人管                                                                                |
+| `check-styles-spec.mjs`     | `STYLES` 符合 `06-ui.md` §8：禁硬编码十六进制色值、动画仅淡入淡出/按钮回显（`animation` 只认 `fade`）、时长 ≤ 150 ms                                                                    | 同一处模板字符串，Prettier 与 oxlint 都不进；`transition: transform` 这类规格外动画曾一路绿到评审                                       |
+| `check-locale-keys.mjs`     | `locale/zh.json` 每个键登记进 `06-ui.md`、中英成对、§7 表中英文案与词典逐字一致；每个键在 `src`/`test`/`scripts` 至少一处被引用（死键），且扫描根是闭集                                 | 键在文案写错、退役键借 pending 名义留在规格里，或删了调用点却没删文案（#58）                                                            |
+| `check-docs-counts.mjs`     | 顶部 `<!-- gate-counts -->` 块的三个数字 == `package.json` 的 lint 链条数、`verify` 步数与 `scripts/quality-probe.mjs` 的 `check(` 条数                                                 | 计数漂移，只能靠人眼发现                                                                                                                |
+| `check-jsdom-preload.mjs`   | 测试命令都带 `--import ./test/jsdom.ts`；import 了 `react`/`react-dom` 的测试文件必须同时 import `./jsdom.ts` 且位置在前                                                                | React 退回 IE9 `propertychange` polyfill，测试仍绿但每次输入刷 `attachEvent` 报错，dot reporter 还会把噪音吞掉                          |
+| `check-commented-code.mjs`  | `src/`、`test/`、`scripts/` 的块注释里不得出现断言调用、`expect` 括号、箭头函数、孤立的收尾括号行；示例行尾写 `check-commented-code: allow` 放行                                        | 注释对 tsc/oxlint/prettier 都是惰性的；实测四行测试残片躺在块注释里，六层门禁全绿，只由评审人眼发现                                     |
+| `check-commit-scope.mjs`    | `.husky/commit-msg` 钩子（不进 lint 链）：`docs` 类提交不得含 `test/**`、`src/**`，`test` 类不得含 `docs/**`、`src/**`，删除与改名同样判（`--no-renames`）；回放、Merge、复合类主题放行 | 提交信息没有任何门禁看得见；实测 `docs(spec)` 提交夹带一行测试断言，全靠评审读 diff 才发现                                              |
 
 ## 门禁自检
 
 `pnpm run probe:quality` 在 `.scratch/quality-probe/<pid>/` 里造夹具，逐层确认门禁真的拦得住，任何一项不合预期就退出码 1：逐项见 `scripts/quality-probe.mjs` 里的 `check(` 调用（夹具跑的是仓库自己的 `.prettierrc.json`、`.oxlintrc.json` 和继承根 `tsconfig.json` 的临时配置——验的是「配置能不能拦住问题」，不是工具自身的正确性）。
 
-三项仍无自动证据：`test` 与 `build`（输入是本仓库的测试与源码，造必失败的断言只能证明 `node --test` 自己会红）、`pre-commit` 只改暂存文件、CI 命令序列——后两条要真跑 git 提交，属集成行为，靠流程与 CI 现场保证。夹具全在 `.scratch/` 下（不入库；`.prettierignore` 忽略该目录，脚本用空的 `--ignore-path` 绕开），跑完自删。
+三项仍无自动证据：`test` 与 `build`（输入是本仓库的测试与源码，造必失败的断言只能证明 `node --test` 自己会红）、`pre-commit` 只改暂存文件与 `commit-msg` 是否真被挂上、CI 命令序列——后两条要真跑 git 提交，属集成行为，靠流程与 CI 现场保证。`check-commit-scope.mjs` 的判据本身有夹具覆盖（显式给暂存清单，不读环境里的 git 状态）。夹具全在 `.scratch/` 下（不入库；`.prettierignore` 忽略该目录，脚本用空的 `--ignore-path` 绕开），跑完自删。
 
 CI 在 `verify` 之后单独跑这一步，所以「门禁在 CI 上也能咬住」有证据，而不是只在本地口头确认。
 
@@ -152,6 +162,7 @@ DSH_UI_URL="http://127.0.0.1:3099/?token=<TOKEN>" pnpm run verify:ui
 ```
 
 - `pre-push` 的 `scripts/pre-push-ui-guard.ts` 用 `merge-base HEAD origin/main` 判改动面：命中 `src/client/**` 且没有 `DSH_UI_URL` 时**拒绝推送**；确无宿主可用时 `DSH_UI_SKIP=1` 才放行，并在 PR 描述里写明「ui-probe 未跑」及原因。
+- **worktree 里这条路径同样成立**：`add .` 装的就是当前 worktree 的构建产物，先 `pnpm run build` 再 `add`，profile 用独立名字（`po-web`），别和 3080 上跑着的宿主抢同一份安装。跑完 `dsh plugin --profile po-web remove` 收口，避免下个 worktree 的构建混进同一个 profile。
 - `verify:ui` = `build` + `ui-optimize-probe` + `ui-probe-assert` 判定。探针只负责记录证据，**退出码由断言决定**（`scripts/ui-probe-assert.ts`）：首次打开无倒计时、倒计时里冒出「开始优化」、结果为空或结果动作行缺「复制」「替换」「继续优化」、复制/替换不一致、关闭或中止后卡片仍在、空草稿打开卡片或缺少提示语、optimize 非 200，任一成立即 1。证据写到 `.scratch/ui-probe/verify-<sha>/evidence.json`。
 - 手工逐项验收仍用原命令：
 
