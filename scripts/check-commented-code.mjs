@@ -17,8 +17,11 @@
  * 散文很难自然写出这四种，误报面因此很窄；宁可少认几种，也不要让守卫在正常
  * 注释上连声报错。真要在注释里举例，行尾写 `check-commented-code: allow`。
  *
- * 不覆盖：字符串里的 `/*`（手写扫描器不做正则字面量判定）；`//` 行注释里的
- * 同类残片——行注释短暂、review 时一眼可见，块注释才是会被整段跳读的地方。
+ * 已知盲区全在「漏认」一侧，不在「误报」一侧：
+ * - 字符串里的块注释起点不做字面量判定，可能把起点认偏；
+ * - 正则字面量里出现奇数个引号（`const re = [/]` 这类写法）会让引号状态不闭合，
+ *   其后同类行被整段跳过。JS 里正则与除号同形，手写扫描器判不出来，这侧靠评审兜底；
+ * - `//` 行注释里的同类残片不管——行注释短暂、review 时一眼可见，块注释才是会被整段跳读的地方。
  */
 
 import { readFileSync, readdirSync } from 'node:fs'
@@ -35,7 +38,7 @@ const root =
 
 const SCOPES = ['src', 'test', 'scripts']
 const EXTENSIONS = new Set(['.ts', '.tsx', '.mjs', '.cjs'])
-const ALLOW = 'check-commented-code: allow'
+const ALLOW = /check-commented-code:\s*allow\s*$/
 
 const SIGNATURES = [
   { label: '断言调用', pattern: /\bassert\s*\./ },
@@ -44,14 +47,9 @@ const SIGNATURES = [
   { label: '孤立收尾括号', pattern: /^\s*\}\);?\s*$/ },
 ]
 
-/** 递归收集扫描范围里的源码文件；跳过依赖目录与点目录。 */
+/** 递归收集扫描范围里的源码文件；跳过依赖目录与点目录。根目录不可读时往上抛，别静默放行。 */
 function collect(dir, out = []) {
-  let entries
-  try {
-    entries = readdirSync(dir, { withFileTypes: true })
-  } catch {
-    return out
-  }
+  const entries = readdirSync(dir, { withFileTypes: true })
   for (const entry of entries) {
     if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue
     const path = join(dir, entry.name)
@@ -132,7 +130,15 @@ function main() {
   let comments = 0
 
   for (const scope of SCOPES) {
-    for (const path of collect(join(root, scope))) {
+    let files
+    try {
+      files = collect(join(root, scope))
+    } catch (error) {
+      // 扫描根消失或改名时不能静默缩面：这条门禁的全部价值就是「扫过」这两个字。
+      problems.push(`扫描根 ${scope}/ 读不出来（${error.message}）`)
+      continue
+    }
+    for (const path of files) {
       scanned += 1
       let text
       try {
@@ -144,7 +150,7 @@ function main() {
       for (const block of blockComments(text)) {
         comments += 1
         block.lines.forEach((content, offset) => {
-          if (content.includes(ALLOW)) return
+          if (ALLOW.test(content)) return
           const hit = SIGNATURES.find((signature) => signature.pattern.test(content))
           if (hit === undefined) return
           const where = `${relative(root, path).split('\\').join('/')}:${block.line + offset}`

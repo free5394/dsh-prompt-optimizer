@@ -14,8 +14,8 @@
  * 1. `docs` 类提交不得含 `test/**`、`src/**`
  * 2. `test` 类提交不得含 `docs/**`、`src/**`
  *
- * 判不了的边界一律放行，并在 `--verbose` 下说明原因：`Merge`/`Revert`、
- * `fixup!`/`squash!`、复合类主题（`docs(spec)+chore(gate):`）、无类别前缀。
+ * 判不了的边界一律放行，放行原因打到 stdout（不做静默放行，否则读起来像没跑）：
+ * `Merge`/`Revert`、`fixup!`/`squash!`、复合类主题（`docs(spec)+chore(gate):`）、无类别前缀。
  *
  * 回放历史不重判：`rebase`/`cherry-pick`/`revert`/`am` 只复用既有提交信息，
  * 历史里已有混类提交（同上那条 `docs(spec)`），对新规则重判会凭空拦住回放。
@@ -35,7 +35,10 @@ function arg(name) {
 }
 
 const messageArg = arg('--message')
-const messageFile = messageArg === undefined ? process.argv[2] : undefined
+// commit-msg 钩子把消息文件当首个位置参数传进来；取「首个不以 - 开头的参数」，
+// 否则 `--staged-file X` 这种只用 flag 的调用会把 flag 名当文件名、静默按「读不到」放行。
+const messageFile =
+  messageArg === undefined ? process.argv.slice(2).find((each) => !each.startsWith('-')) : undefined
 const stagedFile = arg('--staged-file')
 const rootArg = arg('--root')
 const root = rootArg === undefined ? repoRoot : resolve(process.cwd(), rootArg)
@@ -51,7 +54,7 @@ const CONSTRAINTS = {
   },
 }
 
-const SKIP_SUBJECTS = [/^Merge /, /^Revert /, /^fixup! /, /^squash! /, /^amend! /]
+const SKIP_SUBJECTS = [/^Merge /, /^Revert /, /^fixup! /, /^squash! /]
 
 const IN_PROGRESS_MARKERS = [
   'rebase-merge',
@@ -74,6 +77,8 @@ function subject() {
   try {
     text = readFileSync(resolve(process.cwd(), messageFile), 'utf8')
   } catch {
+    // 与 stagedPaths() 读失败即 exit(1) 不对称，是有意的：暂存清单读不到说明门禁判据本身
+    // 失真（该拦），提交信息读不到只说明「这条判不了」（放行，并打印原因）。
     return ''
   }
   const line = text
@@ -95,7 +100,9 @@ function stagedPaths() {
       process.exit(1)
     }
   }
-  const list = git(['diff', '--cached', '--name-only', '--diff-filter=ACMR']).output
+  // 不给 --diff-filter：删除（D）也要判，否则「docs 提交里顺手删掉 src/ 一行」就漏过去了；
+  // 加 --no-renames 让改名拆成 D+A，跨类别改名时两侧路径都出现在清单里。
+  const list = git(['diff', '--cached', '--name-only', '--no-renames']).output
   return list
     .split(/\r?\n/)
     .map((each) => each.trim().split('\\').join('/'))
@@ -111,9 +118,10 @@ function inProgress() {
     if (where.status !== 0) continue
     const path = resolve(root, where.output.trim())
     if (!existsSync(path)) continue
-    // rebase 目录可能是中途被打断后留下的：那时 HEAD 已回到分支上，操作早就不在了。
-    // 信这个残留会让门禁永久静默放行，所以按 HEAD 是否游离判定。
-    if (marker.startsWith('rebase') && !detached) {
+    // `rebase-merge` 目录可能是中途被打断后留下的：那时 HEAD 已回到分支上，操作早就不在了。
+    // 信这个残留会让门禁永久静默放行，所以按 HEAD 是否游离判定。`rebase-apply` 不能这么判：
+    // `git am` 用它且 HEAD 一直挂在分支上，判游离会把 am 的回放凭空拦住。
+    if (marker === 'rebase-merge' && !detached) {
       stale.push(marker)
       continue
     }
