@@ -223,7 +223,11 @@ export function Card(props: CardProps) {
     return () => controller.abort()
   }, [dispatch])
 
-  /** 关闭：先中止在途请求。 */
+  /**
+   * 关闭等同「停止」再关闭（FR-02）：先中断在途请求，再由 `close` 丢弃本次会话的
+   * 全部结果；倒计时由 `close` 清掉截止时间、计时器随相位清理。草稿由宿主保留，
+   * 这里从不写回。
+   */
   const close = useCallback(() => {
     abortRef.current?.abort()
     abortRef.current = null
@@ -593,14 +597,16 @@ export function Card(props: CardProps) {
   const preview = generating ? state.streamBuffer : (version?.text ?? '')
   const replaced = state.replacedAt !== undefined && clock - state.replacedAt < 2000
   /**
-   * 原始文本块。始终展开、只读，不提供折叠控件；超长内容由预览区的
-   * 最大高度 + 内部滚动承载（规格 06 §4）。未完成态与 DONE 态各复用一次。
+   * 原始文本块。只读、提供折叠控件且默认折叠；展开后保留原始空白与换行、
+   * 不截断，超长内容由预览区的最大高度 + 内部滚动承载（规格 06 §4、FR-18）。
+   * 未完成态与 DONE 态各复用一次；展开态由原生 `<details>` 维护，同一子树内
+   * 重渲染不重置。
    */
   const originalBlock = (
-    <div className="dsh-po-original">
-      <div className="dsh-po-card__label">{t('result.original')}</div>
+    <details className="dsh-po-original">
+      <summary className="dsh-po-card__label">{t('result.original')}</summary>
       <pre className="dsh-po-preview dsh-po-preview--original">{state.snapshot.text}</pre>
-    </div>
+    </details>
   )
   const statusText = (): string => {
     if (state.phase === 'stopping') return t('state.stopping')
@@ -1174,12 +1180,8 @@ export function Card(props: CardProps) {
               )
             : null}
         </div>
-        <div className="dsh-po-card__footer">
-          {footerActions()}
-          <button type="button" className="dsh-po-btn" onClick={close}>
-            {t('action.close')}
-          </button>
-        </div>
+        {/* 底部不设【关闭】：关闭只走头部 X / Esc / 点卡片外 / 再点入口（FR-02、AC-51）。 */}
+        <div className="dsh-po-card__footer">{footerActions()}</div>
       </div>
     </>,
     document.body,
