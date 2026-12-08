@@ -30,6 +30,7 @@ import { ERROR_I18N_KEY } from '../shared/errors.ts'
 import { charCount } from '../shared/text.ts'
 import { ApiFailure, fetchTemplates, runOptimize } from './api.ts'
 import { computeLayout, type CardLayout } from './card-layout.ts'
+import { ResultActions, type ResultAction } from './ResultActions.tsx'
 import type { InputActions, InputState, SnapshotSelectorHook, Translate } from './types.ts'
 
 /** 宿主设置页路径；缺少模型时从错误卡片跳转到这里。 */
@@ -630,23 +631,29 @@ export function Card(props: CardProps) {
       )
     }
     if (state.phase === 'done') {
+      // 复制/替换与历史组共用结果操作组；「开始优化」不属于结果操作，仍单列。
+      const resultFooterActions: ResultAction[] = [
+        {
+          kind: 'copy',
+          label: copied ? t('action.copied') : t('action.copy'),
+          onClick: copy,
+          // 宿主没有写回能力时替换缺席，复制接任唯一主按钮。
+          variant: canSetDraft ? 'secondary' : 'primary',
+        },
+      ]
+      if (canSetDraft) {
+        resultFooterActions.push({
+          kind: 'replace',
+          label: replaced ? t('action.replaced') : t('action.replace'),
+          onClick: replace,
+          variant: 'primary',
+        })
+      }
       return (
         <>
-          {/* 06 §3：DONE 时替换为主按钮、复制为次、开始优化降为文本按钮。
-              宿主没有写回能力时替换缺席，复制接任唯一主按钮。 */}
+          {/* 06 §3：DONE 时替换为主按钮、复制为次、开始优化降为文本按钮。 */}
           <div className="dsh-po-actions dsh-po-actions--footer">
-            <button
-              type="button"
-              className={canSetDraft ? 'dsh-po-btn' : 'dsh-po-btn dsh-po-btn--primary'}
-              onClick={copy}
-            >
-              {copied ? t('action.copied') : t('action.copy')}
-            </button>
-            {canSetDraft ? (
-              <button type="button" className="dsh-po-btn dsh-po-btn--primary" onClick={replace}>
-                {replaced ? t('action.replaced') : t('action.replace')}
-              </button>
-            ) : null}
+            <ResultActions actions={resultFooterActions} />
           </div>
           <button
             type="button"
@@ -912,17 +919,19 @@ export function Card(props: CardProps) {
                   <p className="dsh-po-card__hint">{t('replace.manualPaste')}</p>
                 )}
                 <div className="dsh-po-actions">
-                  <button
-                    ref={continueButtonRef}
-                    type="button"
-                    className="dsh-po-btn"
-                    onClick={() => {
-                      setIterateDirection('')
-                      setIterateOpen(true)
-                    }}
-                  >
-                    {t('action.continueOptimize')}
-                  </button>
+                  <ResultActions
+                    actions={[
+                      {
+                        kind: 'continueOptimize',
+                        label: t('action.continueOptimize'),
+                        onClick: () => {
+                          setIterateDirection('')
+                          setIterateOpen(true)
+                        },
+                        buttonRef: continueButtonRef,
+                      },
+                    ]}
+                  />
                 </div>
               </div>
             </div>
@@ -987,17 +996,20 @@ export function Card(props: CardProps) {
                       </p>
                       <pre className="dsh-po-preview">{selectedText ?? ''}</pre>
                       <p className="dsh-po-card__hint">{t('history.readonly')}</p>
-                      <button
-                        type="button"
-                        className="dsh-po-btn dsh-po-btn--text"
-                        onClick={() => {
-                          if (selectedText !== undefined) {
-                            void navigator.clipboard?.writeText(selectedText)
-                          }
-                        }}
-                      >
-                        {t('action.copy')}
-                      </button>
+                      <ResultActions
+                        actions={[
+                          {
+                            kind: 'copy',
+                            label: t('action.copy'),
+                            variant: 'text',
+                            onClick: () => {
+                              if (selectedText !== undefined) {
+                                void navigator.clipboard?.writeText(selectedText)
+                              }
+                            },
+                          },
+                        ]}
+                      />
                     </div>
                   )
                 })}
