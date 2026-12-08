@@ -59,9 +59,9 @@ export interface PendingRun {
   readonly groupId?: string
   /** iterate：基准版本 id（继续优化前的选中版本）。 */
   readonly baseVersionId?: string
-  /** new-group：发起前的当前组 id，失败时恢复选中。 */
+  /** new-group：发起前的当前组 id，失败或停止时恢复选中。 */
   readonly rollbackGroupId?: string
-  /** new-group：发起前的选中版本 id，失败时恢复选中。 */
+  /** new-group：发起前的选中版本 id，失败或停止时恢复选中。 */
   readonly rollbackVersionId?: string
   readonly request: OptimizeRequestBody
   readonly startedAt: number

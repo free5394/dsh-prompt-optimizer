@@ -733,18 +733,17 @@ export function Card(props: CardProps) {
   }
 
   /**
-   * 生成中的当前组（DONE 结果区的只读版）：new-group 运行时它是原地不动的旧当前组，
-   * iterate 运行时是正在追加版本的当前组。06 §5：运行中不可切版本、不可替换，所以
-   * 版本条恒为禁用（组内已有版本 → 条上可见 vN，无版本时无 vN+1 虚位）。
+   * new-group 运行期的旧当前组：**原地不动**，仍留在「当前」位只读渲染，
+   * 不搬进历史（#64）。它不属于结果区，所以不挂 --result 类，避免与流式结果区混。
    */
-  const generatingCurrentGroup = () =>
+  const heldCurrentGroup = () =>
     group === undefined ? null : (
-      <div className="dsh-po-compare__result" aria-busy="true">
+      <div className="dsh-po-compare__result">
         <div className="dsh-po-group-title">
           <span>
             {t('result.group')} · {t('result.groupLabel', { n: groupNumber })}
           </span>
-          <span className="dsh-po-status">{statusText()}</span>
+          <span className="dsh-po-status">{t('state.done')}</span>
         </div>
         {group.versions.length > 1 ? (
           <div
@@ -771,26 +770,52 @@ export function Card(props: CardProps) {
           </div>
         ) : null}
         <div className="dsh-po-card__label">{t('result.current')}</div>
-        <pre className="dsh-po-preview dsh-po-preview--result">{version?.text ?? ''}</pre>
+        <pre className="dsh-po-preview" data-dsh-po-held-version="">
+          {version?.text ?? ''}
+        </pre>
         <p className="dsh-po-card__hint">{t('history.readonly')}</p>
       </div>
     )
 
-  /**
-   * 生成中的历史区：new-group 时旧当前组原地不动，历史区与 DONE 态保持一致——
-   * 折叠保留、可选版本、可恢复（#64）。iterate 时历史区按 06 §5 禁用。
-   */
-  const generatingHistory = (interactive: boolean) =>
-    interactive ? (
-      doneHistory()
-    ) : (
-      <div className="dsh-po-card__section" aria-disabled="true">
-        <p className="dsh-po-card__label">{t('history.title', { count: historyGroups.length })}</p>
-        <p className="dsh-po-card__hint">{t('history.disabled')}</p>
+  /** iterate 运行期：06 §5 只留组标题与流式结果，版本条禁用、不渲染结果块。 */
+  const disabledVersionBar = () =>
+    group === undefined || group.versions.length <= 1 ? null : (
+      <div
+        className="dsh-po-versions"
+        role="group"
+        aria-label={t('version.groupLabel')}
+        aria-disabled="true"
+      >
+        {group.versions.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className={
+              item.id === group.selectedVersionId
+                ? 'dsh-po-version dsh-po-version--active'
+                : 'dsh-po-version'
+            }
+            aria-pressed={item.id === group.selectedVersionId}
+            disabled
+          >
+            {t('version.label', { n: item.version })}
+          </button>
+        ))}
       </div>
     )
 
-  /** DONE 态的历史区（折叠）；new-group 运行期复用同一份以保持原地不动（#64）。 */
+  /**
+   * 生成中的历史区：new-group 时旧当前组原地不动，历史区仍按 06 §5 禁用——
+   * 只留标题与提示，不搬运历史内容（#64）。iterate 同样沿用这一份。
+   */
+  const generatingHistory = () => (
+    <div className="dsh-po-card__section" aria-disabled="true">
+      <p className="dsh-po-card__label">{t('history.title', { count: historyGroups.length })}</p>
+      <p className="dsh-po-card__hint">{t('history.disabled')}</p>
+    </div>
+  )
+
+  /** DONE 态的历史区（折叠）；06 §4：位于结果区下方，按时间倒序。 */
   const doneHistory = () => (
     <div className="dsh-po-card__section">
       <details id="dsh-po-history" className="dsh-po-details">
@@ -893,8 +918,7 @@ export function Card(props: CardProps) {
     </div>
   )
 
-  const generatingCurrentGroupNode = generatingCurrentGroup()
-  const generatingHistoryNode = generatingHistory(state.pendingRun?.kind !== 'iterate')
+  const pendingNewGroup = state.pendingRun?.kind === 'new-group'
 
   return createPortal(
     <>
@@ -999,9 +1023,8 @@ export function Card(props: CardProps) {
                 <span>{t('state.runningGroup', { n: runningGroupNumber })}</span>
                 <span className="dsh-po-status">{statusText()}</span>
               </div>
-              {/* new-group 运行期旧当前组原地不动（#64）：它仍渲染在「当前」位，不搬进历史。 */}
-              {generatingCurrentGroupNode}
-              {hasHistory ? generatingHistoryNode : null}
+              {/* new-group 运行期旧当前组原地不动（#64）：仍渲染在「当前」位，不搬进历史。 */}
+              {pendingNewGroup ? heldCurrentGroup() : disabledVersionBar()}
               <pre
                 ref={resultRef}
                 className="dsh-po-preview dsh-po-preview--result"
@@ -1009,6 +1032,7 @@ export function Card(props: CardProps) {
               >
                 {preview.length > 0 ? preview : t('state.waiting')}
               </pre>
+              {hasHistory ? generatingHistory() : null}
             </div>
           ) : null}
 

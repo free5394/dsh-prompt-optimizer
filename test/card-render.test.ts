@@ -1,8 +1,4 @@
 /**
-})
-  assert.deepEqual(historyLabels, ['优化组 2'], '原当前组进入历史')
-})
-/**
  * 组件冒烟：在 jsdom 里渲染 Card，覆盖空态、倒计时、运行、失败与 DONE 的
  * 结构。只验证「渲染出正确结构」与关键交互，细节由界面探针覆盖。
  *
@@ -780,11 +776,16 @@ test('新建组运行期旧组原地不动，完成后折叠进历史并可恢�
     findButton('action.start')?.click()
   })
   await waitFor(() => findButton('action.stop') !== undefined, '运行中出现停止按钮')
-  // 运行期：旧结果仍在结果区，历史区不出现。
+  // 运行期：旧结果仍在当前位（贴着 held 标记取，不靠 DOM 顺序），历史区不出现。
   assert.equal(
-    document.querySelector('pre.dsh-po-preview--result')?.textContent,
+    document.querySelector('pre[data-dsh-po-held-version]')?.textContent,
     '结果 1',
     '运行期旧结果应留在当前位',
+  )
+  assert.equal(
+    document.querySelector('pre.dsh-po-preview--result')?.textContent,
+    'state.waiting',
+    '运行期结果区只显示流式占位',
   )
   assert.equal(document.querySelector('.dsh-po-history'), null, '运行期不应出现历史组')
 

@@ -291,9 +291,8 @@ describe('优化组与版本链', () => {
     assert.equal(selectedVersion(state)?.text, '结果 2')
     assert.equal(selectedVersion(state)?.version, 1)
     assert.equal(selectedVersion(state)?.kind, 'initial')
-    // 旧组仍在，且保留其结果；此时成为历史组。
+    // 旧组仍在，且保留其结果；新组落地后旧组成为历史组。
     assert.equal(versionAt(groupAt(state), 0).text, '结果 1')
-    // 新建组运行期旧组不走「停止回滚」的 stopped 横幅语义：它有完整组，所以停止才标 stopped。
     assert.equal(state.stopped, undefined)
   })
 
@@ -302,6 +301,13 @@ describe('优化组与版本链', () => {
     const firstGroupId = state.activeGroupId
     state = reduceCard(state, { type: 'start', request: REQUEST, at: 3 })
     state = reduceCard(state, { type: 'delta', text: '半截' })
+    // 运行中就要断言：旧组没被搬走，否则旧实现在 done 后恢复同样能过（零区分度）。
+    assert.equal(state.phase, 'running')
+    assert.equal(state.pendingRun?.kind, 'new-group')
+    assert.equal(state.groups.length, 1)
+    assert.equal(state.activeGroupId, firstGroupId)
+    assert.equal(selectedVersion(state)?.text, '结果 1')
+    assert.equal(state.streamBuffer, '半截')
     state = reduceCard(state, { type: 'stop' })
     state = reduceCard(state, { type: 'stopped' })
     assert.equal(state.phase, 'done')
