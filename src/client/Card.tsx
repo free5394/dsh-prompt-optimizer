@@ -558,6 +558,8 @@ export function Card(props: CardProps) {
     group?.versions.find((item) => item.id === baseVersionId)?.version
   // 迭代模板本期唯一：内置「通用迭代模板」。单项下拉只读展示，不提供自定义来源。
   const resolvedIterateTemplate = resolveIterateTemplate(state.templates)
+  // 受控 select 的 value 与唯一 option 用同一表达式，避免二者不一致时显示空选。
+  const iterateTemplateValue = resolvedIterateTemplate?.id ?? ITERATE_TEMPLATE_ID
   const iterateDirectionTrimmed = iterateDirection.trim()
   const canConfirmIterate =
     iterateDirectionTrimmed.length > 0 &&
@@ -1062,12 +1064,13 @@ export function Card(props: CardProps) {
                       }
                     }}
                   >
-                    <div className="dsh-po-modal__title" id="dsh-po-iterate-title">
-                      {t('iterate.title')}
+                    <div className="dsh-po-modal__title">
+                      {/* aria-labelledby 指向纯文本标题，关闭 X 不并入对话框可访问名。 */}
+                      <span id="dsh-po-iterate-title">{t('iterate.title')}</span>
                       {/* 关闭 X：与 Esc、点界面外同义，只关界面，不丢结果、不改选中（06 §14）。 */}
                       <button
                         type="button"
-                        className="dsh-po-modal__close"
+                        className="dsh-po-card__close"
                         aria-label={t('action.close')}
                         onClick={() => setIterateOpen(false)}
                       >
@@ -1091,10 +1094,10 @@ export function Card(props: CardProps) {
                       <select
                         id="dsh-po-iterate-template"
                         className="dsh-po-select"
-                        value={resolvedIterateTemplate?.id ?? ''}
+                        value={iterateTemplateValue}
                         disabled
                       >
-                        <option value={resolvedIterateTemplate?.id ?? ITERATE_TEMPLATE_ID}>
+                        <option value={iterateTemplateValue}>
                           {resolvedIterateTemplate === undefined
                             ? t('iterate.group.general')
                             : templateName(resolvedIterateTemplate, language)}

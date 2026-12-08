@@ -473,18 +473,6 @@ export const STYLES = `
   font-weight: 600;
   line-height: 20px;
 }
-.dsh-po-modal__close {
-  padding: 0 4px;
-  border: 0;
-  background: none;
-  color: var(--dsw-alias-label-secondary);
-  font-size: 16px;
-  line-height: 20px;
-  cursor: pointer;
-}
-.dsh-po-modal__close:hover {
-  color: var(--dsw-alias-label-primary);
-}
 .dsh-po-modal__actions {
   display: flex;
   justify-content: flex-end;

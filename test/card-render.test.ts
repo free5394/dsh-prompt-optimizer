@@ -368,9 +368,15 @@ test('继续优化设置界面底部只有提交，关闭走标题旁 X（等同
   assert.equal(findButton('iterate.cancel'), undefined, '不应再有取消按钮')
 
   // 标题旁的关闭 X 只关界面：卡片仍在、继续优化入口仍在、选中版本不变。
-  const closeButton = panel.querySelector<HTMLButtonElement>('.dsh-po-modal__close')
+  const closeButton = panel.querySelector<HTMLButtonElement>(
+    '.dsh-po-modal__title .dsh-po-card__close',
+  )
   assert.ok(closeButton !== null, '标题旁应有关闭 X')
   assert.equal(closeButton.getAttribute('aria-label'), 'action.close', '关闭 X 应有可读名称')
+  // 关闭 X 不并入对话框名：aria-labelledby 指向的是纯文本标题节点。
+  const titleNode = document.getElementById('dsh-po-iterate-title')
+  assert.ok(titleNode !== null, 'aria-labelledby 应指向存在的标题节点')
+  assert.equal(titleNode.textContent, 'iterate.title', 'aria-labelledby 指向的节点应只含标题文本')
   await act(async () => {
     closeButton.click()
   })
