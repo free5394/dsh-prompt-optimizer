@@ -1,8 +1,12 @@
 /**
- * 真实宿主手工验收：打开卡片 → 开始优化 → 校验 SSE 结果 → 关闭中止。
+ * 真实宿主验收：打开卡片 → 开始优化 → 校验 SSE 结果 → 关闭中止。
  *
  * 用法：node scripts/ui-optimize-probe.mjs <baseUrl> [outDir] [--text=<键>=<值>]
- * 环境：EDGE_PATH 覆盖浏览器路径。
+ * 环境：EDGE_PATH 覆盖浏览器路径；UI_PROBE_REAL_MODEL=1 走真实模型。
+ *
+ * 默认把 `/optimize` 回包替换成确定性 SSE：界面契约（倒计时、DONE 动作、就地编辑、
+ * 继续优化界面、错误态）与模型质量是两件事，门禁不应因为模型密钥失效而红。
+ * 需要验证真实模型联调时设 UI_PROBE_REAL_MODEL=1。
  */
 
 import { mkdir, writeFile } from 'node:fs/promises'
@@ -27,6 +31,8 @@ const TEXT = readTextTable({
   copied: '已复制',
   replace: '替换',
   replaced: '已替换',
+  continueOptimize: '继续优化',
+  submit: '提交',
 })
 
 await mkdir(outDir, { recursive: true })
@@ -65,6 +71,29 @@ const logs = []
 const responses = []
 page.on('console', (message) => logs.push(`${message.type()}: ${message.text()}`))
 page.on('pageerror', (error) => logs.push(`pageerror: ${error.message}`))
+
+if (process.env.UI_PROBE_REAL_MODEL !== '1') {
+  await page.route('**/dsh-prompt-optimizer/optimize', async (route) => {
+    const request = route.request()
+    let body = {}
+    try {
+      body = request.postDataJSON() ?? {}
+    } catch {
+      body = {}
+    }
+    const text = `优化后的提示词（界面探针模拟）：${String(body.prompt ?? '').slice(0, 40)}`
+    const sse = [
+      `event: start\ndata: ${JSON.stringify({ requestId: 'probe_1', templateId: body.templateId, mode: body.mode, model: { provider: 'probe', model: 'mock' } })}\n\n`,
+      `event: delta\ndata: ${JSON.stringify({ requestId: 'probe_1', text })}\n\n`,
+      `event: done\ndata: ${JSON.stringify({ requestId: 'probe_1', text, durationMs: 1 })}\n\n`,
+    ].join('')
+    await route.fulfill({
+      status: 200,
+      contentType: 'text/event-stream; charset=utf-8',
+      body: sse,
+    })
+  })
+}
 page.on('response', async (response) => {
   if (response.url().includes('/dsh-prompt-optimizer/')) {
     let body = null
@@ -168,6 +197,10 @@ try {
   evidence.countdownVisible = evidence.readyText.includes(TEXT.countdown)
   evidence.startVisibleInCountdown =
     (await page.getByRole('button', { name: TEXT.start, exact: true }).count()) > 0
+  evidence.countdownTemplateDisabled = await page.locator('#dsh-po-template').isDisabled()
+  evidence.countdownFooterButtons = await page
+    .locator('.dsh-po-card__footer button')
+    .allTextContents()
   await page.screenshot({ path: resolve(outDir, 'card-countdown.png'), fullPage: true })
 
   // DONE 的结构标记：结果右下角动作行只在 DONE 渲染（06-ui.md §4 FR-19/FR-38/FR-43）。
@@ -179,6 +212,18 @@ try {
     : null
   evidence.actions = await page.locator('.dsh-po-actions--result button').allTextContents()
   evidence.footerButtons = await page.locator('.dsh-po-card__footer button').allTextContents()
+  evidence.originalCollapsed = await page
+    .locator('details.dsh-po-original')
+    .evaluate((element) => element instanceof HTMLDetailsElement && element.open === false)
+  evidence.originalReadonly = await page.evaluate(() => {
+    const details = document.querySelector('details.dsh-po-original')
+    if (details === null) return null
+    return (
+      details.querySelector('textarea, input, select') === null &&
+      details.querySelector('pre.dsh-po-preview--original') !== null
+    )
+  })
+  evidence.doneEditable = (await page.locator('textarea.dsh-po-preview--editable').count()) > 0
   const startInDone = page.getByRole('button', { name: TEXT.start, exact: true })
   evidence.startEnabled =
     (await startInDone.count()) > 0 ? await startInDone.first().isEnabled() : false
@@ -249,6 +294,50 @@ try {
     .allTextContents()
   await page.screenshot({ path: resolve(outDir, 'card-after-replace.png'), fullPage: true })
 
+  // 结果就地编辑（FR-48、06-ui.md §10）：编辑后复制应拿到编辑后的全文，且不重发请求。
+  const editable = page.locator('textarea.dsh-po-preview--editable')
+  if ((await editable.count()) > 0) {
+    const editMarker = '【界面探针编辑】'
+    const editedText = `${evidence.doneText}\n${editMarker}`
+    await editable.fill(editedText)
+    await page.waitForTimeout(300)
+    evidence.editApplied = (await editable.inputValue()).includes(editMarker)
+    await page.getByRole('button', { name: TEXT.copy, exact: true }).click()
+    await page.waitForTimeout(300)
+    evidence.clipboardAfterEdit = await page.evaluate(async () => {
+      try {
+        return await navigator.clipboard.readText()
+      } catch (error) {
+        return `error: ${String(error)}`
+      }
+    })
+    evidence.clipboardMatchesEdited =
+      normalizeDraftText(evidence.clipboardAfterEdit) === normalizeDraftText(editedText)
+
+    // 继续优化界面（06-ui.md §14）：迭代模板只给内置一项且禁用改选，底部只有提交。
+    const continueButton = page.getByRole('button', {
+      name: TEXT.continueOptimize,
+      exact: true,
+    })
+    if ((await continueButton.count()) > 0) {
+      await continueButton.first().click()
+      await page.waitForSelector('.dsh-po-modal', { timeout: 5_000 })
+      evidence.iterateFooterButtons = await page
+        .locator('.dsh-po-modal__actions button')
+        .allTextContents()
+      evidence.iterateTemplateOptionCount = await page
+        .locator('#dsh-po-iterate-template option')
+        .count()
+      evidence.iterateTemplateDisabled = await page.locator('#dsh-po-iterate-template').isDisabled()
+      await page.locator('.dsh-po-modal .dsh-po-card__close').click()
+      await page.waitForTimeout(300)
+      evidence.iterateClosedStaysDone =
+        (await page.locator('.dsh-po-modal').count()) === 0 &&
+        (await page.locator('.dsh-po-actions--result').count()) > 0
+      evidence.resultStillEdited = (await editable.inputValue()).includes(editMarker)
+    }
+  }
+
   // 关闭即中止：重新打开（进入倒计时）随即关闭，确认卡片消失且无残留。
   await page.getByRole('button', { name: TEXT.close, exact: true }).last().click()
   await page.waitForTimeout(400)
@@ -259,6 +348,23 @@ try {
   await page.getByRole('button', { name: TEXT.close, exact: true }).last().click()
   await page.waitForTimeout(600)
   evidence.cardAfterAbort = await page.locator('[data-dsh-po-card]').count()
+
+  // 错误态（D8/D9）：拦下 optimize 返回 400，底部只有「开始优化」，模板仍可改选。
+  await page.route('**/dsh-prompt-optimizer/optimize', (route) =>
+    route.fulfill({
+      status: 400,
+      contentType: 'application/json',
+      body: JSON.stringify({ code: 'E_BAD_REQUEST', message: '界面探针注入的失败' }),
+    }),
+  )
+  await entry.first().click()
+  await page.waitForSelector('.dsh-po-empty[role="alert"]', { timeout: 20_000 })
+  evidence.errorFooterButtons = await page.locator('.dsh-po-card__footer button').allTextContents()
+  evidence.errorTemplateDisabled = await page.locator('#dsh-po-template').isDisabled()
+  await page.screenshot({ path: resolve(outDir, 'card-error.png'), fullPage: true })
+  await page.unroute('**/dsh-prompt-optimizer/optimize')
+  await page.getByRole('button', { name: TEXT.close, exact: true }).last().click()
+  await page.waitForTimeout(300)
 
   // 空草稿态：不打开卡片，只弹 toast「请在输入内容之后重试」（06-ui.md §4 EMPTY 说明）。
   await editor.click()

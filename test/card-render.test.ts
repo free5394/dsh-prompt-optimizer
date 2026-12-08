@@ -248,7 +248,7 @@ async function waitDone(translate: Translate = t, label = '完成') {
  *
  * 内部会重装 fetch 桩（`stubFetch(...)`），调用前设好的自定义桩一律被覆盖——要验证失败或
  * 错误分支，自己 `stubFetch(...)` 再 `mount()`，别用这个函数。`waitDone()` 只认 DONE 的
- * 「继续优化」按钮，ERROR 态渲染的是 `action.retry`，拿它等错误分支会超时。
+ * 「继续优化」按钮，ERROR 态渲染的是 `action.start`，拿它等错误分支会超时。
  */
 async function mountDone(draft: string, extra: MountOptions = {}, result = '优化后的提示词') {
   stubFetch(() =>
@@ -276,6 +276,37 @@ test('倒计时期间只有停止，停止后回到开始优化', async () => {
   })
   await waitFor(() => findButton('action.start') !== undefined, '停止后出现开始优化')
   assert.ok(document.body.textContent?.includes('state.ready') === true, '应回到就绪提示')
+})
+
+test('倒计时在后台超时：回前台转可开始，不补发请求', async () => {
+  const realNow = Date.now
+  let offset = 0
+  Date.now = () => realNow() + offset
+  const requests: string[] = []
+  try {
+    stubFetch(() => {
+      requests.push('optimize')
+      return new Promise<Response>(() => undefined)
+    })
+    await mount('把这句话改得更礼貌', { countdownSeconds: 60 })
+    await waitFor(() => document.querySelector('.dsh-po-countdown') !== null, '倒计时')
+    // 后台节流（requirements §9.5.1）：回前台时已过截止时间，不补发请求，转 READY。
+    offset = 61_000
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => 'visible',
+    })
+    await act(async () => {
+      document.dispatchEvent(new dom.window.Event('visibilitychange'))
+    })
+    await waitFor(() => findButton('action.start') !== undefined, '回前台转可开始')
+    assert.equal(findButton('action.stop'), undefined, '不应继续倒计时')
+    assert.ok(document.body.textContent?.includes('state.ready') === true, '应回到就绪提示')
+    assert.equal(requests.length, 0, '后台超时不应补发请求')
+  } finally {
+    Date.now = realNow
+    Reflect.deleteProperty(document, 'visibilityState')
+  }
 })
 
 test('生成中标题带组号，来自真实中文文案', async () => {
