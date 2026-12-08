@@ -22,7 +22,7 @@ const TEXT = readTextTable({
   start: '开始优化',
   close: '关闭',
   continueOptimize: '继续优化',
-  iterateConfirm: '开始继续优化',
+  iterateConfirm: '提交',
   stop: '停止',
   running: '仍在生成…',
   done: '已完成',

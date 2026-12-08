@@ -464,10 +464,26 @@ export const STYLES = `
   box-shadow: 0 12px 32px color-mix(in srgb, var(--dsw-alias-bg-mask-1) 55%, transparent);
 }
 .dsh-po-modal__title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   margin-bottom: 8px;
   font-size: 14px;
   font-weight: 600;
   line-height: 20px;
+}
+.dsh-po-modal__close {
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 16px;
+  line-height: 20px;
+  cursor: pointer;
+}
+.dsh-po-modal__close:hover {
+  color: var(--dsw-alias-label-primary);
 }
 .dsh-po-modal__actions {
   display: flex;

@@ -311,22 +311,23 @@ test('完成后可打开继续优化模态框，方向为空时确认禁用', as
 
   // 模态框与方向输入框出现。
   assert.ok(document.querySelector('.dsh-po-modal') !== null, '应渲染继续优化模态框')
-  // 迭代模板选择器固定呈现「通用迭代」来源；无自定义时提示。
+  // 迭代模板下拉是单项且不可改选：只有内置「通用迭代」来源，没有自定义分组。
   const selector = document.querySelector<HTMLSelectElement>('#dsh-po-iterate-template')
   assert.ok(selector !== null, '应有迭代模板选择器')
   const optionValues = [...selector.options].map((option) => option.value)
-  assert.ok(optionValues.includes('iterate-general'), '应包含内置通用迭代模板')
+  assert.deepEqual(optionValues, ['iterate-general'], '迭代模板应只有内置通用迭代一项')
+  assert.equal(selector.disabled, true, '单项迭代模板不应可改选')
   assert.ok(
-    document.body.textContent?.includes('iterate.noCustom') === true,
-    '无自定义迭代模板时应提示',
+    document.querySelector('.dsh-po-modal')?.textContent?.includes('iterate.noCustom') !== true,
+    '不应再出现自定义迭代模板提示',
   )
   const textarea = document.querySelector<HTMLTextAreaElement>('#dsh-po-iterate-direction')
   assert.ok(textarea !== null, '应有方向输入框')
 
   // 方向为空时确认禁用。
-  const confirm = findButton('iterate.confirm')
-  assert.ok(confirm !== undefined, '应有开始继续优化按钮')
-  assert.equal(confirm?.disabled, true, '方向为空时应禁用确认')
+  const confirm = findButton('iterate.submit')
+  assert.ok(confirm !== undefined, '应有提交按钮')
+  assert.equal(confirm?.disabled, true, '方向为空时应禁用提交')
 
   // 填入方向后确认可用。
   const proto = Object.getPrototypeOf(textarea) as object
@@ -336,7 +337,7 @@ test('完成后可打开继续优化模态框，方向为空时确认禁用', as
     valueSetter.call(textarea, '压缩到 3 条')
     Simulate.change(textarea)
   })
-  assert.equal(findButton('iterate.confirm')?.disabled, false, '填入方向后应可确认')
+  assert.equal(findButton('iterate.submit')?.disabled, false, '填入方向后应可确认')
 
   // Esc 只关闭模态框，不关闭卡片、不丢弃版本（规格 06 §14）。
   await act(async () => {
@@ -345,6 +346,37 @@ test('完成后可打开继续优化模态框，方向为空时确认禁用', as
   assert.equal(document.querySelector('.dsh-po-modal'), null, 'Esc 应关闭模态框')
   assert.ok(document.querySelector('[data-dsh-po-card]') !== null, 'Esc 不应关闭卡片')
   assert.ok(findButton('action.continueOptimize') !== undefined, '版本应保留')
+})
+
+test('继续优化设置界面底部只有提交，关闭走标题旁 X（等同取消、不改选中）', async () => {
+  await mountDone('把这句话改得更礼貌')
+  await act(async () => {
+    findButton('action.continueOptimize')?.click()
+  })
+
+  const panel = document.querySelector<HTMLElement>('.dsh-po-modal__panel')
+  assert.ok(panel !== null, '应渲染继续优化设置界面')
+  // 底部动作区只有一个按钮，且是【提交】；【取消】已退役（需求 §5.3.3）。
+  const actions = panel.querySelector<HTMLElement>('.dsh-po-modal__actions')
+  assert.ok(actions !== null, '应有底部动作区')
+  const buttons = [...actions.querySelectorAll('button')]
+  assert.deepEqual(
+    buttons.map((button) => button.textContent),
+    ['iterate.submit'],
+    '底部应只有提交按钮',
+  )
+  assert.equal(findButton('iterate.cancel'), undefined, '不应再有取消按钮')
+
+  // 标题旁的关闭 X 只关界面：卡片仍在、继续优化入口仍在、选中版本不变。
+  const closeButton = panel.querySelector<HTMLButtonElement>('.dsh-po-modal__close')
+  assert.ok(closeButton !== null, '标题旁应有关闭 X')
+  assert.equal(closeButton.getAttribute('aria-label'), 'action.close', '关闭 X 应有可读名称')
+  await act(async () => {
+    closeButton.click()
+  })
+  assert.equal(document.querySelector('.dsh-po-modal'), null, '关闭 X 应关闭设置界面')
+  assert.ok(document.querySelector('[data-dsh-po-card]') !== null, '关闭 X 不应关闭卡片')
+  assert.ok(findButton('action.continueOptimize') !== undefined, '关闭 X 不应丢弃版本')
 })
 
 test('模态框方向超过 450 字符时显示计数', async () => {
@@ -694,7 +726,7 @@ test('继续优化运行期标题使用当前组号', async () => {
     Simulate.change(textarea)
   })
   await act(async () => {
-    findButton(tZh('iterate.confirm'))?.click()
+    findButton(tZh('iterate.submit'))?.click()
   })
   await waitFor(() => document.querySelector('.dsh-po-group-title') !== null, '运行中标题')
   const title = document.querySelector('.dsh-po-group-title')
@@ -732,7 +764,7 @@ test('继续优化运行中版本条保留但禁用，当前版本条有 aria-la
       Simulate.change(textarea)
     })
     await act(async () => {
-      findButton('iterate.confirm')?.click()
+      findButton('iterate.submit')?.click()
     })
   }
 
@@ -837,7 +869,7 @@ test('历史组只读：可查看并复制任意版本，无替换/继续优化'
       Simulate.change(textarea)
     })
     await act(async () => {
-      findButton(tZh('iterate.confirm'))?.click()
+      findButton(tZh('iterate.submit'))?.click()
     })
     await waitFor(
       () => document.querySelectorAll('.dsh-po-compare .dsh-po-versions button').length >= 2,

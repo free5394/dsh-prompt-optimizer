@@ -72,17 +72,14 @@ function uiLanguage(): 'zh' | 'en' {
   return /^zh/i.test(lang) ? 'zh' : 'en'
 }
 
-/** 迭代模板回退链：指定 id → iterate-general → 第一个 iterate 模板。 */
+/** 唯一迭代模板的内置 id；自定义 `iterate` 模板本期不参与选择（需求 §2.2、§5.2）。 */
+const ITERATE_TEMPLATE_ID = 'iterate-general'
+
+/** 迭代模板：只认内置 `iterate-general`，用户目录里的 `iterate` 模板本期不提供。 */
 function resolveIterateTemplate(
   templates: readonly TemplateSummary[],
-  preferredId: string,
 ): TemplateSummary | undefined {
-  const candidates = templates.filter((item) => item.mode === 'iterate')
-  return (
-    candidates.find((item) => item.id === preferredId) ??
-    candidates.find((item) => item.id === 'iterate-general') ??
-    candidates[0]
-  )
+  return templates.find((item) => item.id === ITERATE_TEMPLATE_ID && item.builtin)
 }
 
 /** 优化卡片。 */
@@ -124,7 +121,6 @@ export function Card(props: CardProps) {
   const [iterateDirection, setIterateDirection] = useState('')
   // 历史区每组的本地选中版本（仅界面态，不改主状态）。
   const [historySelection, setHistorySelection] = useState<Record<string, string>>({})
-  const [iterateTemplateId, setIterateTemplateId] = useState('iterate-general')
   const [clock, setClock] = useState(() => Date.now())
   const [language] = useState<'zh' | 'en'>(uiLanguage)
   const cardRef = useRef<HTMLDivElement>(null)
@@ -383,7 +379,7 @@ export function Card(props: CardProps) {
     if (base === undefined) return
     const direction = iterateDirection.trim()
     if (direction.length === 0 || charCount(direction) > MAX_DIRECTION_CHARS) return
-    const resolvedTemplate = resolveIterateTemplate(state.templates, iterateTemplateId)
+    const resolvedTemplate = resolveIterateTemplate(state.templates)
     if (resolvedTemplate === undefined) return
     const request: OptimizeRequestBody = {
       prompt: base.text,
@@ -394,7 +390,7 @@ export function Card(props: CardProps) {
     }
     setIterateOpen(false)
     await runRequest(request, { type: 'iterate', request, at: Date.now() })
-  }, [iterateDirection, iterateTemplateId, runRequest, state, streaming])
+  }, [iterateDirection, runRequest, state, streaming])
 
   /** 中止当前请求或取消倒计时。 */
   const stop = useCallback(() => {
@@ -560,14 +556,8 @@ export function Card(props: CardProps) {
   const groupDirection = group?.request.direction?.trim() ?? ''
   const versionBaseNumber = (baseVersionId: string | null): number | undefined =>
     group?.versions.find((item) => item.id === baseVersionId)?.version
-  const iterateTemplates = useMemo(
-    () => state.templates.filter((item) => item.mode === 'iterate'),
-    [state.templates],
-  )
-  // 迭代模板固定两来源：内置「通用迭代」始终可选，用户目录里的 mode=iterate 模板归「自定义」。
-  const builtinIterate = iterateTemplates.find((item) => item.builtin)
-  const customIterate = iterateTemplates.filter((item) => !item.builtin)
-  const resolvedIterateTemplate = resolveIterateTemplate(state.templates, iterateTemplateId)
+  // 迭代模板本期唯一：内置「通用迭代模板」。单项下拉只读展示，不提供自定义来源。
+  const resolvedIterateTemplate = resolveIterateTemplate(state.templates)
   const iterateDirectionTrimmed = iterateDirection.trim()
   const canConfirmIterate =
     iterateDirectionTrimmed.length > 0 &&
@@ -1074,6 +1064,15 @@ export function Card(props: CardProps) {
                   >
                     <div className="dsh-po-modal__title" id="dsh-po-iterate-title">
                       {t('iterate.title')}
+                      {/* 关闭 X：与 Esc、点界面外同义，只关界面，不丢结果、不改选中（06 §14）。 */}
+                      <button
+                        type="button"
+                        className="dsh-po-modal__close"
+                        aria-label={t('action.close')}
+                        onClick={() => setIterateOpen(false)}
+                      >
+                        ×
+                      </button>
                     </div>
                     <p className="dsh-po-card__hint">
                       {t('iterate.base', { n: version?.version ?? 0 })}
@@ -1088,32 +1087,18 @@ export function Card(props: CardProps) {
                       <label className="dsh-po-card__label" htmlFor="dsh-po-iterate-template">
                         {t('iterate.template')}
                       </label>
+                      {/* 单项下拉：只有内置「通用迭代模板」，自定义来源本期不提供（06 §14）。 */}
                       <select
                         id="dsh-po-iterate-template"
                         className="dsh-po-select"
                         value={resolvedIterateTemplate?.id ?? ''}
-                        onChange={(event) => setIterateTemplateId(event.target.value)}
+                        disabled
                       >
-                        {builtinIterate !== undefined ? (
-                          <optgroup label={t('iterate.group.general')}>
-                            <option value={builtinIterate.id}>
-                              {templateName(builtinIterate, language)}
-                            </option>
-                          </optgroup>
-                        ) : null}
-                        <optgroup label={t('iterate.group.custom')}>
-                          {customIterate.length > 0 ? (
-                            customIterate.map((template) => (
-                              <option key={template.id} value={template.id}>
-                                {templateName(template, language)}
-                              </option>
-                            ))
-                          ) : (
-                            <option value="" disabled>
-                              {t('iterate.noCustom')}
-                            </option>
-                          )}
-                        </optgroup>
+                        <option value={resolvedIterateTemplate?.id ?? ITERATE_TEMPLATE_ID}>
+                          {resolvedIterateTemplate === undefined
+                            ? t('iterate.group.general')
+                            : templateName(resolvedIterateTemplate, language)}
+                        </option>
                       </select>
                     </div>
                     <div className="dsh-po-card__section">
@@ -1156,18 +1141,11 @@ export function Card(props: CardProps) {
                     <div className="dsh-po-modal__actions">
                       <button
                         type="button"
-                        className="dsh-po-btn"
-                        onClick={() => setIterateOpen(false)}
-                      >
-                        {t('iterate.cancel')}
-                      </button>
-                      <button
-                        type="button"
                         className="dsh-po-btn dsh-po-btn--primary"
                         disabled={!canConfirmIterate}
                         onClick={() => void continueOptimize()}
                       >
-                        {t('iterate.confirm')}
+                        {t('iterate.submit')}
                       </button>
                     </div>
                   </div>
