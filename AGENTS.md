@@ -18,6 +18,7 @@
 - 每个自检脚本各管什么、漏了会怎样：见 `CONTRIBUTING.md` 的「门禁脚本」表。改门禁、改配置、改规格前先读那张表。
 - 门禁自检：`pnpm run probe:quality` 造违规夹具逐层验证「拦得住」，CI 在 `verify` 之后跑它。
 - 真实宿主验证见 `docs/spikes/host-contract-probes.md`：profile 启动命令、`?token=` URL 形态、改代码后先 `pnpm run build` 再重启宿主。`scripts/ui-*-probe.mjs` 是验证前端行为的唯一入口，单测与 JSDOM 不覆盖宿主集成。
+- 只跑单个测试文件用 `pnpm run test:one <文件>`（如 `pnpm run test:one test/card-render.test.ts`），省去全量 `test:dot`；改完一个模块先跑它再走全量门禁。
 
 ## 代码地图
 
