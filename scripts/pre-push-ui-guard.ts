@@ -1,6 +1,9 @@
 #!/usr/bin/env -S node --import tsx
 /**
- * pre-push 前端验收闸门：本次推送改过 `src/client/**` 时，必须跑通真实宿主界面验收。
+ * pre-push 前端验收闸门：本次推送改过 `src/client/**` 或探针本身时，必须跑通真实宿主界面验收。
+ *
+ * 为什么把探针脚本与测试侧的探针断言也算进来：宿主集成证据只由探针产生（单测与 JSDOM
+ * 不覆盖），改了它们却不跑，等于让证据自己过期。
  *
  * 为什么不放进 `verify`：`scripts/ui-*.mjs` 需要一台真宿主 + 本机浏览器，CI 上不可得；
  * 但「不可得」不等于「可以不验」——闸门放在有宿主的推送端，缺地址就显式失败，只有
@@ -39,17 +42,23 @@ if (diff === null) {
   process.exit(0)
 }
 
-const clientFiles = diff
+const uiFiles = diff
   .split('\n')
   .map((one) => one.trim())
-  .filter((one) => one.length > 0 && one.startsWith('src/client/'))
+  .filter(
+    (one) =>
+      one.length > 0 &&
+      (one.startsWith('src/client/') ||
+        one.startsWith('scripts/ui-') ||
+        one === 'test/ui-probe-assert.test.ts'),
+  )
 
-if (clientFiles.length === 0) {
+if (uiFiles.length === 0) {
   process.exit(0)
 }
 
-console.log(`[pre-push:ui] 本次推送改动 ${clientFiles.length} 个前端文件：`)
-for (const file of clientFiles) console.log(`  ${file}`)
+console.log(`[pre-push:ui] 本次推送改动 ${uiFiles.length} 个前端或探针文件：`)
+for (const file of uiFiles) console.log(`  ${file}`)
 
 if (process.env.DSH_UI_SKIP === '1') {
   console.warn(
@@ -61,11 +70,11 @@ if (process.env.DSH_UI_SKIP === '1') {
 if (process.env.DSH_UI_URL === undefined || process.env.DSH_UI_URL.length === 0) {
   console.error(
     [
-      '[pre-push:ui] 改过 src/client 但没有宿主地址，拒绝推送。',
+      '[pre-push:ui] 改过前端或探针但没有宿主地址，拒绝推送。',
       '起宿主后带上 ?token= 重推：',
       '  pnpm run build',
-      '  dsh plugin --profile po-web add .',
-      '  dsh --profile po-web --port 3099 --no-open',
+      '  dsh plugin --profile po-<worktree 后缀> add .',
+      '  dsh --profile po-<worktree 后缀> --port 3099 --no-open',
       '  后台起宿主时横幅会被吞：stdout 重定向到 .scratch/host3099.log，再 grep token= 取值（只出现一次）',
       '  DSH_UI_URL="http://127.0.0.1:3099/?token=<TOKEN>" git push',
       '确无宿主可用时显式跳过（会留下未验证记录）：DSH_UI_SKIP=1 git push',
