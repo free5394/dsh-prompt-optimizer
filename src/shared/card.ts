@@ -388,6 +388,7 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
         requestId: undefined,
         countdownEndsAt: undefined,
         stopped: undefined,
+        errorCode: undefined,
       }
     default:
       return state

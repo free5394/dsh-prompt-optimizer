@@ -118,6 +118,7 @@ interface CardState {
 - `groups` 内 `id` 唯一，`versions` 内 `id` 唯一；每个组的 `version` 从 1 开始连续递增，`baseVersionId` 必须指向同组前序版本。
 - `pendingRun.kind === 'new-group'` 时 `groupId === null`、`baseVersionId === null`；运行前有当前组则 `rollbackGroupId` / `rollbackVersionId` 均非空且指向该组及其选中版本，无当前组则二者均为 `null`。
 - `pendingRun.kind === 'iterate'` 时 `groupId === activeGroupId`，`baseVersionId === selectedVersionId`（发起时固化），`rollbackGroupId` / `rollbackVersionId` 均为 `null`。
+- `errorCode` 在无完整组时表示 `ERROR` 相位，已有完整组时表示 `DONE` 之上的错误横幅（FR-47）；`ERROR` 态的「开始优化」按当时的 `templateId` / `mode` / 草稿重新拼装请求，不保留上一份请求体。
 - `templateId` / `mode` 是**下一次新建组**的参数，不是当前组参数；当前组参数以 `group.request` 为准。
 - 继续优化设置界面的迭代模板与方向输入是组件本地 UI 状态，不进入 `CardState`；提交时才生成 `PendingRun`。
 - `ResultVersion.text` 是该版本当前文本，`DONE` 态下本次优化可被就地编辑覆盖并置 `edited=true`；历史组不可编辑。编辑不改 `version`、不改 `phase`、不触发请求（ADR-010、FR-48）。

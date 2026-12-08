@@ -358,6 +358,8 @@ export function Card(props: CardProps) {
     // 单请求互斥：已在运行/停止过渡或在途请求时忽略重复触发。
     if (phaseRef.current === 'running' || phaseRef.current === 'stopping') return
     if (abortRef.current !== null) return
+    // 模板清单未就绪时 state.mode 还是打开时的初值，发出去可能与该模板的 mode 不符。
+    if (!state.templates.some((item) => item.id === state.templateId)) return
     const text = state.snapshot.text
     if (text.trim().length === 0) {
       dispatch({ type: 'reject', code: 'E_BAD_REQUEST' })
@@ -374,15 +376,7 @@ export function Card(props: CardProps) {
       stream: streaming,
     }
     await runRequest(request, { type: 'start', request, at: Date.now() })
-  }, [
-    dispatch,
-    maxInputChars,
-    runRequest,
-    state.mode,
-    state.snapshot.text,
-    state.templateId,
-    streaming,
-  ])
+  }, [dispatch, maxInputChars, runRequest, state, streaming])
 
   /** 继续优化：在模态框确认后，以选中版本为基准向当前组追加版本。 */
   const continueOptimize = useCallback(async () => {
@@ -595,12 +589,6 @@ export function Card(props: CardProps) {
     state.pendingRun?.kind === 'iterate' ? activeGroupNumber(state) : pendingGroupNumber(state)
   // 生成中（含 STOPPING 过渡）：沿用同一结果视图，避免停止瞬间内容闪空。
   const generating = state.phase === 'running' || state.phase === 'stopping'
-  // 倒计时 / 运行 / 停止过渡期间锁定模板；ERROR 也不允许改选。
-  const locked =
-    state.phase === 'error' ||
-    state.phase === 'countdown' ||
-    state.phase === 'running' ||
-    state.phase === 'stopping'
   const countdownRemaining =
     state.phase === 'countdown' && state.countdownEndsAt !== undefined
       ? countdownRemainingSeconds(state.countdownEndsAt, now)
@@ -665,7 +653,7 @@ export function Card(props: CardProps) {
         disabled={!canStart(state)}
         onClick={() => void start()}
       >
-        {state.phase === 'error' ? t('action.retry') : t('action.start')}
+        {t('action.start')}
       </button>
     )
   }
@@ -954,7 +942,8 @@ export function Card(props: CardProps) {
               id="dsh-po-template"
               className="dsh-po-select"
               value={state.templateId}
-              disabled={locked || grouped.length === 0}
+              // ERROR 不锁：错误态收不到结果，让人先换个模板再试才有意义（06-ui §3）。
+              disabled={!canStart(state) || grouped.length === 0}
               onChange={(event) => {
                 const next = state.templates.find((item) => item.id === event.target.value)
                 if (next === undefined) return
