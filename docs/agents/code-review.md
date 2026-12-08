@@ -30,6 +30,7 @@
 3. 仓库根 CONTRIBUTING.md（门禁脚本表）
 4. 仓库根 GLOSSARY.md
 5. ~/.agents/docs/coding-guidelines.md
+6. docs/reviews/judgement-ledger.md（判断项台账；只新增本 diff 里出现的项，已有项不重复报）
 
 只评编码约定符合度、Fowler smell 基线、测试质量。不评规格符合度（那是 Spec 轴的事）。
 
@@ -40,6 +41,12 @@ smell 基线十二条，一条不落写在这里，别让子代理去猜：Myste
 报告按文件与 hunk 组织，每条分两类：
 - 硬违规：引用标准文件与具体规则条款，给出行号
 - 判断项：给理由与建议，不用「建议可以考虑」这类空话
+
+另有一条独立的必查项：**新用例是不是假绿**。用例只断言内部属性（`state.xxx`、
+`details.open === false`、私有字段）而不碰用户可见输出（文案、`role`、可见节点、
+渲染后的文本），判为假绿判断项，要求补一条可见断言——`probe:quality` 只验门禁
+拦得住，管不到测试本身是否在证明行为。
+
 篇幅 400 字以内。
 ```
 
