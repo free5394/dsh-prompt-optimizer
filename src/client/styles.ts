@@ -505,7 +505,6 @@ export const STYLES = `
   content: '▸';
   display: inline-block;
   margin-right: 4px;
-  transition: transform 120ms ease;
 }
 .dsh-po-iterate-preview[open] summary::before {
   transform: rotate(90deg);
