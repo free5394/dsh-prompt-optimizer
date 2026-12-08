@@ -246,8 +246,9 @@ async function waitDone(translate: Translate = t, label = '完成') {
 /**
  * 让卡片走到 DONE：非流式请求一次性返回结果。
  *
- * 内部会重装 fetch 桩（`stubFetch(...)`），调用前设好的自定义桩一律被覆盖——要验证
- * 失败或错误分支，用 `mount()` + `waitDone()` 自己控制响应序列。
+ * 内部会重装 fetch 桩（`stubFetch(...)`），调用前设好的自定义桩一律被覆盖——要验证失败或
+ * 错误分支，自己 `stubFetch(...)` 再 `mount()`，别用这个函数。`waitDone()` 只认 DONE 的
+ * 「继续优化」按钮，ERROR 态渲染的是 `action.retry`，拿它等错误分支会超时。
  */
 async function mountDone(draft: string, extra: MountOptions = {}, result = '优化后的提示词') {
   stubFetch(() =>
