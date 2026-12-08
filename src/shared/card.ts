@@ -45,9 +45,10 @@ export interface OptimizationGroup {
 /**
  * 进行中的请求。
  *
- * `new-group`：从 READY / ERROR / DONE 发起新优化组，成功建 v1；进入 RUNNING 时
- * `activeGroupId` 置空，旧当前组由 `rollbackGroupId`/`rollbackVersionId` 记录，失败
- * 或停止时据此恢复。
+ * `new-group`：从 READY / ERROR / DONE 发起新优化组，成功建 v1。运行期间旧当前组
+ * **原地不动**——它仍是 `activeGroupId`，既不在当前位被搬走、也不折进历史；只有新组
+ * 完成后才折进历史（#64）。`rollbackGroupId`/`rollbackVersionId` 仍记录发起时的当前
+ * 组与选中版本，失败时据此恢复选中。
  *
  * `iterate`：在当前组继续优化，成功向同组追加 vN+1；`groupId`/`baseVersionId` 记录
  * 目标组与基准版本，失败或停止时把选中版本恢复为基准。
@@ -58,9 +59,9 @@ export interface PendingRun {
   readonly groupId?: string
   /** iterate：基准版本 id（继续优化前的选中版本）。 */
   readonly baseVersionId?: string
-  /** new-group：发起前的当前组 id，失败/停止时恢复为当前组。 */
+  /** new-group：发起前的当前组 id，失败时恢复选中。 */
   readonly rollbackGroupId?: string
-  /** new-group：发起前的选中版本 id，失败/停止时恢复选中。 */
+  /** new-group：发起前的选中版本 id，失败时恢复选中。 */
   readonly rollbackVersionId?: string
   readonly request: OptimizeRequestBody
   readonly startedAt: number
@@ -245,8 +246,8 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
         replacedAt: undefined,
         countdownEndsAt: undefined,
         stopped: undefined,
-        // 新组进行中旧当前组让位给历史，由 rollback 记录以便失败/停止恢复。
-        activeGroupId: undefined,
+        // 旧当前组在运行期原地不动（#64）：既不进历史、也不清空当前位，只有新组
+        // 完成后才折进历史。这里只登记发起时的选中版本，供失败回滚。
         pendingRun: {
           kind: 'new-group',
           ...(previous === undefined
@@ -416,8 +417,8 @@ function restoreSelection(
  * 失败 / 停止后的回滚。
  *
  * - iterate：保留组与已有版本，把选中版本恢复为发起前的基准版本，落 DONE。
- * - new-group：恢复发起前的当前组与选中版本，落 DONE；无旧组时按有无 `errorCode`
- *   落到 ERROR（失败）或 READY（停止）。
+ * - new-group：恢复发起前的选中版本（运行期当前组原地不动，只需纠正选中），落 DONE；
+ *   无旧组时按有无 `errorCode` 落到 ERROR（失败）或 READY（停止）。
  *
  * `errorCode === undefined` 表示停止（无错误横幅），否则为失败。
  */
