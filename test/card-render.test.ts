@@ -567,14 +567,15 @@ test('本次结果与历史组共用结果操作组：动作种类与位置保�
     '结果动作行承载三动作且顺序固定',
   )
 
-  // 历史组：只有复制，且仍是文本按钮。
+  // 历史组：复制与替换同在右下角动作行，不提供继续优化。
   const details = document.querySelector<HTMLDetailsElement>('#dsh-po-history')
   assert.ok(details !== null, '应有历史区')
   const entry = details.querySelector('.dsh-po-history')
   assert.ok(entry !== null, '应有历史组条目')
-  assert.deepEqual(kinds(entry), ['copy'], '历史组只提供复制')
-  const historyCopy = entry.querySelector('[data-dsh-po-action="copy"]')
-  assert.ok(historyCopy?.classList.contains('dsh-po-btn--text') === true, '历史复制应是文本按钮')
+  assert.deepEqual(kinds(entry), ['copy', 'replace'], '历史组动作行是复制 → 替换')
+  const historyRow = entry.querySelector('.dsh-po-actions--result')
+  assert.ok(historyRow !== null, '历史组动作行应贴结果右下角')
+  assert.ok(historyRow.contains(entry.querySelector('[data-dsh-po-action="copy"]')) === true)
 })
 
 test('结果操作组按复制、替换、继续优化的固定顺序渲染，层级类名与按钮句柄不变', async () => {
@@ -959,51 +960,72 @@ test('历史区默认折叠，展开可见多组且顺序与标识正确', async
   assert.equal(details.open, false, '再次点摘要后收起')
 })
 
-test('历史组只读：可查看并复制任意版本，无替换/继续优化', async () => {
+/**
+ * 让优化组 1 带 v1、v2 后新建组 2，从而出现历史区，返回已展开的历史区。
+ *
+ * 供历史组相关用例复用：历史区展开后第一段 `.dsh-po-history` 即优化组 1（时间倒序）。
+ */
+async function mountWithHistoryGroup(
+  options: MountOptions = {},
+): Promise<{ readonly details: HTMLDetailsElement; readonly entry: HTMLElement }> {
+  await mount('把这句话改得更礼貌', { t: tZh, ...options })
+  await waitDone(tZh, '组 1 v1 完成')
+  // 组 1 的 v2：继续优化追加。
+  await act(async () => {
+    findButton(tZh('action.continueOptimize'))?.click()
+  })
+  const textarea = document.querySelector<HTMLTextAreaElement>('#dsh-po-iterate-direction')
+  assert.ok(textarea !== null, '应有方向输入框')
+  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(textarea), 'value')?.set
+  assert.ok(typeof setter === 'function')
+  await act(async () => {
+    setter.call(textarea, '更短一些')
+    Simulate.change(textarea)
+  })
+  await act(async () => {
+    findButton(tZh('iterate.submit'))?.click()
+  })
+  await waitFor(
+    () => document.querySelectorAll('.dsh-po-compare .dsh-po-versions button').length >= 2,
+    '组 1 v2 完成',
+  )
+  // 组 2 的 v1：把组 1 挤入历史。
+  await act(async () => {
+    findButton(tZh('action.start'))?.click()
+  })
+  await waitFor(() => document.querySelector('#dsh-po-history') !== null, '历史区出现')
+
+  const details = document.querySelector<HTMLDetailsElement>('#dsh-po-history')
+  assert.ok(details !== null, '应有历史区')
+  await act(async () => {
+    details.querySelector('summary')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })
+  const entry = details.querySelector<HTMLElement>('.dsh-po-history')
+  assert.ok(entry !== null, '应有历史组条目')
+  return { details, entry }
+}
+
+test('历史组只读：可查看并复制任意版本，右下角有替换但无继续优化', async () => {
   const clipboard = stubClipboard()
   const seq = stubSequentialResults()
   try {
-    await mount('把这句话改得更礼貌', { t: tZh })
-    await waitDone(tZh, '组 1 v1 完成')
-    // 组 1 的 v2：继续优化追加。
-    await act(async () => {
-      findButton(tZh('action.continueOptimize'))?.click()
-    })
-    const textarea = document.querySelector<HTMLTextAreaElement>('#dsh-po-iterate-direction')
-    assert.ok(textarea !== null, '应有方向输入框')
-    const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(textarea), 'value')?.set
-    assert.ok(typeof setter === 'function')
-    await act(async () => {
-      setter.call(textarea, '更短一些')
-      Simulate.change(textarea)
-    })
-    await act(async () => {
-      findButton(tZh('iterate.submit'))?.click()
-    })
-    await waitFor(
-      () => document.querySelectorAll('.dsh-po-compare .dsh-po-versions button').length >= 2,
-      '组 1 v2 完成',
-    )
-    // 组 2 的 v1：把组 1 挤入历史。
-    await act(async () => {
-      findButton(tZh('action.start'))?.click()
-    })
-    await waitFor(() => document.querySelector('#dsh-po-history') !== null, '历史区出现')
+    const { entry } = await mountWithHistoryGroup()
     const beforeView = seq.callCount()
-
-    const details = document.querySelector<HTMLDetailsElement>('#dsh-po-history')
-    assert.ok(details !== null)
-    await act(async () => {
-      details.querySelector('summary')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    })
-    const entry = details.querySelector('.dsh-po-history')
-    assert.ok(entry !== null, '应有历史组条目')
 
     const versionButtons = [...entry.querySelectorAll<HTMLButtonElement>('[role="group"] button')]
     assert.equal(versionButtons.length, 2, '历史组应有 2 个版本可供查看')
 
+    // 06 §4/§7：历史组结果只读，右下角提供复制与替换，不提供继续优化。
+    const actions = entry.querySelector('.dsh-po-actions--result')
+    assert.ok(actions !== null, '历史组应有结果动作行')
+    assert.deepEqual(
+      [...actions.querySelectorAll('[data-dsh-po-action]')].map((node) =>
+        node.getAttribute('data-dsh-po-action'),
+      ),
+      ['copy', 'replace'],
+      '历史组动作行固定为复制 → 替换',
+    )
     const buttonTexts = [...entry.querySelectorAll('button')].map((button) => button.textContent)
-    assert.equal(buttonTexts.includes(tZh('action.replace')), false, '历史组不应出现替换')
     assert.equal(
       buttonTexts.includes(tZh('action.continueOptimize')),
       false,
@@ -1030,6 +1052,71 @@ test('历史组只读：可查看并复制任意版本，无替换/继续优化'
   } finally {
     clipboard.restore()
   }
+})
+
+test('历史组替换：写回历史组当前显示版本的全文，不重发请求', async () => {
+  const written: string[] = []
+  await mountWithHistoryGroup({ setDraft: (text) => written.push(text) })
+
+  const entry = document.querySelector<HTMLElement>('#dsh-po-history .dsh-po-history')
+  assert.ok(entry !== null, '应有历史组条目')
+  // 默认选中该组末版本 V2；替换取「历史区当前显示版本」，不是当前组的版本。
+  const shown = entry.querySelector('pre.dsh-po-preview')?.textContent
+  assert.ok(shown !== undefined && shown.length > 0, '历史组应显示某版本全文')
+  await act(async () => {
+    findButtonIn(entry, tZh('action.replace'))?.click()
+  })
+  assert.deepEqual(written, [shown], '替换写回历史组当前显示版本全文')
+  assert.ok(findButtonIn(entry, tZh('action.replaced')) !== undefined, '仅被点的历史组回显已替换')
+  const currentReplace = document.querySelector<HTMLElement>(
+    '.dsh-po-compare .dsh-po-actions--result [data-dsh-po-action="replace"]',
+  )
+  assert.equal(
+    currentReplace?.textContent,
+    tZh('action.replace'),
+    '本次结果动作行的回显不受历史组替换影响',
+  )
+})
+
+test('历史组替换：草稿已变化时先确认，取消则历史组不写回', async () => {
+  const written: string[] = []
+  const confirms = stubConfirm(false)
+  await mountWithHistoryGroup({ setDraft: (text) => written.push(text), draftRev: 2 })
+
+  const entry = document.querySelector<HTMLElement>('#dsh-po-history .dsh-po-history')
+  assert.ok(entry !== null, '应有历史组条目')
+  await act(async () => {
+    findButtonIn(entry, tZh('action.replace'))?.click()
+  })
+  assert.deepEqual(confirms, [tZh('confirm.draftChanged')], '先弹一次草稿已变化的确认')
+  assert.deepEqual(written, [], '取消后不写回')
+  assert.ok(
+    findButtonIn(entry, tZh('action.replace')) !== undefined,
+    '取消后按钮仍是替换，无已替换回显',
+  )
+})
+
+test('恢复历史组为当前后不再处于历史只读态：结果可编辑', async () => {
+  await mountWithGroups(2, tZh)
+  const details = document.querySelector<HTMLDetailsElement>('#dsh-po-history')
+  assert.ok(details !== null, '应有历史区')
+  await act(async () => {
+    details.querySelector('summary')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })
+  const restore = findButtonIn(details, tZh('history.restore'))
+  assert.ok(restore !== undefined, '历史组应有恢复为当前')
+  await act(async () => {
+    restore.click()
+  })
+
+  const result = document.querySelector('.dsh-po-compare textarea.dsh-po-preview--result')
+  assert.ok(result !== null, '恢复后结果区应是可编辑的 textarea')
+  assert.equal(result.getAttribute('readonly'), null, '恢复后结果区不是只读态')
+  assert.equal(
+    details.querySelectorAll('.dsh-po-history').length,
+    1,
+    '原当前组进入历史，历史里仍有 1 组',
+  )
 })
 
 /**
