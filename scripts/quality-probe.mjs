@@ -198,7 +198,11 @@ function main() {
   const docOk = fixture('docs-ok.md', '| `a.b` | 中文 | English |\n')
   const localeZhOk = fixture('zh-ok.json', '{"a.b":"中文"}')
   const localeEnOk = fixture('en-ok.json', '{"a.b":"English"}')
-  const localeArgs = ['--zh', localeZhOk, '--en', localeEnOk, '--doc', docOk]
+  // 死键检查要读取源码引用：给夹具一个只引用 a.b 的扫描根，别让本仓库真实源码代答。
+  const localeSrc = join(workDir, 'locale-src')
+  mkdirSync(localeSrc, { recursive: true })
+  writeFileSync(join(localeSrc, 'refs.ts'), "export const label = t('a.b')\n", 'utf8')
+  const localeArgs = ['--zh', localeZhOk, '--en', localeEnOk, '--doc', docOk, '--src', localeSrc]
   const localeOkRun = run(bins.localeGate, localeArgs)
   check('文案键层放行已登记键', localeOkRun.status === 0, `exit=${localeOkRun.status}`)
 
@@ -210,6 +214,8 @@ function main() {
     localeEnOk,
     '--doc',
     docOk,
+    '--src',
+    localeSrc,
   ])
   check(
     '文案键层拦下未登记的新键',
@@ -229,6 +235,8 @@ function main() {
     localeEnOk,
     '--doc',
     localeDocGhost,
+    '--src',
+    localeSrc,
   ])
   check(
     '文案键层拦下「文档独有且不在白名单的新键」',
@@ -248,6 +256,8 @@ function main() {
     localeEnOk,
     '--doc',
     docValueMismatch,
+    '--src',
+    localeSrc,
   ])
   check(
     '文案键层拦下「键对但文案正文不一致」',
@@ -266,8 +276,47 @@ function main() {
     localeEnOk,
     '--doc',
     docValueOk,
+    '--src',
+    localeSrc,
   ])
   check('文案键层放行「键与文案正文都一致」', valueOkRun.status === 0, `exit=${valueOkRun.status}`)
+
+  // 死键：词典里有、源码里没有任何引用——删了调用点却没删文案，必须拦下（#58 的教训）。
+  const localeZhDead = fixture('zh-dead.json', '{"a.b":"中文","a.dead":"没人用"}')
+  const localeDeadRun = run(bins.localeGate, [
+    '--zh',
+    localeZhDead,
+    '--en',
+    localeEnOk,
+    '--doc',
+    docOk,
+    '--src',
+    localeSrc,
+  ])
+  check(
+    '文案键层拦下「词典有、源码无引用」的死键',
+    localeDeadRun.status !== 0 && /a\.dead/.test(localeDeadRun.output),
+    `exit=${localeDeadRun.status}`,
+  )
+
+  // 扫描根真的读到源码：换一个空目录当扫描根，a.b 就没人引用，必须转红——证明检查不是空转。
+  const emptySrc = join(workDir, 'locale-src-empty')
+  mkdirSync(emptySrc, { recursive: true })
+  const localeEmptySrcRun = run(bins.localeGate, [
+    '--zh',
+    localeZhOk,
+    '--en',
+    localeEnOk,
+    '--doc',
+    docOk,
+    '--src',
+    emptySrc,
+  ])
+  check(
+    '文案键层在空扫描根下把 a.b 判成死键（证明真读了源码）',
+    localeEmptySrcRun.status !== 0 && /a\.b/.test(localeEmptySrcRun.output),
+    `exit=${localeEmptySrcRun.status}`,
+  )
 
   // 文档计数：CONTRIBUTING/AGENTS 里的手写计数必须与 package.json、probe 实际值一致
   const countsRoot = join(workDir, 'counts-root')

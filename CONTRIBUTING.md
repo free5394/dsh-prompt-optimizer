@@ -1,6 +1,6 @@
 # 贡献指南
 
-<!-- gate-counts: gates=10 probes=53 steps=6 -->
+<!-- gate-counts: gates=10 probes=55 steps=6 -->
 
 面向人类开发者的入口。规格写在 `docs/specs/`，实施计划写在 `docs/plans/`，工程规范由 `AGENTS.md` 统一约束。
 
@@ -103,18 +103,18 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 
 `pnpm run lint` 串起下面这些自检脚本，各有各的失败模式：
 
-| 脚本                        | 管什么                                                                                                                                           | 漏了会怎样                                                                                                                              |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `check-lint-rules.mjs`      | 配置里每条规则都要写插件前缀（`eslint/eqeqeq`、`typescript/ban-ts-comment`），且插件在 `plugins` 里（`eslint` 除外）                             | oxlint 漏列插件时规则可见但不触发；裸规则名直接报错。`categories` 展开的规则不在自检范围                                                |
-| `check-host-deps.mjs`       | `src/` 里**值导入**的 `@deepseek-ai/*` 必须同时是 peerDependency（非 optional）、devDependency 和 `scripts/build.mjs` 的 `SERVER_EXTERNALS` 成员 | 「缺包时悄悄跑起来」或「打包带进第二份宿主代码」。`import type` 与 `export type … from` 不计；内联 `import { type X }` 混写按值导入处理 |
-| `check-spec-paths.mjs`      | `docs/spec/*.md` 里反引号包住的 `src/`、`test/`、`scripts/` 路径必须存在（含通配符的条目除外）                                                   | 规格是活文档，实现换了分层没回写就找不到文件。「（未创建）」只放过紧邻它的那一个路径，不放过同一行其它路径；标记过期会报错要求移除      |
-| `check-spec-config.mjs`     | `03-data-model.md` §1、`01-requirements.md` FR-24、`06-ui.md` §11 的配置键集合 == `src/shared/config.ts` 的 `CONFIG_KEYS`                        | 改配置项漏回写三处规格（#49 移除 `autoStart` 后的漂移靠人工才发现）                                                                     |
-| `check-spec-card-state.mjs` | `03-data-model.md` §2 的 `CardState`/`PendingRun`/`DraftSnapshot` 字段集与 `CardPhase` 字面量 == `src/shared/card.ts`                            | 状态模型字段漂移，规格读起来像另一套实现                                                                                                |
-| `check-spec-errors.mjs`     | `ERROR_CODES` 项数 == `03` §5、`04` §6 表行数，并与 `00` S-09 / `01` FR-27 / `09` T-19 的「N 个错误码」一致                                      | 三处口径互斥（曾有「六类/7 码」并存）                                                                                                   |
-| `check-styles-indent.mjs`   | `src/client/styles.ts` 的 `STYLES` 模板字符串只允许 0/2 空格缩进                                                                                 | Prettier 与 `.editorconfig` 都不进模板字符串，缩进没人管                                                                                |
-| `check-locale-keys.mjs`     | `locale/zh.json` 每个键登记进 `06-ui.md`、中英成对、§7 表中英文案与词典逐字一致                                                                  | 键在文案写错，或退役键借 pending 名义留在规格里                                                                                         |
-| `check-docs-counts.mjs`     | 顶部 `<!-- gate-counts -->` 块的三个数字 == `package.json` 的 lint 链条数、`verify` 步数与 `scripts/quality-probe.mjs` 的 `check(` 条数          | 计数漂移，只能靠人眼发现                                                                                                                |
-| `check-jsdom-preload.mjs`   | 测试命令都带 `--import ./test/jsdom.ts`；import 了 `react`/`react-dom` 的测试文件必须同时 import `./jsdom.ts` 且位置在前                         | React 退回 IE9 `propertychange` polyfill，测试仍绿但每次输入刷 `attachEvent` 报错，dot reporter 还会把噪音吞掉                          |
+| 脚本                        | 管什么                                                                                                                                                  | 漏了会怎样                                                                                                                              |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `check-lint-rules.mjs`      | 配置里每条规则都要写插件前缀（`eslint/eqeqeq`、`typescript/ban-ts-comment`），且插件在 `plugins` 里（`eslint` 除外）                                    | oxlint 漏列插件时规则可见但不触发；裸规则名直接报错。`categories` 展开的规则不在自检范围                                                |
+| `check-host-deps.mjs`       | `src/` 里**值导入**的 `@deepseek-ai/*` 必须同时是 peerDependency（非 optional）、devDependency 和 `scripts/build.mjs` 的 `SERVER_EXTERNALS` 成员        | 「缺包时悄悄跑起来」或「打包带进第二份宿主代码」。`import type` 与 `export type … from` 不计；内联 `import { type X }` 混写按值导入处理 |
+| `check-spec-paths.mjs`      | `docs/spec/*.md` 里反引号包住的 `src/`、`test/`、`scripts/` 路径必须存在（含通配符的条目除外）                                                          | 规格是活文档，实现换了分层没回写就找不到文件。「（未创建）」只放过紧邻它的那一个路径，不放过同一行其它路径；标记过期会报错要求移除      |
+| `check-spec-config.mjs`     | `03-data-model.md` §1、`01-requirements.md` FR-24、`06-ui.md` §11 的配置键集合 == `src/shared/config.ts` 的 `CONFIG_KEYS`                               | 改配置项漏回写三处规格（#49 移除 `autoStart` 后的漂移靠人工才发现）                                                                     |
+| `check-spec-card-state.mjs` | `03-data-model.md` §2 的 `CardState`/`PendingRun`/`DraftSnapshot` 字段集与 `CardPhase` 字面量 == `src/shared/card.ts`                                   | 状态模型字段漂移，规格读起来像另一套实现                                                                                                |
+| `check-spec-errors.mjs`     | `ERROR_CODES` 项数 == `03` §5、`04` §6 表行数，并与 `00` S-09 / `01` FR-27 / `09` T-19 的「N 个错误码」一致                                             | 三处口径互斥（曾有「六类/7 码」并存）                                                                                                   |
+| `check-styles-indent.mjs`   | `src/client/styles.ts` 的 `STYLES` 模板字符串只允许 0/2 空格缩进                                                                                        | Prettier 与 `.editorconfig` 都不进模板字符串，缩进没人管                                                                                |
+| `check-locale-keys.mjs`     | `locale/zh.json` 每个键登记进 `06-ui.md`、中英成对、§7 表中英文案与词典逐字一致；每个键在 `src`/`test`/`scripts` 至少一处被引用（死键），且扫描根是闭集 | 键在文案写错、退役键借 pending 名义留在规格里，或删了调用点却没删文案（#58）                                                            |
+| `check-docs-counts.mjs`     | 顶部 `<!-- gate-counts -->` 块的三个数字 == `package.json` 的 lint 链条数、`verify` 步数与 `scripts/quality-probe.mjs` 的 `check(` 条数                 | 计数漂移，只能靠人眼发现                                                                                                                |
+| `check-jsdom-preload.mjs`   | 测试命令都带 `--import ./test/jsdom.ts`；import 了 `react`/`react-dom` 的测试文件必须同时 import `./jsdom.ts` 且位置在前                                | React 退回 IE9 `propertychange` polyfill，测试仍绿但每次输入刷 `attachEvent` 报错，dot reporter 还会把噪音吞掉                          |
 
 ## 门禁自检
 
