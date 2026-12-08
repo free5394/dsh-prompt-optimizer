@@ -39,19 +39,24 @@ function argPath(flag, fallback) {
 }
 
 /**
- * 各次 `--src` 调用拼成的扫描根（缺省是整个仓库）。
+ * 引用扫描的根目录列表。
  *
- * 生产环境不传，走 `SOURCE_SCAN`；夹具传自己的临时目录，把「引用扫描」这一层单独
- * 验出来——否则夹具里的键会被本仓库真实源码误判成已引用。
+ * 生产环境不传 `--src`，只扫 `SOURCE_SCAN` 这三处——绝不能退化成扫整个仓库：本地
+ * `dist/`、`coverage/` 等产物里会把词典键整条烘进去，于是死键一律「有引用」，CI
+ * 干净检出却全部报死键（#69 实测：本地绿、CI 红，就是扫了 `dist/`）。
+ *
+ * 夹具传 `--src <临时目录>`，把「引用扫描」这一层单独验出来——否则夹具里的键会被
+ * 本仓库真实源码误判成已引用。
  */
-const srcRoot = resolve(
-  process.cwd(),
-  process.argv.reduce(
-    (accumulated, arg, index) =>
-      arg === '--src' && process.argv[index + 1] ? process.argv[index + 1] : accumulated,
-    '.',
-  ),
+const srcFlag = process.argv.reduce(
+  (accumulated, arg, index) =>
+    arg === '--src' && process.argv[index + 1] ? process.argv[index + 1] : accumulated,
+  '',
 )
+const srcRoots = () =>
+  srcFlag === ''
+    ? SOURCE_SCAN.map((root) => join(repoRoot, root))
+    : [resolve(process.cwd(), srcFlag)]
 
 const zhPath = argPath('--zh', join(repoRoot, 'locale/zh.json'))
 const enPath = argPath('--en', join(repoRoot, 'locale/en.json'))
@@ -92,14 +97,27 @@ const SOURCE_SCAN = ['src/', 'test/', 'scripts/']
 const SOURCE_EXT_RE = /\.(?:tsx?|mjs|cjs|jsx?)$/
 
 /**
+ * 由模板字面量动态拼出的键前缀：配置表单按 schema 字段名拼键，源码里只有
+ * `` `config.field.${field.key}` `` 这种形态，整条键名并不逐字出现。这类前缀只要
+ * 在源码里出现过模板字面量（`` `config.field. ``）就认作该前缀下所有键的引用——
+ * 键清单由 schema 决定，不能凭空多出词典里没有的键。
+ */
+const DYNAMIC_KEY_PREFIXES = ['config.field.', 'config.hint.']
+
+/**
  * 键被「引用」的判定依据：源码里逐字出现的 `'键'` / `"键"` / `` `键` ``。
  *
- * 只认字面量——`t(someVar)` 这种推导键不算引用。当前 `src/` 里没有推导键
- * （`config.field.${issue.field}` 这类是模板字面量，前缀仍逐字可见），所以这条
- * 口径对现状是够的；将来真出现推导键，要么改成可判定的形态，要么显式加进豁免。
+ * 只认字面量——`t(someVar)` 这种推导键不算引用。唯一例外是 `DYNAMIC_KEY_PREFIXES`
+ * 下的键：`config.field.${field.key}` 这类模板字面量，整条键名不逐字出现，但前缀
+ * `` `config.field. `` 可见，且键清单由 schema 决定，故按前缀认作引用。
  */
 function referencesKey(source, key) {
-  return source.includes(`'${key}'`) || source.includes(`"${key}"`) || source.includes(`\`${key}\``)
+  if (source.includes(`'${key}'`) || source.includes(`"${key}"`) || source.includes(`\`${key}\``)) {
+    return true
+  }
+  return DYNAMIC_KEY_PREFIXES.some(
+    (prefix) => key.startsWith(prefix) && source.includes(`\`${prefix}`),
+  )
 }
 
 /**
@@ -270,7 +288,8 @@ function main() {
 
   // 闭集：被跟踪的源码与夹具必须全部落在扫描根下，否则死键检查只扫了一半。
   const tracked = trackedSourceFiles()
-  const scanned = listSourceFiles(srcRoot)
+  const scanned = srcRoots()
+    .flatMap((root) => listSourceFiles(root))
     .map((path) => relative(repoRoot, path).split(sep).join('/'))
     .sort()
   const unscanned = tracked.filter(
