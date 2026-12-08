@@ -12,7 +12,7 @@
 
 ## 质量门
 
-- 一次跑全：`pnpm run verify:full`（`verify` + 门禁自检），与 CI 完整序列一致；步骤内容与顺序以 `package.json` 的 `verify` 为准。worktree 不带 `node_modules`，新开的 worktree 先 `pnpm install` 再跑门禁。
+- 一次跑全：`pnpm run verify:full`（`verify` + 门禁自检），与 CI 完整序列一致；步骤内容与顺序以 `package.json` 的 `verify` 为准。worktree 不带 `node_modules`；新开的 worktree 第一次**提交**前先 `pnpm install`（`pre-commit` 的 lint-staged 依赖它），再跑门禁。
 - 提交粒度：一个 commit 只做一类事——行为修复、测试补强、文档/规格分开提交；不要把互不相关的改动压进同一个提交。
 - `pre-commit` 只处理暂存文件；`pre-push` 跑 `verify:full`；CI 的 `quality` job 先跑 `verify`，再跑一步门禁自检。
 - 每个自检脚本各管什么、漏了会怎样：见 `CONTRIBUTING.md` 的「门禁脚本」表。改门禁、改配置、改规格前先读那张表。
@@ -25,7 +25,7 @@
 
 ## 文档落位
 
-- 任务规格 `docs/specs/`、执行计划 `docs/plans/`、评审与勘察记录 `docs/reviews/`、`docs/analysis/`、`docs/spikes/`；文件名 `[yyyyMMdd-HHmmss-SSS]-{spec|plan|review}-<中文短名>.md`。
+- 任务规格 `docs/specs/`、执行计划 `docs/plans/`、评审与勘察记录 `docs/reviews/`、`docs/analysis/`、`docs/spikes/`；文件名 `[yyyyMMdd-HHmmss-SSS]-{spec|plan|review|analysis}-<中文短名>.md`（`docs/analysis/` 也收不带时间戳的背景文档）。
 - 产品规格与架构决定走编号体系 `docs/spec/`（`00`–`11`，ADR 在 `10-adr.md`），与 `docs/specs/` 的单次任务规格只差一个字母、用途完全不同；两者互相指向，不复制正文。
 - 读产品规格前先看 `docs/spec/README.md` 的「阅读顺序」，按目的选读，不要通读 12 份。
 - 领域词汇用根目录 `GLOSSARY.md`；命名议题、提案、测试时用那里定义的词。
@@ -35,7 +35,7 @@
 
 ### Issue tracker
 
-议题与规格记录在本仓库的 GitHub Issues，用 `gh` CLI 操作。See `docs/agents/issue-tracker.md`。
+议题与规格记录在本仓库的 GitHub Issues，用 `gh` CLI 操作；本仓库议题一律用 `gh`，`deck_*`/本地 map 工具不适用。See `docs/agents/issue-tracker.md`。
 
 ### Triage labels
 
