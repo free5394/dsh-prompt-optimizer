@@ -274,7 +274,9 @@ try {
   evidence.resultBeforeOriginal = evidence.compare?.resultBeforeOriginal ?? null
   evidence.runbarContainsTemplate = evidence.compare?.runbarContainsTemplate ?? null
   evidence.currentLabelPresent = evidence.compare?.currentLabelPresent ?? null
-  // 焦点环（#87 D7）：把替换主按钮聚焦后读 outline，验证 2px 可见环确实生效。
+  // 焦点环（#87 D7）：先用键盘 Tab 建立键盘模态，再聚焦替换主按钮读 outline。
+  // 宿主在 pointer 模态下会隐藏 :focus-visible，故必须先切到键盘模态，避免误判 0。
+  await page.keyboard.press('Tab')
   evidence.focusRingWidth = await page.evaluate(() => {
     const target = document.querySelector(
       '[data-dsh-po-card] [data-dsh-po-actions] button[data-dsh-po-action="replace"]',

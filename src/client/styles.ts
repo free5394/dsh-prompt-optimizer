@@ -240,8 +240,8 @@ export const STYLES = `
 }
 .dsh-po-config__title {
   margin: 0;
-  font-size: 14px;
-  line-height: 20px;
+  font-size: 15px;
+  line-height: 22px;
 }
 .dsh-po-config__intro,
 .dsh-po-config__status,
@@ -276,9 +276,9 @@ export const STYLES = `
   box-sizing: border-box;
   width: 100%;
   padding: 5px 8px;
-  border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: var(--dsw-radius-sm, 8px);
-  background: var(--dsw-alias-bg-layer-2);
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-primary);
   font: inherit;
 }
@@ -286,9 +286,9 @@ export const STYLES = `
   box-sizing: border-box;
   width: 100%;
   padding: 5px 8px;
-  border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: var(--dsw-radius-sm, 8px);
-  background: var(--dsw-alias-bg-layer-2);
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-primary);
   font: inherit;
 }
@@ -307,8 +307,9 @@ export const STYLES = `
   width: 88px;
 }
 .dsh-po-config__field input:focus-visible {
-  outline: 2px solid var(--dsw-alias-state-business-primary);
-  outline-offset: 2px;
+  border-color: var(--dsw-alias-border-l1);
+  outline: 2px solid var(--dsw-alias-border-l1);
+  outline-offset: 1px;
 }
 .dsh-po-config__actions {
   display: flex;
@@ -317,8 +318,8 @@ export const STYLES = `
 }
 .dsh-po-config__save {
   padding: 5px 14px;
-  border: 0.5px solid transparent;
-  border-radius: var(--dsw-radius-sm, 8px);
+  border: 1px solid transparent;
+  border-radius: 6px;
   background: var(--dsw-alias-button-primary-fill);
   color: var(--dsw-alias-label-primary-foreground);
   font: inherit;
@@ -390,8 +391,8 @@ export const STYLES = `
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-primary);
   font-family: var(--dsw-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
-  font-size: 12px;
-  line-height: 18px;
+  font-size: 13px;
+  line-height: 20px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -416,9 +417,10 @@ export const STYLES = `
   color: var(--dsw-alias-label-secondary);
 }
 .dsh-po-meta {
-  margin: 0;
+  margin: 0 0 0 8px;
   font-size: 12px;
   line-height: 18px;
+  font-weight: 400;
   color: var(--dsw-alias-label-tertiary);
 }
 .dsh-po-group-title {

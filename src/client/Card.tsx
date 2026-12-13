@@ -1067,18 +1067,18 @@ export function Card(props: CardProps) {
                 <div className="dsh-po-group-title" data-dsh-po-group-title="">
                   <span>
                     {t('result.group')} · {t('result.groupLabel', { n: groupNumber })}
+                    <span className="dsh-po-meta" data-dsh-po-meta="">
+                      {t('result.params', {
+                        template: groupTemplateName,
+                        direction:
+                          groupDirection.length === 0 ? t('result.noDirection') : groupDirection,
+                      })}
+                    </span>
                   </span>
                   <span className="dsh-po-status" data-dsh-po-status="done">
                     {t('state.done')}
                   </span>
                 </div>
-                <p className="dsh-po-meta" data-dsh-po-meta="">
-                  {t('result.params', {
-                    template: groupTemplateName,
-                    direction:
-                      groupDirection.length === 0 ? t('result.noDirection') : groupDirection,
-                  })}
-                </p>
                 {group !== undefined && group.versions.length > 1 ? (
                   <div
                     className="dsh-po-versions"

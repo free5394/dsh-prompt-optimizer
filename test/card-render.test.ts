@@ -532,7 +532,9 @@ test('DONE 信息层级：结果在前、原始折叠在后，元信息一行，
   assert.equal(result?.getAttribute('aria-label'), 'result.editLabel', '编辑区应有 aria-label')
   // 元信息合并为一行（data-dsh-po-meta），不再有独立的「当前选中版本」标签。
   assert.ok(compare.querySelector('[data-dsh-po-meta]') !== null, '应有单行元信息')
-  assert.equal(compare.textContent?.includes('result.current'), false, '应移除「当前选中版本」标签')
+  const metaText = compare.textContent ?? ''
+  assert.equal(metaText.includes('当前选中版本'), false, '应移除「当前选中版本」标签')
+  assert.equal(metaText.includes('Selected version'), false, '应移除英文「Selected version」标签')
 })
 
 test('DONE 模板下拉下沉到底部运行栏，只服务下一次开始优化', async () => {

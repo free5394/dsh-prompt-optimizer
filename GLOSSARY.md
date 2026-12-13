@@ -92,7 +92,7 @@ _Avoid_: 测试、自检、健康检查（那指整体状态）。
 
 ## 探针锚点（Probe anchor）
 
-界面上给 `scripts/ui-*.mjs` 定位用的 `data-dsh-po-*` 属性：结构锚点（`data-dsh-po-card`、`data-dsh-po-actions`、`data-dsh-po-runbar` 底部运行栏、`data-dsh-po-meta` DONE 单行元信息）无值，动作锚点（`data-dsh-po-action="replace"`）取动作名。它是产品标记的一部分，不是测试专用的旁路——类名会随样式调整改名，锚点只在结构真的变了时才动。设置页的 `#dsh-po-config-*` 是另一条路：那里 id 被 `<label htmlFor>` 绑定，测试直接用 id。
+界面上给 `scripts/ui-*.mjs` 定位用的 `data-dsh-po-*` 属性：结构锚点（`data-dsh-po-card`、`data-dsh-po-actions`、`data-dsh-po-runbar` 底部运行栏、`data-dsh-po-meta` DONE 单行元信息、`data-dsh-po-countdown-context` 倒计时上下文行）无值，动作锚点（`data-dsh-po-action="replace"`）取动作名。它是产品标记的一部分，不是测试专用的旁路——类名会随样式调整改名，锚点只在结构真的变了时才动。设置页的 `#dsh-po-config-*` 是另一条路：那里 id 被 `<label htmlFor>` 绑定，测试直接用 id。
 
 _Avoid_: 测试钩子、选择器、data 属性。
 
