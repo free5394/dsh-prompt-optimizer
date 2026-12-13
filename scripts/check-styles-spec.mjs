@@ -46,8 +46,13 @@ const MAX_ANIMATION_MS = 150
 const COLOR_PROPERTIES =
   /^(?:color|background|background-color|border(?:-(?:top|right|bottom|left))?(?:-color)?|outline(?:-color)?|box-shadow|text-shadow|fill|stroke|caret-color|text-decoration-color|accent-color)$/
 
-/** 淡入淡出与按钮回显允许被动画的属性名；按最长前缀匹配（`background` 覆盖 `background-color`）。 */
-const ANIMATED_PROPERTIES = ['opacity', 'background', 'border-color', 'color']
+/**
+ * 允许被动画的属性名；按最长前缀匹配（`background` 覆盖 `background-color`）。
+ *
+ * §8 的许可范围：淡入淡出（opacity）、按钮回显（background / border-color / color）、
+ * 卡片高度过渡（height，06-ui §12「输入框高度变化」与 §8 的显式豁免）。
+ */
+const ANIMATED_PROPERTIES = ['opacity', 'background', 'border-color', 'color', 'height']
 
 /** `animation` 只允许淡入淡出。 */
 const ANIMATION_NAMES = ['fade']

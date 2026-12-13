@@ -642,7 +642,7 @@ function main() {
   // 06 §8 样式规格层：模板字符串同样躲过 prettier 与 oxlint，这一层是样式硬约束的唯一机器守卫
   const specStylesGood = fixture(
     'styles-spec-good.ts',
-    'export const STYLES = `\n.a {\n  color: var(--dsw-alias-label-primary);\n  transition: color 120ms ease, background-color 150ms ease;\n}\n.b {\n  transition: opacity 120ms cubic-bezier(0.4, 0, 0.2, 1);\n}\n`\n',
+    'export const STYLES = `\n.a {\n  color: var(--dsw-alias-label-primary);\n  transition: color 120ms ease, background-color 150ms ease;\n}\n.b {\n  transition: opacity 120ms cubic-bezier(0.4, 0, 0.2, 1);\n}\n.c {\n  transition: height 120ms ease;\n}\n`\n',
   )
   const specStylesGoodRun = run(bins.specStylesGate, ['--file', specStylesGood])
   check(

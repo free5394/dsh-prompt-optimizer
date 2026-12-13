@@ -29,6 +29,9 @@ const noopUseInput: SnapshotSelectorHook<InputState> = (selector) => selector(EM
 
 const TOOLTIP_DELAY_MS = 500
 
+/** 空草稿提示的固定元素 id：提示可见时按钮的辅助说明指向它。 */
+const EMPTY_TOAST_ID = 'dsh-po-empty-toast'
+
 interface EntryButtonViewProps {
   readonly useInput: SnapshotSelectorHook<InputState>
   readonly inputActions?: InputActions
@@ -172,6 +175,7 @@ function EntryButtonView({
         aria-label={label}
         aria-haspopup="dialog"
         aria-expanded={open}
+        aria-describedby={emptyToastVisible ? EMPTY_TOAST_ID : undefined}
         disabled={disabled}
         onClick={toggle}
         onMouseEnter={showSoon}
@@ -199,9 +203,14 @@ function EntryButtonView({
           />
         </svg>
       </button>
-      <Tooltip label={tooltip} anchor={buttonRef.current} visible={tooltipVisible && !open} />
+      <Tooltip
+        label={tooltip}
+        anchor={buttonRef.current}
+        visible={tooltipVisible && !open && !emptyToastVisible}
+      />
       {emptyToastVisible ? (
         <Tooltip
+          id={EMPTY_TOAST_ID}
           label={t?.('state.emptyToast') ?? '请在输入内容之后重试'}
           anchor={buttonRef.current}
           visible

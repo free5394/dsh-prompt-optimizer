@@ -10,7 +10,8 @@ import { CONFIG_DEFAULTS, type PromptOptimizerConfig } from '../shared/config.ts
 /** 一个字段的渲染方式与校验范围。 */
 export interface FieldSpec {
   readonly key: keyof PromptOptimizerConfig
-  readonly kind: 'text' | 'number' | 'toggle'
+  /** `template` 走模板下拉，取不到清单时降级为文本框。 */
+  readonly kind: 'text' | 'number' | 'toggle' | 'template'
   readonly min?: number
   readonly max?: number
 }
@@ -22,7 +23,7 @@ export interface FieldSpec {
  * 由卡片首次打开时的倒计时接线消费：改动后下次打开卡片生效，无需重启。
  */
 export const FIELDS: readonly FieldSpec[] = [
-  { key: 'defaultTemplateId', kind: 'text' },
+  { key: 'defaultTemplateId', kind: 'template' },
   { key: 'templateDir', kind: 'text' },
   { key: 'maxInputChars', kind: 'number', min: 1000, max: 200_000 },
   { key: 'stream', kind: 'toggle' },
