@@ -642,7 +642,7 @@ function main() {
   // 06 §8 样式规格层：模板字符串同样躲过 prettier 与 oxlint，这一层是样式硬约束的唯一机器守卫
   const specStylesGood = fixture(
     'styles-spec-good.ts',
-    'export const STYLES = `\n.a {\n  color: var(--dsw-alias-label-primary);\n  transition: color 120ms ease, background-color 150ms ease;\n}\n.b {\n  transition: opacity 120ms cubic-bezier(0.4, 0, 0.2, 1);\n}\n.c {\n  transition: height 120ms ease;\n}\n`\n',
+    'export const STYLES = `\n.a {\n  color: var(--dsw-alias-label-primary);\n  transition: color 120ms ease, background-color 150ms ease;\n}\n.b {\n  transition: opacity 120ms cubic-bezier(0.4, 0, 0.2, 1);\n}\n.c {\n  transition: height 120ms ease;\n}\n@media (prefers-reduced-motion: reduce) {\n  .c {\n    transition-duration: 0s;\n  }\n}\n`\n',
   )
   const specStylesGoodRun = run(bins.specStylesGate, ['--file', specStylesGood])
   check(
@@ -694,6 +694,42 @@ function main() {
     '样式规格层拦下 fade 之外的关键帧',
     specStylesKeyframesRun.status !== 0 && /spin/.test(specStylesKeyframesRun.output),
     `exit=${specStylesKeyframesRun.status}`,
+  )
+
+  // 实测踩过的坑：height 过渡的 reduce 兜底只写在规格里，门禁不查——整块删掉曾一路全绿
+  const specStylesNoReduce = fixture(
+    'styles-spec-no-reduce.ts',
+    'export const STYLES = `\n.a {\n  transition: height 120ms ease;\n}\n`\n',
+  )
+  const specStylesNoReduceRun = run(bins.specStylesGate, ['--file', specStylesNoReduce])
+  check(
+    '样式规格层拦下没有 reduce 兜底的 height 过渡',
+    specStylesNoReduceRun.status !== 0 &&
+      /prefers-reduced-motion/.test(specStylesNoReduceRun.output),
+    `exit=${specStylesNoReduceRun.status}`,
+  )
+
+  // 只查「reduce 块里有没有归零」会放过「归零了别的选择器」：必须同选择器
+  const specStylesWrongSelector = fixture(
+    'styles-spec-wrong-selector.ts',
+    'export const STYLES = `\n.a {\n  transition: height 120ms ease;\n}\n@media (prefers-reduced-motion: reduce) {\n  .b {\n    transition-duration: 0s;\n  }\n}\n`\n',
+  )
+  const specStylesWrongSelectorRun = run(bins.specStylesGate, ['--file', specStylesWrongSelector])
+  check(
+    '样式规格层要求 reduce 归零落在同一选择器上',
+    specStylesWrongSelectorRun.status !== 0 && /\.a/.test(specStylesWrongSelectorRun.output),
+    `exit=${specStylesWrongSelectorRun.status}`,
+  )
+
+  const specStylesReduceOk = fixture(
+    'styles-spec-reduce-ok.ts',
+    'export const STYLES = `\n.a {\n  transition: height 120ms ease;\n}\n@media (prefers-reduced-motion: reduce) {\n  .a {\n    transition-duration: 0s;\n  }\n}\n.b {\n  transition: color 120ms ease;\n}\n`\n',
+  )
+  const specStylesReduceOkRun = run(bins.specStylesGate, ['--file', specStylesReduceOk])
+  check(
+    '样式规格层放行同选择器归零的 height 过渡',
+    specStylesReduceOkRun.status === 0,
+    `exit=${specStylesReduceOkRun.status}`,
   )
 
   // 23. 规则自检：有生效规则却漏写 plugins，插件集不可判定，必须报错
