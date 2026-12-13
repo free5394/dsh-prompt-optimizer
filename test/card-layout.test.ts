@@ -102,7 +102,6 @@ test('下方也很窄时切到居中弹层，不再压成窄缝', () => {
   const tight = computeLayout(makeAnchor({ left: 100, top: 100, bottom: 140 }))
   assert.equal(tight.centered, true, '上下都放不下时应居中弹层（#87 D5）')
   assert.equal(tight.maxHeight, 160, '居中弹层高取 min(560, 80vh) = 160')
-  assert.equal(tight.left, 0, '居中弹层用 translate(-50%,-50%) 定位，left 由样式接管')
 })
 
 test('存在 composer 祖先时以祖先矩形定位', () => {

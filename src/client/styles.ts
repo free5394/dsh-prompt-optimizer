@@ -24,6 +24,7 @@ export const STYLES = `
   border-radius: var(--dsw-radius-sm, 8px);
   background: transparent;
   color: var(--dsw-alias-label-secondary);
+  font: inherit;
   cursor: pointer;
   transition: background 120ms ease, color 120ms ease;
 }
@@ -79,8 +80,8 @@ export const STYLES = `
 .dsh-po-card:focus {
   outline: none;
 }
-/* 高度过渡只在量到自然高度后开启（见 Card.tsx 的 heightAnimated）：挂载首帧不动，
-运行期内容增减才平滑，120ms 低于 06 §8 的 150ms 上限。 */
+/* 高度过渡只在量到自然高度后开启（见 Card.tsx 的 heightAnimated），挂载首帧不动。 */
+/* 运行期内容增减才平滑，120ms 低于 06 §8 的 150ms 上限。 */
 .dsh-po-card--height-anim {
   transition: height 120ms ease;
 }

@@ -144,7 +144,7 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
   if (evidence.runbarContainsTemplate !== true) {
     failures.push('模板下拉应下沉到底部运行栏：主区不再顶置模板选择器')
   }
-  if (evidence.currentLabelPresent === true) {
+  if (evidence.currentLabelPresent !== false) {
     failures.push('应移除「当前选中版本」标签：DONE 元信息合并为一行')
   }
   if (typeof evidence.focusRingWidth !== 'number' || evidence.focusRingWidth < 2) {
