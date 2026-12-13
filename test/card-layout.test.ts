@@ -94,13 +94,15 @@ test('上方不足 240px 时翻到输入区下方', () => {
   assert.equal(layout.maxHeight, 480, '下方空间充足时取 480 上限')
 })
 
-test('下方也很窄时保底 120px', () => {
+test('下方也很窄时切到居中弹层，不再压成窄缝', () => {
   setViewport(1200, 300)
   const layout = computeLayout(makeAnchor({ left: 100, top: 100, bottom: 140 }))
   assert.equal(layout.maxHeight, 144, '300 - 148 - 8 = 144')
   setViewport(1200, 200)
   const tight = computeLayout(makeAnchor({ left: 100, top: 100, bottom: 140 }))
-  assert.equal(tight.maxHeight, 120, '算出来不足 120 时保底 120')
+  assert.equal(tight.centered, true, '上下都放不下时应居中弹层（#87 D5）')
+  assert.equal(tight.maxHeight, 160, '居中弹层高取 min(560, 80vh) = 160')
+  assert.equal(tight.left, 0, '居中弹层用 translate(-50%,-50%) 定位，left 由样式接管')
 })
 
 test('存在 composer 祖先时以祖先矩形定位', () => {

@@ -26,6 +26,16 @@ export interface OptimizeEvidence {
   originalReadonly?: boolean
   doneEditable?: boolean
   editApplied?: boolean
+  /** 结果块是否排在原始块之前（#87 D2）。 */
+  resultBeforeOriginal?: boolean
+  /** 模板下拉是否位于底部运行栏（#87 D3）。 */
+  runbarContainsTemplate?: boolean
+  /** 是否仍残留「当前选中版本」标签（#87 D2，应为 false）。 */
+  currentLabelPresent?: boolean
+  /** 主按钮/关闭/版本 chip 的焦点环外描边宽度（px，应 ≥2）。 */
+  focusRingWidth?: number | null
+  /** 矮视口下卡片是否切到居中弹层（#87 D5）。 */
+  centeredLayout?: boolean
   clipboardMatchesResult?: boolean
   clipboardMatchesEdited?: boolean
   iterateTemplateOptionCount?: number
@@ -127,6 +137,23 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
   }
   if (evidence.originalCollapsed !== true) {
     failures.push('原始提示词应默认折叠：details 初始为关闭态')
+  }
+  if (evidence.resultBeforeOriginal !== true) {
+    failures.push('结果块应排在原始块之前：DONE 主区先给可编辑结果，原始折叠在其后')
+  }
+  if (evidence.runbarContainsTemplate !== true) {
+    failures.push('模板下拉应下沉到底部运行栏：主区不再顶置模板选择器')
+  }
+  if (evidence.currentLabelPresent === true) {
+    failures.push('应移除「当前选中版本」标签：DONE 元信息合并为一行')
+  }
+  if (typeof evidence.focusRingWidth !== 'number' || evidence.focusRingWidth < 2) {
+    const actual =
+      typeof evidence.focusRingWidth === 'number' ? `${String(evidence.focusRingWidth)}px` : '未测'
+    failures.push(`焦点环应可见且宽度 ≥2px：实际 ${actual}`)
+  }
+  if (evidence.centeredLayout !== true) {
+    failures.push('矮视口下卡片应切到居中弹层，而不是压成窄缝')
   }
   if (evidence.originalReadonly !== true) {
     failures.push('原始提示词应只读：只渲染 pre，不提供可编辑控件')

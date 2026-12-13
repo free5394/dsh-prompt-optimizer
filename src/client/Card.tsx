@@ -598,6 +598,10 @@ export function Card(props: CardProps) {
       ? (group?.request.templateId ?? state.templateId)
       : templateName(groupTemplate, language)
   const groupDirection = group?.request.direction?.trim() ?? ''
+  // 倒计时上下文行用：当前选中的模板名（尚未建组，取 state.templateId）。
+  const pendingTemplate = state.templates.find((item) => item.id === state.templateId)
+  const pendingTemplateName =
+    pendingTemplate === undefined ? state.templateId : templateName(pendingTemplate, language)
   const versionBaseNumber = (baseVersionId: string | null): number | undefined =>
     group?.versions.find((item) => item.id === baseVersionId)?.version
   // 迭代模板本期唯一：内置「通用迭代模板」。单项下拉只读展示，不提供自定义来源。
@@ -745,16 +749,33 @@ export function Card(props: CardProps) {
     return null
   }
 
-  const cardStyle: CSSProperties = {
-    left: layout.left,
-    width: layout.width,
-    maxHeight: layout.maxHeight,
-    // 量到自然高度就用显式 height：高度变化才有可过渡的两端（06 §8）；
-    // 量不到时保持 maxHeight 的自适应，不写死高度。
-    ...(contentHeight === null ? {} : { height: contentHeight }),
-    ...(layout.bottom === undefined ? {} : { bottom: layout.bottom }),
-    ...(layout.top === undefined ? {} : { top: layout.top }),
-  }
+  // 矮视口走居中弹层：宽 min(480,100vw-32)、高 min(560,80vh)、四周留白（06 §12）。
+  const cardStyle: CSSProperties =
+    layout.centered === true
+      ? {
+          left: '50%',
+          top: '50%',
+          width: layout.width,
+          maxHeight: layout.maxHeight,
+          ...(contentHeight === null ? {} : { height: contentHeight }),
+        }
+      : {
+          left: layout.left,
+          width: layout.width,
+          maxHeight: layout.maxHeight,
+          // 量到自然高度就用显式 height：高度变化才有可过渡的两端（06 §8）；
+          // 量不到时保持 maxHeight 的自适应，不写死高度。
+          ...(contentHeight === null ? {} : { height: contentHeight }),
+          ...(layout.bottom === undefined ? {} : { bottom: layout.bottom }),
+          ...(layout.top === undefined ? {} : { top: layout.top }),
+        }
+  const cardClassName = [
+    'dsh-po-card',
+    heightAnimated ? 'dsh-po-card--height-anim' : '',
+    layout.centered === true ? 'dsh-po-card--centered' : '',
+  ]
+    .filter((name) => name !== '')
+    .join(' ')
 
   /**
    * new-group 运行期的旧当前组：**原地不动**，仍留在「当前」位只读渲染，
@@ -960,7 +981,7 @@ export function Card(props: CardProps) {
       <div className="dsh-po-backdrop" data-dsh-po-backdrop="" onClick={close} />
       <div
         ref={cardRef}
-        className={heightAnimated ? 'dsh-po-card dsh-po-card--height-anim' : 'dsh-po-card'}
+        className={cardClassName}
         data-dsh-po-card=""
         role="dialog"
         aria-modal="true"
@@ -984,49 +1005,12 @@ export function Card(props: CardProps) {
           </button>
         </div>
         <div ref={bodyRef} className="dsh-po-card__body">
-          <div className="dsh-po-card__section">
-            <label className="dsh-po-card__label" htmlFor="dsh-po-template">
-              {t('template.label')}
-            </label>
-            <select
-              id="dsh-po-template"
-              className="dsh-po-select"
-              data-dsh-po-template=""
-              value={state.templateId}
-              // ERROR 不锁：错误态收不到结果，让人先换个模板再试才有意义（06-ui §3）。
-              disabled={!canStart(state) || grouped.length === 0}
-              onChange={(event) => {
-                const next = state.templates.find((item) => item.id === event.target.value)
-                if (next === undefined) return
-                dispatch({ type: 'template', templateId: next.id })
-                dispatch({ type: 'mode', mode: next.mode })
-              }}
-            >
-              {grouped.map((item) => (
-                <optgroup key={item.label} label={item.label}>
-                  {item.items.map((template) => (
-                    <option key={template.id} value={template.id}>
-                      {item.label} · {templateName(template, language)}
-                      {template.builtin ? '' : ` · ${t('template.custom')}`}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-            {templatesFailed ? <p className="dsh-po-error-text">{t('error.templates')}</p> : null}
-            {templatesErrors.map((error, index) => (
-              <p key={`${error.file}:${String(index)}`} className="dsh-po-error-text">
-                {t('template.skipped', { file: error.file, message: error.message })}
-              </p>
-            ))}
-          </div>
-
           {state.phase === 'done' ? null : (
             <div className="dsh-po-card__section">{originalBlock}</div>
           )}
 
           {state.phase === 'ready' ? (
-            <div className="dsh-po-empty" data-dsh-po-empty="">
+            <div className="dsh-po-ready" data-dsh-po-empty="">
               <p className="dsh-po-card__hint">{t('state.ready')}</p>
             </div>
           ) : null}
@@ -1044,6 +1028,9 @@ export function Card(props: CardProps) {
                   {countdownRemaining}
                 </span>
                 <span className="dsh-po-countdown__hint">{t('state.countdown')}</span>
+                <span className="dsh-po-countdown__context" data-dsh-po-countdown-context="">
+                  {t('result.groupLabel', { n: pendingGroupNumber(state) })} · {pendingTemplateName}
+                </span>
               </div>
             </div>
           ) : null}
@@ -1065,7 +1052,7 @@ export function Card(props: CardProps) {
                 {preview}
               </pre>
               {/* 06 §3/§4：运行期唯一状态位，长在结果区上，文案按优先级互斥取一。 */}
-              <p className="dsh-po-status" data-dsh-po-status="running">
+              <p className="dsh-po-status dsh-po-status--running" data-dsh-po-status="running">
                 {statusText()}
               </p>
               {hasHistory ? generatingHistory() : null}
@@ -1075,9 +1062,7 @@ export function Card(props: CardProps) {
           {state.phase === 'done' ? (
             <div className="dsh-po-card__section dsh-po-compare" data-dsh-po-compare="">
               {resultBanner()}
-              {/* 06 §4：永远上下两块，原始在上（可折叠），当前选中版本在下。 */}
-              {originalBlock}
-              <div className="dsh-po-compare__divider" data-dsh-po-compare-divider="" />
+              {/* 06 §4（#87 D2）：结果为主区顶部、元信息一行、版本 chip 随后；原始块移到结果之后。 */}
               <div className="dsh-po-compare__result">
                 <div className="dsh-po-group-title" data-dsh-po-group-title="">
                   <span>
@@ -1087,7 +1072,7 @@ export function Card(props: CardProps) {
                     {t('state.done')}
                   </span>
                 </div>
-                <p className="dsh-po-card__hint">
+                <p className="dsh-po-meta" data-dsh-po-meta="">
                   {t('result.params', {
                     template: groupTemplateName,
                     direction:
@@ -1127,7 +1112,6 @@ export function Card(props: CardProps) {
                     })}
                   </div>
                 ) : null}
-                <div className="dsh-po-card__label">{t('result.current')}</div>
                 {/* 06 §4/§10：本次优化结果就地编辑；纯文本、不改版本号、不重发请求（FR-48）。 */}
                 <textarea
                   className="dsh-po-preview dsh-po-preview--result dsh-po-preview--editable"
@@ -1145,11 +1129,13 @@ export function Card(props: CardProps) {
                 {canSetDraft ? null : (
                   <p className="dsh-po-card__hint">{t('replace.manualPaste')}</p>
                 )}
-                {/* 06 §4：复制/替换/继续优化固定结果右下角，跟随当前显示版本。 */}
+                {/* 06 §4：复制/替换/继续优化固定结果右下角，跟随当前显示版本，视觉吸底。 */}
                 <div className="dsh-po-actions dsh-po-actions--result" data-dsh-po-actions="">
                   <ResultActions actions={resultActions()} />
                 </div>
               </div>
+              <div className="dsh-po-compare__divider" data-dsh-po-compare-divider="" />
+              {originalBlock}
             </div>
           ) : null}
 
@@ -1312,8 +1298,47 @@ export function Card(props: CardProps) {
             : null}
         </div>
         {/* 底部不设【关闭】：关闭只走头部 X / Esc / 点卡片外 / 再点入口（FR-02、AC-51）。 */}
+        {/* 底部运行栏（#87 D3）：模板下拉下沉到此，只服务下一次「开始优化」新建的组。 */}
         <div ref={footerRef} className="dsh-po-card__footer" data-dsh-po-footer="">
-          {footerActions()}
+          <div className="dsh-po-runbar" data-dsh-po-runbar="">
+            <div className="dsh-po-runbar__field">
+              <label className="dsh-po-card__label" htmlFor="dsh-po-template">
+                {t('template.label')}
+              </label>
+              <select
+                id="dsh-po-template"
+                className="dsh-po-select"
+                data-dsh-po-template=""
+                value={state.templateId}
+                // ERROR 不锁：错误态收不到结果，让人先换个模板再试才有意义（06-ui §3）。
+                disabled={!canStart(state) || grouped.length === 0}
+                onChange={(event) => {
+                  const next = state.templates.find((item) => item.id === event.target.value)
+                  if (next === undefined) return
+                  dispatch({ type: 'template', templateId: next.id })
+                  dispatch({ type: 'mode', mode: next.mode })
+                }}
+              >
+                {grouped.map((item) => (
+                  <optgroup key={item.label} label={item.label}>
+                    {item.items.map((template) => (
+                      <option key={template.id} value={template.id}>
+                        {item.label} · {templateName(template, language)}
+                        {template.builtin ? '' : ` · ${t('template.custom')}`}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+              {templatesFailed ? <p className="dsh-po-error-text">{t('error.templates')}</p> : null}
+              {templatesErrors.map((error, index) => (
+                <p key={`${error.file}:${String(index)}`} className="dsh-po-error-text">
+                  {t('template.skipped', { file: error.file, message: error.message })}
+                </p>
+              ))}
+            </div>
+            <div className="dsh-po-runbar__action">{footerActions()}</div>
+          </div>
         </div>
       </div>
     </>,
