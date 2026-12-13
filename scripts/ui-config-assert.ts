@@ -25,6 +25,18 @@ export interface ConfigEvidence {
   templateOptions?: string[]
   templateGroups?: (string | null)[]
   rangeCount?: number
+  numberInputCount?: number
+  sync?: {
+    key: string
+    present: boolean
+    sliderToNumber?: boolean
+    numberToSlider?: boolean
+    afterSlider?: string
+    afterNumber?: string
+  }[]
+  degradeSection?: number
+  degradeTag?: string | null
+  degradeText?: string
   invalidModelMessage?: string[]
   invalidMessage?: string[]
   minAcceptedMessage?: string[]
@@ -32,6 +44,9 @@ export interface ConfigEvidence {
   savedMessage?: string[]
   maxInputAfterSave?: string
 }
+
+/** 两个数字字段的键，与卡片与设置页共用同一份草稿键名（§11）。 */
+const NUMBER_FIELD_KEYS = ['maxInputChars', 'countdownSeconds'] as const
 
 /** 默认模板下拉的两个分组，顺序与卡片下拉一致（06-ui §11）。 */
 const TEMPLATE_GROUPS = ['用户提示词', '系统提示词'] as const
@@ -122,6 +137,53 @@ export function evaluateConfigEvidence(evidence: ConfigEvidence): AssertionResul
       `两个数字字段都应是「滑块 + 数字输入」：期望 2 个 input[type=range]，` +
         `实际 ${String(evidence.rangeCount ?? '未记录')}（§11 控件形态）`,
     )
+  }
+  if (evidence.numberInputCount !== 2) {
+    failures.push(
+      `两个数字字段都应有数字输入框：期望 2 个 input[type=number]，` +
+        `实际 ${String(evidence.numberInputCount ?? '未记录')}（§11 双控件：滑块 + 数字输入）`,
+    )
+  }
+
+  // 双控件必须绑定同一草稿值：改滑块数字框要跟上，改数字框滑块要跟上。
+  // 只看「两个控件都在」是静态证据，同步要靠真改一次值才算数。
+  const sync = evidence.sync ?? []
+  const missingSync = NUMBER_FIELD_KEYS.filter((key) => !sync.some((one) => one.key === key))
+  if (missingSync.length > 0) {
+    failures.push(`没有记录 ${missingSync.join('、')} 的滑块同步结果（§11 双控件绑定同一草稿值）`)
+  }
+  for (const key of NUMBER_FIELD_KEYS) {
+    const one = sync.find((item) => item.key === key)
+    if (one === undefined) continue
+    if (!one.present) {
+      failures.push(`${key} 找不到成对的滑块与数字框（§11 双控件）`)
+      continue
+    }
+    if (!one.sliderToNumber) {
+      failures.push(`${key} 改滑块后数字框没有同步：实际 ${String(one.afterSlider ?? '未记录')}`)
+    }
+    if (!one.numberToSlider) {
+      failures.push(`${key} 改数字框后滑块没有同步：实际 ${String(one.afterNumber ?? '未记录')}`)
+    }
+  }
+
+  // 降级路径也要被真实走一遍：清单为空时下拉退回文本输入，且降级说明可见。
+  if (evidence.degradeSection !== 1) {
+    failures.push(
+      `模板清单为空时配置区应仍渲染：期望 1 个 [data-plugin-config]，实际 ${String(
+        evidence.degradeSection ?? '未记录',
+      )}`,
+    )
+  }
+  if (evidence.degradeTag !== 'INPUT') {
+    failures.push(
+      `模板清单为空时默认模板应降级为文本输入（INPUT）：实际 ${String(
+        evidence.degradeTag ?? '未记录',
+      )}（§11 降级）`,
+    )
+  }
+  if (!(evidence.degradeText ?? '').includes(FALLBACK_HINT)) {
+    failures.push(`模板清单为空时降级说明里没有「${FALLBACK_HINT}」提示（§11 降级可见）`)
   }
 
   const invalidModel = evidence.invalidModelMessage ?? []

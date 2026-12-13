@@ -354,6 +354,7 @@ export function ConfigForm({ form, t, templates }: ConfigFormProps) {
                 <label htmlFor={id}>{label}</label>
                 <div className="dsh-po-config__number">
                   <input
+                    id={`${id}-slider`}
                     className="dsh-po-config__slider"
                     type="range"
                     aria-label={label}

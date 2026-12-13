@@ -19,6 +19,11 @@ function passEvidence(): ConfigEvidence {
     templateOptions: ['user-plan', 'user-basic', 'system-basic'],
     templateGroups: ['用户提示词', '系统提示词'],
     rangeCount: 2,
+    numberInputCount: 2,
+    sync: [
+      { key: 'maxInputChars', present: true, sliderToNumber: true, numberToSlider: true },
+      { key: 'countdownSeconds', present: true, sliderToNumber: true, numberToSlider: true },
+    ],
     invalidModelMessage: [
       '指定模型必须是 provider/model 形式，例如 deepseek-official/deepseek-chat。',
     ],
@@ -27,6 +32,9 @@ function passEvidence(): ConfigEvidence {
     minAcceptedValue: '1000',
     savedMessage: ['已保存'],
     maxInputAfterSave: '30000',
+    degradeSection: 1,
+    degradeTag: 'INPUT',
+    degradeText: '配置\n默认模板\n模板清单不可用，直接填写模板 id。',
   }
 }
 
@@ -63,6 +71,72 @@ test('数字字段只剩裸输入框（无滑块）→ 失败', () => {
   const result = evaluateConfigEvidence({ ...passEvidence(), rangeCount: 0 })
   assert.equal(result.ok, false)
   assert.ok(result.failures.some((one) => one.includes('range')))
+})
+
+test('数字字段只剩滑块（无数字输入框）→ 失败', () => {
+  const result = evaluateConfigEvidence({ ...passEvidence(), numberInputCount: 1 })
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('数字输入框')))
+})
+
+test('双控件没有同步记录 → 失败', () => {
+  const result = evaluateConfigEvidence({
+    ...passEvidence(),
+    sync: [{ key: 'maxInputChars', present: true, sliderToNumber: true, numberToSlider: true }],
+  })
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('countdownSeconds')))
+})
+
+test('改滑块后数字框没跟上 → 失败', () => {
+  const result = evaluateConfigEvidence({
+    ...passEvidence(),
+    sync: [
+      {
+        key: 'maxInputChars',
+        present: true,
+        sliderToNumber: false,
+        numberToSlider: true,
+        afterSlider: '1007',
+      },
+      { key: 'countdownSeconds', present: true, sliderToNumber: true, numberToSlider: true },
+    ],
+  })
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('改滑块后')))
+})
+
+test('改数字框后滑块没跟上 → 失败', () => {
+  const result = evaluateConfigEvidence({
+    ...passEvidence(),
+    sync: [
+      { key: 'maxInputChars', present: true, sliderToNumber: true, numberToSlider: true },
+      {
+        key: 'countdownSeconds',
+        present: true,
+        sliderToNumber: true,
+        numberToSlider: false,
+        afterNumber: '3',
+      },
+    ],
+  })
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('改数字框后')))
+})
+
+test('模板清单为空时仍渲染下拉（没降级）→ 失败', () => {
+  const result = evaluateConfigEvidence({ ...passEvidence(), degradeTag: 'SELECT' })
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('降级')))
+})
+
+test('降级后说明里没有降级提示 → 失败', () => {
+  const result = evaluateConfigEvidence({
+    ...passEvidence(),
+    degradeText: '配置\n默认模板\n从列表里选择模板。',
+  })
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('降级')))
 })
 
 test('输入上限越界仍能保存 → 失败', () => {
