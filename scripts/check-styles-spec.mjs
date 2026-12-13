@@ -250,34 +250,46 @@ function splitItems(value) {
  * 长短写必须合看：`transition-property: height` 配 `transition-duration: 120ms`
  * 与 `transition: height 120ms` 是同一件事，只认简写等于给长写开后门。
  * 时长为 0（含未写、默认 0s）不算在动，也就不需要 reduce 兜底。
+ *
+ * 时长必须和「被动画的属性」绑在同一项上：`transition: opacity 200ms, height 0ms` 里
+ * 200ms 属于 opacity，height 仍是 0——不能因为整条规则里存在一个非零时长，就把 height
+ * 也算成在动，那样会把合法的写法误判成缺 reduce 兜底。
  */
 function animatesHeight(decls) {
-  const durations = []
-  const shorthandProps = new Set()
-  const declaredProps = new Set()
+  const shorthand = []
+  const propList = []
+  const durationList = []
   let hasPropertyDecl = false
+  let hasDurationDecl = false
   for (const { property, value } of decls) {
     const items = splitItems(value)
     if (property === 'transition-duration') {
-      for (const item of items) durations.push(maxDurationMs(item))
+      hasDurationDecl = true
+      for (const item of items) durationList.push(maxDurationMs(item))
       continue
     }
     if (property === 'transition-property') {
       hasPropertyDecl = true
-      for (const item of items) declaredProps.add(item)
+      for (const item of items) propList.push(item)
       continue
     }
     if (property !== 'transition') continue
     for (const item of items) {
       if (item === 'none') continue
-      durations.push(maxDurationMs(item))
-      const name = firstPropertyToken(item)
-      if (name !== '') shorthandProps.add(name)
+      shorthand.push({ name: firstPropertyToken(item), ms: maxDurationMs(item) })
     }
   }
-  const props = hasPropertyDecl ? declaredProps : shorthandProps
-  const touchesHeight = [...props].some((one) => one === 'height' || one === 'all')
-  return touchesHeight && durations.some((ms) => ms > 0)
+  const pairs = [...shorthand]
+  if (hasPropertyDecl || hasDurationDecl) {
+    // 长写：属性表与时长表按 CSS 规则循环配对；只写时长时属性取初始值 all。
+    const props = hasPropertyDecl ? propList : ['all']
+    const durations = hasDurationDecl ? durationList : [0]
+    props.forEach((name, index) => {
+      pairs.push({ name, ms: durations[index % durations.length] ?? 0 })
+    })
+  }
+  const isHeight = (name) => name === 'height' || name === 'all'
+  return pairs.some((pair) => isHeight(pair.name) && pair.ms > 0)
 }
 
 /**

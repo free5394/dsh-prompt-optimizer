@@ -838,6 +838,34 @@ function main() {
     `exit=${specStylesNoneRun.status}`,
   )
 
+  // 一条规则里的时长属于各自的属性：`opacity 200ms, height 0ms` 里 height 仍是 0，
+  // 不能因为整条规则有个非零时长就把 height 算成在动（否则合法写法被误红）。
+  const specStylesItemDuration = fixture(
+    'styles-spec-item-duration.ts',
+    'export const STYLES = `\n.a {\n  transition: opacity 120ms ease, height 0ms;\n}\n`\n',
+  )
+  const specStylesItemDurationRun = run(bins.specStylesGate, ['--file', specStylesItemDuration])
+  check(
+    '样式规格层按属性配对时长，height 0ms 不因同规则 opacity 200ms 被算在动',
+    specStylesItemDurationRun.status === 0,
+    `exit=${specStylesItemDurationRun.status}`,
+  )
+
+  // 同一配对也要能咬住：height 自己带 120ms 时仍必须报缺兜底
+  const specStylesItemDurationSlow = fixture(
+    'styles-spec-item-duration-slow.ts',
+    'export const STYLES = `\n.a {\n  transition: opacity 120ms ease, height 120ms ease;\n}\n`\n',
+  )
+  const specStylesItemDurationSlowRun = run(bins.specStylesGate, [
+    '--file',
+    specStylesItemDurationSlow,
+  ])
+  check(
+    '样式规格层仍拦下 height 自身带非零时长又缺 reduce 兜底',
+    specStylesItemDurationSlowRun.status !== 0,
+    `exit=${specStylesItemDurationSlowRun.status}`,
+  )
+
   // 23. 规则自检：有生效规则却漏写 plugins，插件集不可判定，必须报错
   const noPlugins = join(workDir, 'no-plugins.oxlintrc.json')
   writeFileSync(noPlugins, JSON.stringify({ rules: { 'eslint/eqeqeq': 'error' } }), 'utf8')
