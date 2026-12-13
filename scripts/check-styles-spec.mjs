@@ -189,6 +189,19 @@ function selectorOf(preludes) {
   return ''
 }
 
+/**
+ * 选择器列表的各分项：`.a, .b` 是两条规则，不是一条叫 `.a, .b` 的规则。
+ *
+ * 不拆会把「`.a, .b { transition: height … }` 配 reduce 内分写 `.a{}` / `.b{}`」
+ * 判成没有兜底——逗号选择器在真实样式里很常见，误红比漏判更伤门禁可信度。
+ */
+function selectorsOf(preludes) {
+  return selectorOf(preludes)
+    .split(',')
+    .map((one) => one.trim())
+    .filter((one) => one !== '')
+}
+
 /** 声明是否落在 `@media (prefers-reduced-motion: reduce)` 块内。 */
 function underReducedMotion(preludes) {
   return preludes.some(
@@ -202,6 +215,121 @@ function isZeroDuration(value) {
   if (trimmed === 'none') return true
   const durations = [...trimmed.matchAll(/(\d*\.?\d+)(ms|s)\b/g)]
   return durations.length > 0 && durations.every((match) => Number(match[1]) === 0)
+}
+
+/** 单个 token 是不是时长：`120ms`、`0s`、`.15s`。时长不是被动画的属性名。 */
+function isDurationToken(token) {
+  return /^\d*\.?\d+(?:ms|s)$/.test(token)
+}
+
+/**
+ * 简写项里第一个「像属性名」的 token。
+ *
+ * 跳过缓动/方向/填充这类关键字，也跳过时长——`transition: 0s` 是合法写法（只给时长、
+ * 属性取默认 `all`），把 `0s` 当属性名会同时误报白名单与漏记 reduce 兜底。
+ */
+function firstPropertyToken(item) {
+  const tokens = item
+    .split(/[\s,]+/)
+    .map((token) => token.trim())
+    .filter((token) => token !== '' && !KEYWORDS.has(token) && !isDurationToken(token))
+  return tokens[0] ?? ''
+}
+
+/** 值按逗号分项（函数内的逗号不算）。 */
+function splitItems(value) {
+  return stripFunctionCommas(value)
+    .split(',')
+    .map((one) => one.trim())
+    .filter((one) => one !== '')
+}
+
+/**
+ * 一组 transition 声明是否在动 `height`。
+ *
+ * 长短写必须合看：`transition-property: height` 配 `transition-duration: 120ms`
+ * 与 `transition: height 120ms` 是同一件事，只认简写等于给长写开后门。
+ * 时长为 0（含未写、默认 0s）不算在动，也就不需要 reduce 兜底。
+ */
+function animatesHeight(decls) {
+  const durations = []
+  const shorthandProps = new Set()
+  const declaredProps = new Set()
+  let hasPropertyDecl = false
+  for (const { property, value } of decls) {
+    const items = splitItems(value)
+    if (property === 'transition-duration') {
+      for (const item of items) durations.push(maxDurationMs(item))
+      continue
+    }
+    if (property === 'transition-property') {
+      hasPropertyDecl = true
+      for (const item of items) declaredProps.add(item)
+      continue
+    }
+    if (property !== 'transition') continue
+    for (const item of items) {
+      if (item === 'none') continue
+      durations.push(maxDurationMs(item))
+      const name = firstPropertyToken(item)
+      if (name !== '') shorthandProps.add(name)
+    }
+  }
+  const props = hasPropertyDecl ? declaredProps : shorthandProps
+  const touchesHeight = [...props].some((one) => one === 'height' || one === 'all')
+  return touchesHeight && durations.some((ms) => ms > 0)
+}
+
+/**
+ * 一组 reduce 块内的 transition 声明是否把 `height` 的过渡归零。
+ *
+ * 三种合法写法都要认：`transition-duration: 0s`（全部属性）、`transition: height 0s`
+ * （该属性）、`transition-property: height` + `transition-duration: 0s`（分开写）。
+ * 只比「reduce 块里有没有任何归零」会放过 `transition: opacity 0s` 这种
+ * 「归零了别的属性却留着 height」——那正是这条例外最容易写坏的样子。
+ */
+function coversHeight(decls) {
+  if (decls === undefined) return false
+  let zeroAll = false
+  let durationZero = false
+  let hasPropertyDecl = false
+  const zeroProps = new Set()
+  const declaredProps = new Set()
+  for (const { property, value } of decls) {
+    const items = splitItems(value)
+    if (property === 'transition-duration') {
+      if (items.length > 0 && items.every((one) => isZeroDuration(one))) durationZero = true
+      continue
+    }
+    if (property === 'transition-property') {
+      hasPropertyDecl = true
+      for (const item of items) {
+        if (item === 'none') zeroAll = true
+        else declaredProps.add(item)
+      }
+      continue
+    }
+    if (property !== 'transition') continue
+    if (items.length === 1 && items[0] === 'none') {
+      zeroAll = true
+      continue
+    }
+    for (const item of items) {
+      if (!isZeroDuration(item)) continue
+      const name = firstPropertyToken(item)
+      if (name === '') zeroAll = true
+      else zeroProps.add(name)
+    }
+  }
+  if (zeroAll) return true
+  if (zeroProps.has('height') || zeroProps.has('all')) return true
+  // 只写 `transition-duration: 0s` 且没另写 `transition-property` 时，归零的是全部属性
+  // （transition-property 的初始值就是 all），height 自然也在内。
+  if (durationZero) {
+    if (!hasPropertyDecl) return true
+    return declaredProps.has('height') || declaredProps.has('all')
+  }
+  return false
 }
 
 function splitDeclaration(text) {
@@ -259,10 +387,19 @@ function main() {
   const problems = []
   const all = declarations(css)
   let checked = 0
-  /** 需要 reduce 兜底的选择器 → 首次出现 `height` 过渡的行号。 */
+  /** 选择器 → 首次出现 `height` 过渡的行号（不含 reduce 块内的声明）。 */
   const heightTransitions = new Map()
-  /** 在 reduce 块里把过渡归零的选择器。 */
-  const reducedSelectors = new Set()
+  /** 选择器 → 该选择器在 reduce 块内的 transition 声明。 */
+  const reducedSelectors = new Map()
+
+  /** 取某选择器（逗号已拆）在某个桶里的声明数组。 */
+  function bucket(store, selector) {
+    const existing = store.get(selector)
+    if (existing !== undefined) return existing
+    const created = []
+    store.set(selector, created)
+    return created
+  }
 
   for (const { line, text, preludes } of all) {
     const declaration = splitDeclaration(text)
@@ -270,14 +407,10 @@ function main() {
     const { property, value } = declaration
     checked += 1
 
-    if (underReducedMotion(preludes)) {
-      // reduce 块内的归零声明：记下选择器，供「height 过渡有没有兜底」判定。
-      if (
-        /^transition(?:-duration)?$/.test(property) &&
-        isZeroDuration(value) &&
-        selectorOf(preludes) !== ''
-      ) {
-        reducedSelectors.add(selectorOf(preludes))
+    const reduced = underReducedMotion(preludes)
+    if (reduced && /^transition(?:-|$)/.test(property)) {
+      for (const selector of selectorsOf(preludes)) {
+        bucket(reducedSelectors, selector).push({ property, value })
       }
     }
 
@@ -290,16 +423,13 @@ function main() {
 
     // 简写里既有属性名也有属性值，按逗号分项逐个判；长写属于只查值的那几项。
     const valueOnly = /^transition-(?:duration|delay|timing-function)$/.test(property)
-    for (const item of stripFunctionCommas(value).split(',')) {
-      const part = item.trim()
-      if (part === '') continue
+    const items = splitItems(value)
+    for (const part of items) {
+      // `none` 是「关掉过渡/动画」，不是「动了一个叫 none 的属性」。
+      if (part === 'none') continue
       if (!valueOnly) {
-        // 关键字（ease/linear/infinite/…）不是被动画的属性名，挑第一个像属性名的词。
-        const name =
-          part
-            .split(/[\s,]+/)
-            .map((token) => token.trim())
-            .find((token) => token !== '' && !KEYWORDS.has(token)) ?? ''
+        // 关键字（ease/linear/infinite/…）与时长都不是被动画的属性名。
+        const name = firstPropertyToken(part)
         const allowed = byKeyframesOnly.test(property)
           ? longestPrefixHit(name, ANIMATION_NAMES)
           : longestPrefixHit(name, ANIMATED_PROPERTIES)
@@ -309,15 +439,12 @@ function main() {
               '（§8 动画仅用于淡入淡出与按钮回显）',
           )
         }
-        // 非零时长的 height 过渡要在 reduce 下归零，记下它的选择器。
-        if (
-          !underReducedMotion(preludes) &&
-          longestPrefixHit(name, ['height']) !== undefined &&
-          maxDurationMs(part) > 0
-        ) {
-          const selector = selectorOf(preludes)
-          if (selector !== '' && !heightTransitions.has(selector)) {
-            heightTransitions.set(selector, line)
+        // 非零时长的 height 过渡要在 reduce 下归零，先按选择器攒起来。
+        if (!reduced && longestPrefixHit(name, ['height']) !== undefined) {
+          for (const selector of selectorsOf(preludes)) {
+            if (selector !== '' && !heightTransitions.has(selector)) {
+              heightTransitions.set(selector, line)
+            }
           }
         }
       }
@@ -331,11 +458,28 @@ function main() {
   }
 
   // §8 的 height 例外自带 reduce 前提：开了高度过渡却没在 reduce 下归零，例外不成立。
-  for (const [selector, line] of heightTransitions) {
-    if (reducedSelectors.has(selector)) continue
+  // 长短写要合看（`transition-property: height` + `transition-duration: 120ms` 同样算），
+  // 归零也要落在 height 上（`transition: opacity 0s` 不算兜底）。
+  const bySelector = new Map()
+  for (const { line, text, preludes } of all) {
+    const declaration = splitDeclaration(text)
+    if (declaration === undefined) continue
+    if (!/^transition(?:-|$)/.test(declaration.property)) continue
+    if (underReducedMotion(preludes)) continue
+    for (const selector of selectorsOf(preludes)) {
+      if (selector === '') continue
+      const entry = bySelector.get(selector) ?? { line, decls: [] }
+      entry.decls.push(declaration)
+      bySelector.set(selector, entry)
+    }
+  }
+  for (const [selector, entry] of bySelector) {
+    if (!animatesHeight(entry.decls)) continue
+    if (coversHeight(reducedSelectors.get(selector))) continue
+    const line = heightTransitions.get(selector) ?? entry.line
     problems.push(
       `第 ${line} 行 ${selector} 用了 height 过渡，但 ` +
-        '`@media (prefers-reduced-motion: reduce)` 下没有把同一选择器的过渡时长归零' +
+        '`@media (prefers-reduced-motion: reduce)` 下没有把同一选择器的 height 过渡时长归零' +
         '（§8 例外要求 reduce 下不加过渡）',
     )
   }
