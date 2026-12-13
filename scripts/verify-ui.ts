@@ -19,7 +19,11 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 import { evaluateConfigEvidence, type ConfigEvidence } from './ui-config-assert.ts'
-import { evaluateOptimizeEvidence, type OptimizeEvidence } from './ui-probe-assert.ts'
+import {
+  evaluateOptimizeEvidence,
+  type AssertionResult,
+  type OptimizeEvidence,
+} from './ui-probe-assert.ts'
 
 const DEFAULT_OUT = '.scratch/ui-probe/verify'
 
@@ -70,6 +74,48 @@ function assertFreshBundle(): void {
   }
 }
 
+/**
+ * 跑一条探针、读它写出的证据、判定，返回是否通过。
+ *
+ * 两条探针的流程逐行相同（spawn → 缺文件即失败 → 解析 → 判定 → 打印），差别只有脚本名、
+ * 证据文件名与判定函数，所以抽在这里；以后再加第三条探针只需多调一次。
+ */
+function judgeProbe<T>(options: {
+  url: string
+  outDir: string
+  script: string
+  file: string
+  label: string
+  evaluate: (evidence: T) => AssertionResult
+}): boolean {
+  const probe = spawnSync(process.execPath, [options.script, options.url, options.outDir], {
+    stdio: 'inherit',
+  })
+  const evidencePath = resolve(options.outDir, options.file)
+  if (!existsSync(evidencePath)) {
+    fail(
+      `${options.label}探针未写出 ${evidencePath}（退出码 ${String(probe.status)}）：` +
+        `${options.label}可能在启动阶段就失败`,
+    )
+  }
+
+  let evidence: T
+  try {
+    evidence = JSON.parse(readFileSync(evidencePath, 'utf8')) as T
+  } catch (error) {
+    fail(`${options.file} 解析失败：${String(error)}`)
+  }
+
+  const result = options.evaluate(evidence)
+  for (const failure of result.failures) console.error(`[verify-ui] FAIL ${failure}`)
+  if (probe.status !== 0) {
+    console.error(
+      `[verify-ui] FAIL ${options.label}探针退出码 ${String(probe.status)}（见 ${options.outDir} 截图与日志）`,
+    )
+  }
+  return result.ok && probe.status === 0
+}
+
 async function main(): Promise<void> {
   const url = argValue('url') ?? process.env.DSH_UI_URL
   if (url === undefined || url.length === 0) {
@@ -103,64 +149,31 @@ async function main(): Promise<void> {
   const outDir = resolve(argValue('out') ?? `${DEFAULT_OUT}-${headSha()}`)
   console.log(`[verify-ui] 宿主 ${probeUrl.origin}，证据目录 ${outDir}`)
 
-  let failed = false
-
-  const probe = spawnSync(process.execPath, ['scripts/ui-optimize-probe.mjs', url, outDir], {
-    stdio: 'inherit',
+  const optimize = judgeProbe<OptimizeEvidence>({
+    url,
+    outDir,
+    script: 'scripts/ui-optimize-probe.mjs',
+    file: 'evidence.json',
+    label: '界面',
+    evaluate: evaluateOptimizeEvidence,
   })
-
-  const evidencePath = resolve(outDir, 'evidence.json')
-  if (!existsSync(evidencePath)) {
-    fail(`探针未写出 ${evidencePath}（退出码 ${String(probe.status)}）：界面可能在启动阶段就失败`)
-  }
-
-  let evidence: OptimizeEvidence
-  try {
-    evidence = JSON.parse(readFileSync(evidencePath, 'utf8')) as OptimizeEvidence
-  } catch (error) {
-    fail(`evidence.json 解析失败：${String(error)}`)
-  }
-
-  const result = evaluateOptimizeEvidence(evidence)
-  for (const failure of result.failures) console.error(`[verify-ui] FAIL ${failure}`)
-  if (probe.status !== 0) {
-    console.error(`[verify-ui] FAIL 探针退出码 ${String(probe.status)}（见 ${outDir} 截图与日志）`)
-  }
-  if (!result.ok || probe.status !== 0) failed = true
-
   // 设置页控件形态：同一台宿主、同一个浏览器上下文配置，独立一份证据与判定。
-  const configProbe = spawnSync(process.execPath, ['scripts/ui-config-probe.mjs', url, outDir], {
-    stdio: 'inherit',
+  const config = judgeProbe<ConfigEvidence>({
+    url,
+    outDir,
+    script: 'scripts/ui-config-probe.mjs',
+    file: 'config-evidence.json',
+    label: '配置',
+    evaluate: evaluateConfigEvidence,
   })
-  const configPath = resolve(outDir, 'config-evidence.json')
-  if (!existsSync(configPath)) {
-    fail(
-      `配置探针未写出 ${configPath}（退出码 ${String(configProbe.status)}）：设置页可能在打开阶段就失败`,
-    )
-  }
 
-  let configEvidence: ConfigEvidence
-  try {
-    configEvidence = JSON.parse(readFileSync(configPath, 'utf8')) as ConfigEvidence
-  } catch (error) {
-    fail(`config-evidence.json 解析失败：${String(error)}`)
-  }
-
-  const configResult = evaluateConfigEvidence(configEvidence)
-  for (const failure of configResult.failures) console.error(`[verify-ui] FAIL ${failure}`)
-  if (configProbe.status !== 0) {
-    console.error(
-      `[verify-ui] FAIL 配置探针退出码 ${String(configProbe.status)}（见 ${outDir} 截图与日志）`,
-    )
-  }
-  if (!configResult.ok || configProbe.status !== 0) failed = true
-
-  if (failed) {
+  if (!optimize || !config) {
     process.exitCode = 1
     return
   }
   console.log(
-    `[verify-ui] PASS 关键界面行为与设置页控件形态全部成立；证据 ${evidencePath}、${configPath}`,
+    `[verify-ui] PASS 关键界面行为与设置页控件形态全部成立；证据 ${resolve(outDir, 'evidence.json')}、` +
+      `${resolve(outDir, 'config-evidence.json')}`,
   )
 }
 

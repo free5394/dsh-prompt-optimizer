@@ -62,7 +62,6 @@ try {
       .innerText()
       .catch((error) => `innerText failed: ${error.message}`)
     evidence.sectionHtml = (await section.innerHTML().catch(() => '')).slice(0, 1500)
-    evidence.fieldCount = await section.locator('input').count()
     // 默认模板是下拉、数字字段是「滑块 + 数字输入」（06-ui §11 控件形态），
     // 控件形态变了就等于设置页改坏了，所以三种控件都留证据。
     // 下拉没有专属 data 属性，用 `#dsh-po-config-*`（探针白名单里的 label 绑定 id）判标签名。
@@ -79,16 +78,6 @@ try {
       .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('label')))
       .catch(() => [])
     evidence.rangeCount = await section.locator('input[type="range"]').count()
-    evidence.labels = await section.locator('label').allInnerTexts()
-    evidence.values = await section
-      .locator('input')
-      .evaluateAll((nodes) =>
-        nodes.map((node) => (node.type === 'checkbox' ? String(node.checked) : node.value)),
-      )
-    evidence.title = await section
-      .locator('[data-dsh-po-config-title]')
-      .innerText()
-      .catch(() => null)
     await page.screenshot({ path: resolve(outDir, 'plugin-config.png'), fullPage: true })
 
     const model = section.locator('#dsh-po-config-modelOverride')

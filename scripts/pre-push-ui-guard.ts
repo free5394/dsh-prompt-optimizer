@@ -42,6 +42,16 @@ if (diff === null) {
   process.exit(0)
 }
 
+/**
+ * 探针判定单测必须一起算进来：它们改了口径却不跑真实宿主，等于让证据自己过期。
+ * 用显式清单而不是 `test/ui-` 前缀——前缀会把将来任何名字凑巧带 ui- 的单测都拉进
+ * 「必须跑宿主」的范围，那是放宽判定，不是收紧。
+ */
+const PROBE_ASSERT_TESTS = new Set([
+  'test/ui-probe-assert.test.ts',
+  'test/ui-config-assert.test.ts',
+])
+
 const uiFiles = diff
   .split('\n')
   .map((one) => one.trim())
@@ -50,7 +60,7 @@ const uiFiles = diff
       one.length > 0 &&
       (one.startsWith('src/client/') ||
         one.startsWith('scripts/ui-') ||
-        one.startsWith('test/ui-')),
+        PROBE_ASSERT_TESTS.has(one)),
   )
 
 if (uiFiles.length === 0) {

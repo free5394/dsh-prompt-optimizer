@@ -374,17 +374,24 @@ function main() {
     'utf8',
   )
   // 计数只认顶部机器可读块，正文措辞随便改都不影响——夹具直接造这个块。
-  // 表里必须列出 lint 链的两个脚本，否则「表漏列」检查会拦下。
+  // 表里必须列出 lint 链的两个脚本，否则「表漏列」检查会拦下；第四列「对应规格条款」
+  // 必须非空且锚点能在 docs/spec/NN-*.md 里找到，所以夹具里造一份最小规格文件。
+  mkdirSync(join(countsRoot, 'docs', 'spec'), { recursive: true })
+  writeFileSync(
+    join(countsRoot, 'docs', 'spec', '01-overview.md'),
+    '# 概览\n\n## 1. 甲乙\n',
+    'utf8',
+  )
   const countsContributing = (gates, probes, steps) =>
     [
       '# 贡献指南',
       '',
       `<!-- gate-counts: gates=${gates} probes=${probes} steps=${steps} -->`,
       '',
-      '| 脚本 | 管什么 | 漏了会怎样 |',
-      '| --- | --- | --- |',
-      '| `check-alpha.mjs` | 甲 | 甲 |',
-      '| `check-beta.mjs` | 乙 | 乙 |',
+      '| 脚本 | 管什么 | 漏了会怎样 | 对应规格条款 |',
+      '| --- | --- | --- | --- |',
+      '| `check-alpha.mjs` | 甲 | 甲 | 01 §1 |',
+      '| `check-beta.mjs` | 乙 | 乙 | 01 §1 |',
       '',
     ].join('\n')
   writeFileSync(join(countsRoot, 'CONTRIBUTING.md'), countsContributing(2, 3, 3), 'utf8')
@@ -447,9 +454,9 @@ function main() {
     '',
     '<!-- gate-counts: gates=2 probes=3 steps=3 -->',
     '',
-    '| 脚本 | 管什么 | 漏了会怎样 |',
-    '| --- | --- | --- |',
-    '| `check-alpha.mjs` | 甲 | 甲 |',
+    '| 脚本 | 管什么 | 漏了会怎样 | 对应规格条款 |',
+    '| --- | --- | --- | --- |',
+    '| `check-alpha.mjs` | 甲 | 甲 | 01 §1 |',
     '',
   ]
   writeFileSync(join(countsRoot, 'CONTRIBUTING.md'), tableGap.join('\n'), 'utf8')
@@ -458,6 +465,44 @@ function main() {
     '文档计数层拦下「门禁脚本表漏列脚本」',
     countsTableGapRun.status !== 0 && /check-beta\.mjs/.test(countsTableGapRun.output),
     `exit=${countsTableGapRun.status}`,
+  )
+
+  // 「对应规格条款」列：留空、指向不存在的规格文件、指向不存在的章节，三者都要拦下
+  const clauseRow = (clause) =>
+    [
+      '# 贡献指南',
+      '',
+      '<!-- gate-counts: gates=2 probes=3 steps=3 -->',
+      '',
+      '| 脚本 | 管什么 | 漏了会怎样 | 对应规格条款 |',
+      '| --- | --- | --- | --- |',
+      `| \`check-alpha.mjs\` | 甲 | 甲 | ${clause} |`,
+      '| `check-beta.mjs` | 乙 | 乙 | 01 §1 |',
+      '',
+    ].join('\n')
+
+  writeFileSync(join(countsRoot, 'CONTRIBUTING.md'), clauseRow(''), 'utf8')
+  const clauseEmptyRun = run(bins.docsCountsGate, ['--root', countsRoot])
+  check(
+    '文档计数层拦下「对应规格条款列留空」',
+    clauseEmptyRun.status !== 0 && /留空/.test(clauseEmptyRun.output),
+    `exit=${clauseEmptyRun.status}`,
+  )
+
+  writeFileSync(join(countsRoot, 'CONTRIBUTING.md'), clauseRow('99 §1'), 'utf8')
+  const clauseNoFileRun = run(bins.docsCountsGate, ['--root', countsRoot])
+  check(
+    '文档计数层拦下「条款指向不存在的规格文件」',
+    clauseNoFileRun.status !== 0 && /99-/.test(clauseNoFileRun.output),
+    `exit=${clauseNoFileRun.status}`,
+  )
+
+  writeFileSync(join(countsRoot, 'CONTRIBUTING.md'), clauseRow('01 §99'), 'utf8')
+  const clauseNoSectionRun = run(bins.docsCountsGate, ['--root', countsRoot])
+  check(
+    '文档计数层拦下「条款指向不存在的章节」',
+    clauseNoSectionRun.status !== 0 && /§99/.test(clauseNoSectionRun.output),
+    `exit=${clauseNoSectionRun.status}`,
   )
 
   // 13–18. 宿主包一致性：optional peer、漏 external、值再导出、仅类型再导出，各造一次
@@ -730,6 +775,67 @@ function main() {
     '样式规格层放行同选择器归零的 height 过渡',
     specStylesReduceOkRun.status === 0,
     `exit=${specStylesReduceOkRun.status}`,
+  )
+
+  // 归零必须落在 height 上：「归零了别的属性却留着 height」是最容易写坏的兜底
+  const specStylesWrongProperty = fixture(
+    'styles-spec-wrong-property.ts',
+    'export const STYLES = `\n.a {\n  transition: height 120ms ease;\n}\n@media (prefers-reduced-motion: reduce) {\n  .a {\n    transition: opacity 0s;\n  }\n}\n`\n',
+  )
+  const specStylesWrongPropertyRun = run(bins.specStylesGate, ['--file', specStylesWrongProperty])
+  check(
+    '样式规格层拦下「reduce 里归零了别的属性」',
+    specStylesWrongPropertyRun.status !== 0 &&
+      /prefers-reduced-motion/.test(specStylesWrongPropertyRun.output),
+    `exit=${specStylesWrongPropertyRun.status}`,
+  )
+
+  // 长写与简写是同一件事：只认简写等于给 transition-property 开后门
+  const specStylesLonghand = fixture(
+    'styles-spec-longhand.ts',
+    'export const STYLES = `\n.a {\n  transition-property: height;\n  transition-duration: 120ms;\n}\n`\n',
+  )
+  const specStylesLonghandRun = run(bins.specStylesGate, ['--file', specStylesLonghand])
+  check(
+    '样式规格层拦下没有 reduce 兜底的长写 height 过渡',
+    specStylesLonghandRun.status !== 0 &&
+      /prefers-reduced-motion/.test(specStylesLonghandRun.output),
+    `exit=${specStylesLonghandRun.status}`,
+  )
+
+  const specStylesLonghandOk = fixture(
+    'styles-spec-longhand-ok.ts',
+    'export const STYLES = `\n.a {\n  transition-property: height;\n  transition-duration: 120ms;\n}\n@media (prefers-reduced-motion: reduce) {\n  .a {\n    transition-duration: 0s;\n  }\n}\n`\n',
+  )
+  const specStylesLonghandOkRun = run(bins.specStylesGate, ['--file', specStylesLonghandOk])
+  check(
+    '样式规格层放行长写 height 过渡的同选择器归零',
+    specStylesLonghandOkRun.status === 0,
+    `exit=${specStylesLonghandOkRun.status}`,
+  )
+
+  // 逗号选择器是两条规则：分写兜底不该被判成没兜底（误红比漏判更伤门禁可信度）
+  const specStylesSelectorList = fixture(
+    'styles-spec-selector-list.ts',
+    'export const STYLES = `\n.a, .b {\n  transition: height 120ms ease;\n}\n@media (prefers-reduced-motion: reduce) {\n  .a {\n    transition-duration: 0s;\n  }\n  .b {\n    transition-duration: 0s;\n  }\n}\n`\n',
+  )
+  const specStylesSelectorListRun = run(bins.specStylesGate, ['--file', specStylesSelectorList])
+  check(
+    '样式规格层按逗号拆分选择器后判兜底',
+    specStylesSelectorListRun.status === 0,
+    `exit=${specStylesSelectorListRun.status}`,
+  )
+
+  // `transition: none` 是关掉过渡，不是「动了一个叫 none 的属性」
+  const specStylesNone = fixture(
+    'styles-spec-none.ts',
+    'export const STYLES = `\n.a {\n  transition: height 120ms ease;\n}\n@media (prefers-reduced-motion: reduce) {\n  .a {\n    transition: none;\n  }\n}\n`\n',
+  )
+  const specStylesNoneRun = run(bins.specStylesGate, ['--file', specStylesNone])
+  check(
+    '样式规格层放行 reduce 内的 transition: none',
+    specStylesNoneRun.status === 0,
+    `exit=${specStylesNoneRun.status}`,
   )
 
   // 23. 规则自检：有生效规则却漏写 plugins，插件集不可判定，必须报错

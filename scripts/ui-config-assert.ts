@@ -13,24 +13,24 @@
 
 import type { AssertionResult } from './ui-probe-assert.ts'
 
+/**
+ * 只声明判定真正读的字段：探针多写的诊断字段（`sectionHtml`、`logs`）留给人工看，
+ * 不进类型——类型里挂着却永不读，就是「采集了不判定」的温床。
+ */
 export interface ConfigEvidence {
   detailVisible?: number
   configSection?: number
-  fieldCount?: number
+  sectionText?: string
   templateTag?: string | null
   templateOptions?: string[]
   templateGroups?: (string | null)[]
   rangeCount?: number
-  labels?: string[]
-  values?: string[]
-  title?: string | null
   invalidModelMessage?: string[]
   invalidMessage?: string[]
   minAcceptedMessage?: string[]
   minAcceptedValue?: string
   savedMessage?: string[]
   maxInputAfterSave?: string
-  logs?: string[]
 }
 
 /** 默认模板下拉的两个分组，顺序与卡片下拉一致（06-ui §11）。 */
@@ -48,6 +48,17 @@ const SAVED_TEXT = '已保存'
 /** 探针回写后重新读到的输入上限值。 */
 const SAVED_MAX_INPUT = '30000'
 
+/** 保存合法最小值后输入框应回显的值（§11 范围 1000–200000）。 */
+const MIN_ACCEPTED_VALUE = '1000'
+
+/**
+ * 降级文本输入时字段说明里必须出现的字样（§11「降级状态在字段说明里可见」）。
+ *
+ * 两个键 `config.templateLoading` / `config.templateUnavailable` 都以「模板清单」开头，
+ * 这里只认这个公共片段，改文案不至于把合法降级判红。
+ */
+const FALLBACK_HINT = '模板清单'
+
 /** 判定一次 `ui-config-probe` 的证据是否通过；每失败一项都给出可读原因。 */
 export function evaluateConfigEvidence(evidence: ConfigEvidence): AssertionResult {
   const failures: string[] = []
@@ -63,35 +74,47 @@ export function evaluateConfigEvidence(evidence: ConfigEvidence): AssertionResul
     )
   }
 
-  if (evidence.templateTag !== 'SELECT') {
-    failures.push(
-      `默认模板应是原生下拉（SELECT）：实际 ${String(evidence.templateTag ?? '未记录')}` +
-        '（§11 控件形态，降级为文本输入只在取不到清单时成立）',
-    )
-  }
-
-  const groups = evidence.templateGroups ?? []
-  if (groups.length !== TEMPLATE_GROUPS.length) {
-    failures.push(
-      `默认模板下拉应有 ${String(TEMPLATE_GROUPS.length)} 个分组（${TEMPLATE_GROUPS.join('、')}）：` +
-        `实际 ${String(groups.length)} 个（${groups.join('、') || '空'}）`,
-    )
-  } else {
-    const mismatch = TEMPLATE_GROUPS.filter((one, index) => groups[index] !== one)
-    if (mismatch.length > 0) {
+  // §11 允许两条路径：清单可用时是原生下拉，取不到清单时降级文本输入。
+  // 判死其中任一条都会把规格内的合法分支当成回归，所以只要求「二者之一」，
+  // 但降级必须留下可见的降级说明——静默降级才是真的改坏了。
+  const tag = evidence.templateTag
+  if (tag === 'INPUT') {
+    if (!(evidence.sectionText ?? '').includes(FALLBACK_HINT)) {
       failures.push(
-        `默认模板分组应为 ${TEMPLATE_GROUPS.join('、')}（顺序同卡片下拉）：实际 ${groups.join('、')}`,
+        `默认模板降级为文本输入时，字段说明里没有「${FALLBACK_HINT}」提示（§11 要求降级可见）`,
       )
     }
+  } else if (tag !== 'SELECT') {
+    failures.push(
+      `默认模板应是原生下拉（SELECT）或降级文本输入（INPUT）：实际 ${String(tag ?? '未记录')}` +
+        '（§11 控件形态）',
+    )
   }
 
-  const options = evidence.templateOptions ?? []
-  if (options.length === 0) {
-    failures.push('默认模板下拉没有任何选项：模板清单没进设置页')
-  }
-  const leaked = options.filter((one) => one.startsWith(EXCLUDED_PREFIX))
-  if (leaked.length > 0) {
-    failures.push(`默认模板下拉混入迭代模板：${leaked.join('、')}（§14 只在继续优化界面出现）`)
+  if (tag === 'SELECT') {
+    const groups = evidence.templateGroups ?? []
+    if (groups.length !== TEMPLATE_GROUPS.length) {
+      failures.push(
+        `默认模板下拉应有 ${String(TEMPLATE_GROUPS.length)} 个分组（${TEMPLATE_GROUPS.join('、')}）：` +
+          `实际 ${String(groups.length)} 个（${groups.join('、') || '空'}）`,
+      )
+    } else {
+      const mismatch = TEMPLATE_GROUPS.filter((one, index) => groups[index] !== one)
+      if (mismatch.length > 0) {
+        failures.push(
+          `默认模板分组应为 ${TEMPLATE_GROUPS.join('、')}（顺序同卡片下拉）：实际 ${groups.join('、')}`,
+        )
+      }
+    }
+
+    const options = evidence.templateOptions ?? []
+    if (options.length === 0) {
+      failures.push('默认模板下拉没有任何选项：模板清单没进设置页')
+    }
+    const leaked = options.filter((one) => one.startsWith(EXCLUDED_PREFIX))
+    if (leaked.length > 0) {
+      failures.push(`默认模板下拉混入迭代模板：${leaked.join('、')}（§14 只在继续优化界面出现）`)
+    }
   }
 
   if (evidence.rangeCount !== 2) {
@@ -112,6 +135,19 @@ export function evaluateConfigEvidence(evidence: ConfigEvidence): AssertionResul
   if (!invalid.some((one) => one.includes(RANGE_MESSAGE))) {
     failures.push(
       `输入上限越界时没有拒绝保存：期望提示含 ${RANGE_MESSAGE}，实际 ${invalid.join('、') || '空'}`,
+    )
+  }
+
+  // 边界值必须被接受：只判「越界被拒」会放过「下限也一起拒了」。
+  if (evidence.minAcceptedValue !== MIN_ACCEPTED_VALUE) {
+    failures.push(
+      `下限 ${MIN_ACCEPTED_VALUE} 应被接受并回写：实际 ${String(evidence.minAcceptedValue ?? '未记录')}`,
+    )
+  }
+  const minMessage = evidence.minAcceptedMessage ?? []
+  if (minMessage.some((one) => one.includes(RANGE_MESSAGE))) {
+    failures.push(
+      `下限 ${MIN_ACCEPTED_VALUE} 被误判为越界：${minMessage.join('、')}（§11 范围含端点）`,
     )
   }
 
