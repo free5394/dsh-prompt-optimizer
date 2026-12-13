@@ -1,9 +1,14 @@
 #!/usr/bin/env -S node --import tsx
 /**
- * 真实宿主界面验收的强制入口：跑 `ui-optimize-probe`，再用 `ui-probe-assert` 判定证据。
+ * 真实宿主界面验收的强制入口：跑 `ui-optimize-probe` 与 `ui-config-probe`，再用
+ * `ui-probe-assert` / `ui-config-assert` 判定证据。
  *
  * 探针本身只记录；退出码由本脚本决定——证据有一条不成立就以 1 退出，避免「脚本跑完
  * 了、JSON 里全是 false、CI/人却都以为过了」。
+ *
+ * 为什么两条探针都在这里：`ui-config-probe` 早就存在，但只写 JSON、没有断言，设置页
+ * 控件形态（06 §11：默认模板下拉、两个数字字段「滑块 + 数字输入」）改回文本框时
+ * `verify:full` 与 `verify:ui` 全绿。只记录不判定等于没验。
  *
  * 用法：DSH_UI_URL=http://127.0.0.1:3099/?token=... node --import tsx scripts/verify-ui.ts
  *       node --import tsx scripts/verify-ui.ts --url=<url> [--out=<dir>]
@@ -13,7 +18,12 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 
-import { evaluateOptimizeEvidence, type OptimizeEvidence } from './ui-probe-assert.ts'
+import { evaluateConfigEvidence, type ConfigEvidence } from './ui-config-assert.ts'
+import {
+  evaluateOptimizeEvidence,
+  type AssertionResult,
+  type OptimizeEvidence,
+} from './ui-probe-assert.ts'
 
 const DEFAULT_OUT = '.scratch/ui-probe/verify'
 
@@ -64,6 +74,48 @@ function assertFreshBundle(): void {
   }
 }
 
+/**
+ * 跑一条探针、读它写出的证据、判定，返回是否通过。
+ *
+ * 两条探针的流程逐行相同（spawn → 缺文件即失败 → 解析 → 判定 → 打印），差别只有脚本名、
+ * 证据文件名与判定函数，所以抽在这里；以后再加第三条探针只需多调一次。
+ */
+function judgeProbe<T>(options: {
+  url: string
+  outDir: string
+  script: string
+  file: string
+  label: string
+  evaluate: (evidence: T) => AssertionResult
+}): boolean {
+  const probe = spawnSync(process.execPath, [options.script, options.url, options.outDir], {
+    stdio: 'inherit',
+  })
+  const evidencePath = resolve(options.outDir, options.file)
+  if (!existsSync(evidencePath)) {
+    fail(
+      `${options.label}探针未写出 ${evidencePath}（退出码 ${String(probe.status)}）：` +
+        `${options.label}可能在启动阶段就失败`,
+    )
+  }
+
+  let evidence: T
+  try {
+    evidence = JSON.parse(readFileSync(evidencePath, 'utf8')) as T
+  } catch (error) {
+    fail(`${options.file} 解析失败：${String(error)}`)
+  }
+
+  const result = options.evaluate(evidence)
+  for (const failure of result.failures) console.error(`[verify-ui] FAIL ${failure}`)
+  if (probe.status !== 0) {
+    console.error(
+      `[verify-ui] FAIL ${options.label}探针退出码 ${String(probe.status)}（见 ${options.outDir} 截图与日志）`,
+    )
+  }
+  return result.ok && probe.status === 0
+}
+
 async function main(): Promise<void> {
   const url = argValue('url') ?? process.env.DSH_UI_URL
   if (url === undefined || url.length === 0) {
@@ -97,32 +149,32 @@ async function main(): Promise<void> {
   const outDir = resolve(argValue('out') ?? `${DEFAULT_OUT}-${headSha()}`)
   console.log(`[verify-ui] 宿主 ${probeUrl.origin}，证据目录 ${outDir}`)
 
-  const probe = spawnSync(process.execPath, ['scripts/ui-optimize-probe.mjs', url, outDir], {
-    stdio: 'inherit',
+  const optimize = judgeProbe<OptimizeEvidence>({
+    url,
+    outDir,
+    script: 'scripts/ui-optimize-probe.mjs',
+    file: 'evidence.json',
+    label: '界面',
+    evaluate: evaluateOptimizeEvidence,
+  })
+  // 设置页控件形态：同一台宿主、同一个浏览器上下文配置，独立一份证据与判定。
+  const config = judgeProbe<ConfigEvidence>({
+    url,
+    outDir,
+    script: 'scripts/ui-config-probe.mjs',
+    file: 'config-evidence.json',
+    label: '配置',
+    evaluate: evaluateConfigEvidence,
   })
 
-  const evidencePath = resolve(outDir, 'evidence.json')
-  if (!existsSync(evidencePath)) {
-    fail(`探针未写出 ${evidencePath}（退出码 ${String(probe.status)}）：界面可能在启动阶段就失败`)
-  }
-
-  let evidence: OptimizeEvidence
-  try {
-    evidence = JSON.parse(readFileSync(evidencePath, 'utf8')) as OptimizeEvidence
-  } catch (error) {
-    fail(`evidence.json 解析失败：${String(error)}`)
-  }
-
-  const result = evaluateOptimizeEvidence(evidence)
-  for (const failure of result.failures) console.error(`[verify-ui] FAIL ${failure}`)
-  if (probe.status !== 0) {
-    console.error(`[verify-ui] FAIL 探针退出码 ${String(probe.status)}（见 ${outDir} 截图与日志）`)
-  }
-  if (!result.ok || probe.status !== 0) {
+  if (!optimize || !config) {
     process.exitCode = 1
     return
   }
-  console.log(`[verify-ui] PASS 关键界面行为全部成立；证据 ${evidencePath}`)
+  console.log(
+    `[verify-ui] PASS 关键界面行为与设置页控件形态全部成立；证据 ${resolve(outDir, 'evidence.json')}、` +
+      `${resolve(outDir, 'config-evidence.json')}`,
+  )
 }
 
 try {

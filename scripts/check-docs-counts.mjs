@@ -16,7 +16,7 @@
  * 不覆盖：数字本身的语义是否合理（多一道门禁是否值得）。
  */
 
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -33,6 +33,83 @@ function readOrFail(path, label) {
     console.error(`[check-docs-counts] 读不出 ${label}：${error.message}`)
     process.exit(1)
   }
+}
+
+/**
+ * 「对应规格条款」列：每一行都必须有非空第四列，且列里的每个锚点（`NN §X`、`NN FR-YY`、
+ * `NN S-YY`、`NN T-YY`）都要在对应规格文件里真实存在。
+ *
+ * 为什么补这一条：加了第四列却不校验，等于给了一个可以留空、可以写错编号的装饰位——
+ * 表看着「有索引」，实际指到不存在的条款也没人知道。这里只做机械核对（文件在、标题
+ * 或编号在），不判断「这道门禁是否真的该管这一条」，那是评审的事。
+ */
+function checkSpecClauses(table) {
+  const problems = []
+  const rows = table.split(/\r?\n/).filter((line) => line.startsWith('| `'))
+  if (rows.length === 0)
+    return ['门禁脚本表解析不出数据行（应形如 | `check-x.mjs` | … | … | 条款 |）']
+
+  for (const row of rows) {
+    // 单元格以 `|` 分隔，首尾各多一个空段，所以第 1 个数据格是 cells[1]。
+    const cells = row.split('|').map((one) => one.trim())
+    const name = cells[1] ?? ''
+    const clause = cells[cells.length - 2] ?? ''
+    if (clause === '') {
+      problems.push(`门禁脚本表「对应规格条款」列留空：${name}`)
+      continue
+    }
+    for (const anchor of parseAnchors(clause)) {
+      const target = specFileFor(anchor.num)
+      if (target === null) {
+        problems.push(
+          `${name} 的条款 ${anchor.raw} 指向不存在的规格文件 docs/spec/${anchor.num}-*.md`,
+        )
+        continue
+      }
+      const body = readOrFail(join(root, 'docs', 'spec', target.name), `docs/spec/${target.name}`)
+      const hit = anchor.section
+        ? new RegExp(`^#{2,3}\\s*${anchor.section}\\.`, 'm').test(body)
+        : body.includes(anchor.id)
+      if (!hit) {
+        problems.push(`${name} 的条款 ${anchor.raw} 在 docs/spec/${target.name} 里找不到`)
+      }
+    }
+  }
+  return problems
+}
+
+/** 从条款列里解析锚点：`01 §NFR-07`、`06 §11`、`00 S-09`、`01 FR-27`、`09 T-19`。 */
+function parseAnchors(clause) {
+  const found = []
+  for (const match of clause.matchAll(/(\d{2})\s*§\s*([0-9A-Za-z-]+)/g)) {
+    const token = match[2]
+    found.push({
+      raw: `${match[1]} §${token}`,
+      num: match[1],
+      section: /^\d+$/.test(token) ? token : null,
+      id: token,
+    })
+  }
+  for (const match of clause.matchAll(/(\d{2})\s+([A-Z]{1,4}-\d+)/g)) {
+    // `NN §FR-27` 已被上面的 § 分支收走，这里只认裸编号 `NN FR-27`。
+    const already = found.some((one) => one.raw === `${match[1]} §${match[2]}`)
+    if (already) continue
+    found.push({ raw: `${match[1]} ${match[2]}`, num: match[1], section: null, id: match[2] })
+  }
+  return found
+}
+
+/** 按两位编号找 `docs/spec/NN-*.md`。 */
+function specFileFor(num) {
+  const specDir = join(root, 'docs', 'spec')
+  let names
+  try {
+    names = readdirSync(specDir)
+  } catch {
+    return null
+  }
+  const hit = names.find((one) => one.startsWith(`${num}-`) && one.endsWith('.md'))
+  return hit === undefined ? null : { name: hit }
 }
 
 function main() {
@@ -104,6 +181,7 @@ function main() {
     for (const name of gateNames) {
       if (!table.includes(name)) problems.push(`门禁脚本表没列出 ${name}`)
     }
+    problems.push(...checkSpecClauses(table))
   }
 
   if (problems.length > 0) {
