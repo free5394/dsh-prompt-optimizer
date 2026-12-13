@@ -1,9 +1,14 @@
 #!/usr/bin/env -S node --import tsx
 /**
- * 真实宿主界面验收的强制入口：跑 `ui-optimize-probe`，再用 `ui-probe-assert` 判定证据。
+ * 真实宿主界面验收的强制入口：跑 `ui-optimize-probe` 与 `ui-config-probe`，再用
+ * `ui-probe-assert` / `ui-config-assert` 判定证据。
  *
  * 探针本身只记录；退出码由本脚本决定——证据有一条不成立就以 1 退出，避免「脚本跑完
  * 了、JSON 里全是 false、CI/人却都以为过了」。
+ *
+ * 为什么两条探针都在这里：`ui-config-probe` 早就存在，但只写 JSON、没有断言，设置页
+ * 控件形态（06 §11：默认模板下拉、两个数字字段「滑块 + 数字输入」）改回文本框时
+ * `verify:full` 与 `verify:ui` 全绿。只记录不判定等于没验。
  *
  * 用法：DSH_UI_URL=http://127.0.0.1:3099/?token=... node --import tsx scripts/verify-ui.ts
  *       node --import tsx scripts/verify-ui.ts --url=<url> [--out=<dir>]
@@ -13,6 +18,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 
+import { evaluateConfigEvidence, type ConfigEvidence } from './ui-config-assert.ts'
 import { evaluateOptimizeEvidence, type OptimizeEvidence } from './ui-probe-assert.ts'
 
 const DEFAULT_OUT = '.scratch/ui-probe/verify'
@@ -97,6 +103,8 @@ async function main(): Promise<void> {
   const outDir = resolve(argValue('out') ?? `${DEFAULT_OUT}-${headSha()}`)
   console.log(`[verify-ui] 宿主 ${probeUrl.origin}，证据目录 ${outDir}`)
 
+  let failed = false
+
   const probe = spawnSync(process.execPath, ['scripts/ui-optimize-probe.mjs', url, outDir], {
     stdio: 'inherit',
   })
@@ -118,11 +126,42 @@ async function main(): Promise<void> {
   if (probe.status !== 0) {
     console.error(`[verify-ui] FAIL 探针退出码 ${String(probe.status)}（见 ${outDir} 截图与日志）`)
   }
-  if (!result.ok || probe.status !== 0) {
+  if (!result.ok || probe.status !== 0) failed = true
+
+  // 设置页控件形态：同一台宿主、同一个浏览器上下文配置，独立一份证据与判定。
+  const configProbe = spawnSync(process.execPath, ['scripts/ui-config-probe.mjs', url, outDir], {
+    stdio: 'inherit',
+  })
+  const configPath = resolve(outDir, 'config-evidence.json')
+  if (!existsSync(configPath)) {
+    fail(
+      `配置探针未写出 ${configPath}（退出码 ${String(configProbe.status)}）：设置页可能在打开阶段就失败`,
+    )
+  }
+
+  let configEvidence: ConfigEvidence
+  try {
+    configEvidence = JSON.parse(readFileSync(configPath, 'utf8')) as ConfigEvidence
+  } catch (error) {
+    fail(`config-evidence.json 解析失败：${String(error)}`)
+  }
+
+  const configResult = evaluateConfigEvidence(configEvidence)
+  for (const failure of configResult.failures) console.error(`[verify-ui] FAIL ${failure}`)
+  if (configProbe.status !== 0) {
+    console.error(
+      `[verify-ui] FAIL 配置探针退出码 ${String(configProbe.status)}（见 ${outDir} 截图与日志）`,
+    )
+  }
+  if (!configResult.ok || configProbe.status !== 0) failed = true
+
+  if (failed) {
     process.exitCode = 1
     return
   }
-  console.log(`[verify-ui] PASS 关键界面行为全部成立；证据 ${evidencePath}`)
+  console.log(
+    `[verify-ui] PASS 关键界面行为与设置页控件形态全部成立；证据 ${evidencePath}、${configPath}`,
+  )
 }
 
 try {

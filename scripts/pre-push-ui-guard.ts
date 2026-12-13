@@ -50,7 +50,7 @@ const uiFiles = diff
       one.length > 0 &&
       (one.startsWith('src/client/') ||
         one.startsWith('scripts/ui-') ||
-        one === 'test/ui-probe-assert.test.ts'),
+        one.startsWith('test/ui-')),
   )
 
 if (uiFiles.length === 0) {
