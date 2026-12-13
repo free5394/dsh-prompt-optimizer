@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 
+import type { TemplateSummary } from '../shared/api.ts'
 import type { PromptOptimizerConfig } from '../shared/config.ts'
+import { fetchTemplates } from './api.ts'
 import {
   configFromValues,
   decideSync,
@@ -10,6 +12,7 @@ import {
   type Draft,
   type ValidationIssue,
 } from './config-ops.ts'
+import { groupTemplates, templateName, uiLanguage } from './template-groups.ts'
 import type { ConfigFormHandle, LocalizedSlotProps } from './types.ts'
 
 /**
@@ -34,11 +37,19 @@ const noopSubscribe = (): (() => void) => () => {}
 
 const getUnavailableSnapshot = (): typeof UNAVAILABLE_SNAPSHOT => UNAVAILABLE_SNAPSHOT
 
+/** 模板清单提供者：默认走真实请求，测试注入固定清单覆盖三态。 */
+export type TemplateListProvider = () => Promise<readonly TemplateSummary[]>
+
+/** 默认提供者：复用卡片已有的模板清单请求（同接口、同 `Accept-Language` 口径）。 */
+const fetchTemplateList: TemplateListProvider = async () => (await fetchTemplates()).templates
+
 export interface ConfigFormProps extends LocalizedSlotProps {
   readonly form?: ConfigFormHandle<PromptOptimizerConfig>
+  /** 模板清单来源；缺省走真实请求。 */
+  readonly templates?: TemplateListProvider
 }
 
-export function ConfigForm({ form, t }: ConfigFormProps) {
+export function ConfigForm({ form, t, templates }: ConfigFormProps) {
   const translate = t ?? ((key: string) => key)
   const store = useMemo(
     () =>
@@ -64,6 +75,11 @@ export function ConfigForm({ form, t }: ConfigFormProps) {
   const submitted = useRef<Record<string, unknown> | undefined>(undefined)
   const draftRef = useRef<Draft | undefined>(undefined)
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  /** 模板清单：`undefined` 表示尚未拿到；`failed` 与空清单都降级为文本输入。 */
+  const [templateList, setTemplateList] = useState<readonly TemplateSummary[] | undefined>(
+    undefined,
+  )
+  const [templateState, setTemplateState] = useState<'loading' | 'ready' | 'failed'>('loading')
 
   const clearNoticeTimer = (): void => {
     if (noticeTimer.current !== undefined) {
@@ -85,6 +101,29 @@ export function ConfigForm({ form, t }: ConfigFormProps) {
   useEffect(() => {
     draftRef.current = draft
   }, [draft])
+
+  // 模板清单只取一次：设置页复用卡片同一条接口，不跨会话缓存。
+  // 取不到（失败或空清单）时下拉降级为文本输入，字段仍可保存。
+  useEffect(() => {
+    let cancelled = false
+    const load = templates ?? fetchTemplateList
+    setTemplateState('loading')
+    void load().then(
+      (items) => {
+        if (cancelled) return
+        setTemplateList(items)
+        setTemplateState(items.length === 0 ? 'failed' : 'ready')
+      },
+      () => {
+        if (cancelled) return
+        setTemplateList(undefined)
+        setTemplateState('failed')
+      },
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [templates])
 
   useEffect(() => {
     const incoming = snapshot.value
@@ -118,6 +157,10 @@ export function ConfigForm({ form, t }: ConfigFormProps) {
   }
 
   const disabled = !snapshot.writable || status === 'saving'
+  const language = uiLanguage()
+  const templateGroups = templateList === undefined ? [] : groupTemplates(templateList, language)
+  /** 下拉可用条件：清单拿到且非空；否则降级文本输入。 */
+  const templateSelectable = templateState === 'ready' && templateGroups.length > 0
 
   const describeIssue = (issue: ValidationIssue): string => {
     if (issue.key === 'config.required') {
@@ -202,6 +245,24 @@ export function ConfigForm({ form, t }: ConfigFormProps) {
           const hintId = `${id}-hint`
           const label = translate(`config.field.${field.key}`)
           const hint = translate(`config.hint.${field.key}`)
+          if (field.kind === 'text') {
+            return (
+              <div className="dsh-po-config__field" key={field.key}>
+                <label htmlFor={id}>{label}</label>
+                <input
+                  id={id}
+                  type="text"
+                  value={String(draft[field.key] ?? '')}
+                  disabled={disabled}
+                  aria-describedby={hintId}
+                  onChange={(event) => update(field.key, event.target.value)}
+                />
+                <p className="dsh-po-config__hint" id={hintId}>
+                  {hint}
+                </p>
+              </div>
+            )
+          }
           if (field.kind === 'toggle') {
             return (
               <div className="dsh-po-config__field dsh-po-config__field--toggle" key={field.key}>
@@ -220,24 +281,108 @@ export function ConfigForm({ form, t }: ConfigFormProps) {
               </div>
             )
           }
-          return (
-            <div className="dsh-po-config__field" key={field.key}>
-              <label htmlFor={id}>{label}</label>
-              <input
-                id={id}
-                type={field.kind === 'number' ? 'number' : 'text'}
-                value={String(draft[field.key] ?? '')}
-                min={field.min}
-                max={field.max}
-                disabled={disabled}
-                aria-describedby={hintId}
-                onChange={(event) => update(field.key, event.target.value)}
-              />
-              <p className="dsh-po-config__hint" id={hintId}>
-                {hint}
-              </p>
-            </div>
-          )
+          if (field.kind === 'template') {
+            const current = String(draft[field.key] ?? '')
+            // 当前值不在清单里（模板被删或清单降级后残留）时补一个同值临时项，
+            // 否则下拉会把已保存的值显示成第一项。
+            const missing =
+              templateSelectable &&
+              current !== '' &&
+              !templateGroups.some((group) => group.items.some((item) => item.id === current))
+            if (templateSelectable) {
+              return (
+                <div className="dsh-po-config__field" key={field.key}>
+                  <label htmlFor={id}>{label}</label>
+                  <select
+                    className="dsh-po-select"
+                    id={id}
+                    value={current}
+                    disabled={disabled}
+                    aria-describedby={hintId}
+                    onChange={(event) => update(field.key, event.target.value)}
+                  >
+                    {missing && <option value={current}>{current}</option>}
+                    {templateGroups.map((group) => (
+                      <optgroup key={group.labelKey} label={translate(group.labelKey)}>
+                        {group.items.map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {templateName(item, language)}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                  </select>
+                  <p className="dsh-po-config__hint" id={hintId}>
+                    {hint}
+                  </p>
+                </div>
+              )
+            }
+            // 降级：清单加载中/失败/为空时退回文本输入，降级状态在字段说明里可见。
+            return (
+              <div className="dsh-po-config__field" key={field.key}>
+                <label htmlFor={id}>{label}</label>
+                <input
+                  id={id}
+                  type="text"
+                  value={current}
+                  disabled={disabled}
+                  aria-describedby={hintId}
+                  onChange={(event) => update(field.key, event.target.value)}
+                />
+                <p className="dsh-po-config__hint" id={hintId}>
+                  {translate(
+                    templateState === 'loading'
+                      ? 'config.templateLoading'
+                      : 'config.templateUnavailable',
+                  )}
+                </p>
+              </div>
+            )
+          }
+          if (field.kind === 'number') {
+            const min = field.min ?? 0
+            const max = field.max ?? 0
+            const raw = String(draft[field.key] ?? '')
+            const parsed = Number(raw)
+            // 滑块只接受范围内的值；草稿越界或为空时滑块停在最近的边界，
+            // 但不改写草稿——越界仍由 `parseDraft` 统一拒绝保存。
+            const sliderValue =
+              Number.isFinite(parsed) && raw !== '' ? Math.min(Math.max(parsed, min), max) : min
+            return (
+              <div className="dsh-po-config__field" key={field.key}>
+                <label htmlFor={id}>{label}</label>
+                <div className="dsh-po-config__number">
+                  <input
+                    className="dsh-po-config__slider"
+                    type="range"
+                    aria-label={label}
+                    min={min}
+                    max={max}
+                    step={1}
+                    value={sliderValue}
+                    disabled={disabled}
+                    onChange={(event) => update(field.key, event.target.value)}
+                  />
+                  <input
+                    id={id}
+                    className="dsh-po-config__number-input"
+                    type="number"
+                    value={raw}
+                    min={min}
+                    max={max}
+                    step={1}
+                    disabled={disabled}
+                    aria-describedby={hintId}
+                    onChange={(event) => update(field.key, event.target.value)}
+                  />
+                </div>
+                <p className="dsh-po-config__hint" id={hintId}>
+                  {hint}
+                </p>
+              </div>
+            )
+          }
         })}
       </div>
       <div className="dsh-po-config__actions">

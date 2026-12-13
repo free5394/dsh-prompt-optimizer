@@ -6,6 +6,7 @@
  */
 
 import { ConfigForm } from './ConfigForm.tsx'
+import { fetchTemplates } from './api.ts'
 import { EntryButton } from './EntryButton.tsx'
 import { EN, NS, translator, ZH } from './locale.ts'
 import { STYLES, STYLE_ELEMENT_ID } from './styles.ts'
@@ -116,7 +117,11 @@ export function apply(ctx: ClientContext): void {
               name: 'plugins.bundle.config',
               key: 'dsh-prompt-optimizer',
               locale: NS,
-              inject: () => ({ form: configForms.get('dsh-prompt-optimizer') }),
+              inject: () => ({
+                form: configForms.get('dsh-prompt-optimizer'),
+                // 设置页下拉复用卡片同一条模板清单接口（06-ui §11）。
+                templates: async () => (await fetchTemplates()).templates,
+              }),
             },
             ConfigForm,
           ),

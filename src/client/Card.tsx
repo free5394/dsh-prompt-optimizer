@@ -31,6 +31,7 @@ import { charCount } from '../shared/text.ts'
 import { ApiFailure, fetchTemplates, runOptimize } from './api.ts'
 import { computeLayout, type CardLayout } from './card-layout.ts'
 import { ResultActions, type ResultAction } from './ResultActions.tsx'
+import { groupTemplates, templateName, uiLanguage } from './template-groups.ts'
 import type { InputActions, InputState, SnapshotSelectorHook, Translate } from './types.ts'
 
 /** 宿主设置页路径；缺少模型时从错误卡片跳转到这里。 */
@@ -56,20 +57,6 @@ export interface CardProps {
   /** 首次打开卡片时的倒计时秒数；0 表示立即开始。 */
   readonly countdownSeconds: number
   readonly onClose: () => void
-}
-
-/** 模板显示名。 */
-function templateName(template: TemplateSummary, language: 'zh' | 'en'): string {
-  return template.name[language] ?? template.name.zh
-}
-
-/** 当前界面语言；宿主切换语言时重新挂载卡片即可刷新。 */
-function uiLanguage(): 'zh' | 'en' {
-  const lang =
-    typeof document === 'undefined'
-      ? 'zh'
-      : document.documentElement.lang || navigator.language || 'zh'
-  return /^zh/i.test(lang) ? 'zh' : 'en'
 }
 
 /** 唯一迭代模板的内置 id；自定义 `iterate` 模板本期不参与选择（需求 §2.2、§5.2）。 */
@@ -111,7 +98,6 @@ export function Card(props: CardProps) {
   // 初始 id 与硬编码的 user 模式抢先发请求（03-data-model §2 的回退也就失效）。
   const [templatesSettled, setTemplatesSettled] = useState(false)
   const [templatesErrors, setTemplatesErrors] = useState<readonly TemplateLoadError[]>([])
-  const [templateDirMissing, setTemplateDirMissing] = useState(false)
   const [copied, setCopied] = useState(false)
   // 替换未能写回时给出的原因：草稿已变化（用户取消确认）或写入本身失败。
   const [replaceNotice, setReplaceNotice] = useState<'changed' | 'failed' | null>(null)
@@ -125,7 +111,16 @@ export function Card(props: CardProps) {
   const [historySelection, setHistorySelection] = useState<Record<string, string>>({})
   const [clock, setClock] = useState(() => Date.now())
   const [language] = useState<'zh' | 'en'>(uiLanguage)
+  // 内容高度（含头部/底部与主体内边距）：运行期据此给卡片显式高度，让增高与回落
+  // 都走一段短过渡（06 §8）；测量失败或环境无布局（jsdom）时保持 null，退回 max-height。
+  const [contentHeight, setContentHeight] = useState<number | null>(null)
+  // 首次量到高度后下一帧才开启过渡：挂载瞬间不该有动画，只有运行期变化才平滑。
+  const [heightAnimated, setHeightAnimated] = useState(false)
+  const heightAnimatedRef = useRef(false)
   const cardRef = useRef<HTMLDivElement>(null)
+  const headerRef = useRef<HTMLDivElement>(null)
+  const bodyRef = useRef<HTMLDivElement>(null)
+  const footerRef = useRef<HTMLDivElement>(null)
   const resultRef = useRef<HTMLPreElement>(null)
   const iteratePanelRef = useRef<HTMLDivElement>(null)
   const iterateDirectionRef = useRef<HTMLTextAreaElement>(null)
@@ -165,6 +160,29 @@ export function Card(props: CardProps) {
   /** 视口或布局变化时重算位置。 */
   const relayout = useCallback(() => setLayout(computeLayout(anchor)), [anchor])
 
+  /**
+   * 量一次「头部 + 主体内容 + 底部」的自然高度，作为卡片显式高度的依据。
+   *
+   * 量的是主体内部内容容器的 `scrollHeight`：主体自己带 `overflow: auto`，
+   * 一旦卡片被 `maxHeight` 夹住，`offsetHeight` 只会返回夹后的值，量不出真实高度。
+   * 观测对象同样是内容容器而不是卡片根节点，否则会形成
+   * 「改高度 → 触发观测 → 再改高度」的回环。量不到（无布局环境、高度为 0）时
+   * 置 null，退回 `max-height` 的老行为。
+   */
+  const measureHeight = useCallback(() => {
+    const header = headerRef.current
+    const body = bodyRef.current
+    const footer = footerRef.current
+    if (header === null || body === null || footer === null) return
+    const total = header.offsetHeight + body.scrollHeight + footer.offsetHeight
+    setContentHeight(total > 0 ? total : null)
+    // 首帧量到的是挂载高度，不该有动画；此后的变化才开启过渡。
+    if (total > 0 && !heightAnimatedRef.current) {
+      heightAnimatedRef.current = true
+      setHeightAnimated(true)
+    }
+  }, [])
+
   useLayoutEffect(() => {
     relayout()
     window.addEventListener('resize', relayout)
@@ -179,6 +197,27 @@ export function Card(props: CardProps) {
       observer?.disconnect()
     }
   }, [anchor, relayout])
+
+  /**
+   * 内容高度变化后重算卡片显式高度（06 §8：高度过渡只跟随内容变化）。
+   *
+   * 主体自己带 `overflow: auto`，被 `maxHeight` 夹住时它的边框盒尺寸恒定，
+   * 观测主体只会漏掉内容继续增长的场景；所以观测主体的每个直接子节点，
+   * 并在阶段切换时重建观测（子节点集合随阶段变化）。
+   */
+  useLayoutEffect(() => {
+    measureHeight()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measureHeight)
+    const body = bodyRef.current
+    if (body !== null) {
+      for (const child of Array.from(body.children)) observer.observe(child)
+    }
+    for (const node of [headerRef.current, footerRef.current]) {
+      if (node !== null) observer.observe(node)
+    }
+    return () => observer.disconnect()
+  }, [measureHeight, state.phase])
 
   // 流式结果增长时始终停在底部（06-ui §4）。
   useEffect(() => {
@@ -195,7 +234,6 @@ export function Card(props: CardProps) {
       .then((body) => {
         dispatch({ type: 'templates', templates: body.templates })
         setTemplatesErrors(body.errors)
-        setTemplateDirMissing(!body.templateDirExists)
         setState((current) => {
           // 命中清单时也要校正模式：配置可能指向 system 模板，而初态固定 user。
           const selected = body.templates.find((item) => item.id === current.templateId)
@@ -539,26 +577,12 @@ export function Card(props: CardProps) {
     dispatch({ type: 'replaced', at: Date.now() })
   }, [canSetDraft, dispatch, state, writeBack])
 
-  const currentTemplate = useMemo(
-    () => state.templates.find((item) => item.id === state.templateId),
-    [state.templateId, state.templates],
-  )
   const grouped = useMemo(() => {
-    // 06 §9：组内内置在前、用户在后，同组按当前界面语言的名称升序。
-    const order = (items: readonly TemplateSummary[]): TemplateSummary[] =>
-      [...items].sort((a, b) => {
-        if (a.builtin !== b.builtin) return a.builtin ? -1 : 1
-        return templateName(a, language).localeCompare(
-          templateName(b, language),
-          language === 'zh' ? 'zh-Hans-CN' : 'en',
-        )
-      })
-    const user = order(state.templates.filter((item) => item.mode === 'user'))
-    const system = order(state.templates.filter((item) => item.mode === 'system'))
-    return [
-      { label: t('template.group.user'), items: user },
-      { label: t('template.group.system'), items: system },
-    ].filter((group) => group.items.length > 0)
+    // 分组与排序口径与设置页下拉共用一份实现（06 §9/§11）。
+    return groupTemplates(state.templates, language).map((group) => ({
+      label: t(group.labelKey),
+      items: group.items,
+    }))
   }, [state.templates, t, language])
   const version = selectedVersion(state)
   // 当前组：标题与参数都取自组快照，不读输入框里可能已被改动的模板与方向。
@@ -613,9 +637,14 @@ export function Card(props: CardProps) {
       </pre>
     </details>
   )
+  /**
+   * 运行期唯一状态文案（06 §3/§4）：停止中 → 8 秒未出首字 → 尚无内容 → 已有内容，
+   * 按优先级互斥取一，只出现在结果区的状态位里。
+   */
   const statusText = (): string => {
     if (state.phase === 'stopping') return t('state.stopping')
     if (stillGenerating) return t('state.stillGenerating')
+    if (state.streamBuffer.length === 0) return t('state.waiting')
     return t('state.running')
   }
 
@@ -720,6 +749,9 @@ export function Card(props: CardProps) {
     left: layout.left,
     width: layout.width,
     maxHeight: layout.maxHeight,
+    // 量到自然高度就用显式 height：高度变化才有可过渡的两端（06 §8）；
+    // 量不到时保持 maxHeight 的自适应，不写死高度。
+    ...(contentHeight === null ? {} : { height: contentHeight }),
     ...(layout.bottom === undefined ? {} : { bottom: layout.bottom }),
     ...(layout.top === undefined ? {} : { top: layout.top }),
   }
@@ -840,36 +872,36 @@ export function Card(props: CardProps) {
                   {t('history.restore')}
                 </button>
               </div>
-              <div
-                className="dsh-po-versions"
-                role="group"
-                aria-label={t('version.groupLabel')}
-                data-dsh-po-versions=""
-              >
-                {item.versions.map((entry) => (
-                  <button
-                    key={entry.id}
-                    type="button"
-                    className={
-                      entry.id === selected
-                        ? 'dsh-po-version dsh-po-version--active'
-                        : 'dsh-po-version'
-                    }
-                    aria-pressed={entry.id === selected}
-                    onClick={() => {
-                      setHistorySelection((current) => ({
-                        ...current,
-                        [item.id]: entry.id,
-                      }))
-                    }}
-                  >
-                    {t('version.label', { n: entry.version })}
-                  </button>
-                ))}
-              </div>
-              <p className="dsh-po-card__hint">
-                {t('history.versionCount', { count: item.versions.length })}
-              </p>
+              {/* 06 §4：版本条与当前组同口径，≥2 个版本才出现。 */}
+              {item.versions.length > 1 ? (
+                <div
+                  className="dsh-po-versions"
+                  role="group"
+                  aria-label={t('version.groupLabel')}
+                  data-dsh-po-versions=""
+                >
+                  {item.versions.map((entry) => (
+                    <button
+                      key={entry.id}
+                      type="button"
+                      className={
+                        entry.id === selected
+                          ? 'dsh-po-version dsh-po-version--active'
+                          : 'dsh-po-version'
+                      }
+                      aria-pressed={entry.id === selected}
+                      onClick={() => {
+                        setHistorySelection((current) => ({
+                          ...current,
+                          [item.id]: entry.id,
+                        }))
+                      }}
+                    >
+                      {t('version.label', { n: entry.version })}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
               <pre className="dsh-po-preview" data-dsh-po-result="">
                 {selectedText ?? ''}
               </pre>
@@ -928,7 +960,7 @@ export function Card(props: CardProps) {
       <div className="dsh-po-backdrop" data-dsh-po-backdrop="" onClick={close} />
       <div
         ref={cardRef}
-        className="dsh-po-card"
+        className={heightAnimated ? 'dsh-po-card dsh-po-card--height-anim' : 'dsh-po-card'}
         data-dsh-po-card=""
         role="dialog"
         aria-modal="true"
@@ -937,7 +969,7 @@ export function Card(props: CardProps) {
         style={cardStyle}
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="dsh-po-card__header">
+        <div ref={headerRef} className="dsh-po-card__header">
           <span className="dsh-po-card__title" data-dsh-po-card-title="">
             {t('card.title')}
           </span>
@@ -951,7 +983,7 @@ export function Card(props: CardProps) {
             ×
           </button>
         </div>
-        <div className="dsh-po-card__body">
+        <div ref={bodyRef} className="dsh-po-card__body">
           <div className="dsh-po-card__section">
             <label className="dsh-po-card__label" htmlFor="dsh-po-template">
               {t('template.label')}
@@ -974,22 +1006,14 @@ export function Card(props: CardProps) {
                 <optgroup key={item.label} label={item.label}>
                   {item.items.map((template) => (
                     <option key={template.id} value={template.id}>
-                      {templateName(template, language)}
+                      {item.label} · {templateName(template, language)}
                       {template.builtin ? '' : ` · ${t('template.custom')}`}
                     </option>
                   ))}
                 </optgroup>
               ))}
             </select>
-            {currentTemplate !== undefined ? (
-              <p className="dsh-po-card__hint">
-                {currentTemplate.description[language] ?? currentTemplate.description.zh}
-              </p>
-            ) : null}
             {templatesFailed ? <p className="dsh-po-error-text">{t('error.templates')}</p> : null}
-            {templateDirMissing ? (
-              <p className="dsh-po-card__hint">{t('template.dirMissing')}</p>
-            ) : null}
             {templatesErrors.map((error, index) => (
               <p key={`${error.file}:${String(index)}`} className="dsh-po-error-text">
                 {t('template.skipped', { file: error.file, message: error.message })}
@@ -1029,9 +1053,6 @@ export function Card(props: CardProps) {
               <div className="dsh-po-group-title" data-dsh-po-group-title="">
                 {/* 新建组用 pendingGroupNumber；iterate 追加版本不建组，用当前组号。 */}
                 <span>{t('state.runningGroup', { n: runningGroupNumber })}</span>
-                <span className="dsh-po-status" data-dsh-po-status="running">
-                  {statusText()}
-                </span>
               </div>
               {/* new-group 运行期旧当前组原地不动（#64）：仍渲染在「当前」位，不搬进历史。 */}
               {pendingNewGroup ? heldCurrentGroup() : disabledVersionBar()}
@@ -1041,8 +1062,12 @@ export function Card(props: CardProps) {
                 aria-live="polite"
                 data-dsh-po-result=""
               >
-                {preview.length > 0 ? preview : t('state.waiting')}
+                {preview}
               </pre>
+              {/* 06 §3/§4：运行期唯一状态位，长在结果区上，文案按优先级互斥取一。 */}
+              <p className="dsh-po-status" data-dsh-po-status="running">
+                {statusText()}
+              </p>
               {hasHistory ? generatingHistory() : null}
             </div>
           ) : null}
@@ -1287,7 +1312,7 @@ export function Card(props: CardProps) {
             : null}
         </div>
         {/* 底部不设【关闭】：关闭只走头部 X / Esc / 点卡片外 / 再点入口（FR-02、AC-51）。 */}
-        <div className="dsh-po-card__footer" data-dsh-po-footer="">
+        <div ref={footerRef} className="dsh-po-card__footer" data-dsh-po-footer="">
           {footerActions()}
         </div>
       </div>

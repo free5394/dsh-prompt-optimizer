@@ -69,6 +69,17 @@ export const STYLES = `
 .dsh-po-card:focus {
   outline: none;
 }
+/* 高度过渡只在量到自然高度后开启（见 Card.tsx 的 heightAnimated）：挂载首帧不动，
+  运行期内容增减才平滑，120ms 低于 06 §8 的 150ms 上限。 */
+.dsh-po-card--height-anim {
+  transition: height 120ms ease;
+}
+/* 用户要求减少动态效果时把时长归零：保留 height 过渡声明，只去掉动画本身。 */
+@media (prefers-reduced-motion: reduce) {
+  .dsh-po-card--height-anim {
+    transition-duration: 0s;
+  }
+}
 .dsh-po-card__header {
   display: flex;
   align-items: center;
@@ -142,7 +153,7 @@ export const STYLES = `
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: flex-end;
   gap: 8px;
   padding: 10px 16px;
   border-top: 1px solid var(--dsw-alias-border-l1);
@@ -227,6 +238,30 @@ export const STYLES = `
   background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-primary);
   font: inherit;
+}
+.dsh-po-config__field select {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+}
+.dsh-po-config__number {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dsh-po-config__field input[type='range'] {
+  flex: 1 1 auto;
+  min-width: 0;
+  accent-color: var(--dsw-alias-button-primary-fill);
+}
+.dsh-po-config__field input.dsh-po-config__number-input {
+  flex: 0 0 88px;
+  width: 88px;
 }
 .dsh-po-config__field input:focus-visible {
   border-color: var(--dsw-alias-border-l1);

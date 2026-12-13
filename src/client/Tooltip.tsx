@@ -15,10 +15,12 @@ export interface TooltipProps {
   readonly anchor: HTMLElement | null
   /** 是否可见。 */
   readonly visible: boolean
+  /** 浮层元素 id；供 `aria-describedby` 指向。 */
+  readonly id?: string
 }
 
 /** 锚点上方 6px 的浮层。 */
-export function Tooltip({ label, anchor, visible }: TooltipProps) {
+export function Tooltip({ label, anchor, visible, id }: TooltipProps) {
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
 
   useLayoutEffect(() => {
@@ -38,6 +40,7 @@ export function Tooltip({ label, anchor, visible }: TooltipProps) {
   return createPortal(
     <div
       className="dsh-po-tooltip"
+      id={id}
       role="tooltip"
       data-dsh-po-tooltip=""
       style={{ left: position.left, top: position.top, transform: 'translateY(-100%)' }}
