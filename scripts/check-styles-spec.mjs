@@ -25,6 +25,14 @@
  * - 含 `${...}` 的行由拼接决定，静态判不了，逐行跳过并计数，不让一行插值废掉整份检查。
  * - 找不到 `const STYLES = \`` 锚点时直接报错——那是检查已经断开，不能当成放行。
  *
+ * 第四条约束（2026-12-13 补）：§8 给 `height` 过渡开了例外，同一句里也要求
+ * `prefers-reduced-motion: reduce` 下不加过渡。例外条款写在规格里、守卫却没跟上，
+ * 就是「规格登记了例外、门禁当没看见」——删掉整个 reduce 块，`verify:full` 曾经全绿。
+ * 判定：出现 `transition: height …` 的选择器，必须在
+ * `@media (prefers-reduced-motion: reduce)` 块内对**同一选择器**把过渡时长归零
+ * （`transition-duration: 0s`、`transition: height 0s`、`transition: none` 均可）。
+ * 只比「reduce 块里有没有任何归零声明」会放过「归零了 opacity 却留着 height」。
+ *
  * 不覆盖：其它文件里的内联样式、宿主主题 token 之外的颜色写法（`rgb()` 等，规格只说
  * 十六进制，但真写了再补）。
  */
@@ -125,15 +133,19 @@ function stripNoise(text) {
 }
 
 /**
- * 把一段 CSS 正文切成声明，保留每条声明的起始行号。
+ * 把一段 CSS 正文切成声明，保留每条声明的起始行号与外层选择器/at-rule 栈。
  *
- * 以 `;`、`{`、`}` 为边界切段，段落在块内（深度 ≥ 1）且形如 `属性: 值` 才算声明：
+ * 以 `;`、`{`、`}`、换行为边界切段，段落在块内（栈非空）且形如 `属性: 值` 才算声明：
  * 选择器行看着也像 `属性: 值`，只看冒号会把 `.dsh-po-details > summary` 当成声明。
  * 选择器跨多行时，声明要等 `{` 之后才成立；行号取该段第一行非空文字所在行。
+ *
+ * `preludes` 是外层块的前导文本栈（由外到内），选择器与 `@media` 条件都在里面——
+ * reduce-motion 例外判定需要知道「这条 `transition-duration: 0s` 在哪个媒体查询下、
+ * 作用于哪个选择器」，只留行号判不出来。
  */
 function declarations(css) {
   const result = []
-  let depth = 0
+  const stack = []
   let chunk = ''
   let chunkLine = 0
   for (const { line, text } of css) {
@@ -141,14 +153,25 @@ function declarations(css) {
     const cleaned = stripNoise(text)
     for (let i = 0; i <= cleaned.length; i += 1) {
       const char = i === cleaned.length ? '\n' : cleaned[i]
-      if (char === '{' || char === '}' || char === ';' || char === '\n') {
-        if (depth > 0 && chunk.trim() !== '' && chunk.includes(':')) {
-          result.push({ line: chunkLine, text: chunk })
+      if (char === '{') {
+        stack.push(chunk.trim())
+        chunk = ''
+        chunkLine = 0
+        continue
+      }
+      if (char === '}') {
+        stack.pop()
+        chunk = ''
+        chunkLine = 0
+        continue
+      }
+      if (char === ';' || char === '\n') {
+        const body = chunk.trim()
+        if (stack.length > 0 && body !== '' && body.includes(':')) {
+          result.push({ line: chunkLine, text: body, preludes: [...stack] })
         }
         chunk = ''
         chunkLine = 0
-        if (char === '{') depth += 1
-        else if (char === '}') depth = Math.max(0, depth - 1)
         continue
       }
       if (chunkLine === 0 && char.trim() !== '') chunkLine = line
@@ -158,9 +181,33 @@ function declarations(css) {
   return result
 }
 
+/** 声明所属的选择器：preludes 里最内层那条非 at-rule 前导文本。 */
+function selectorOf(preludes) {
+  for (let i = preludes.length - 1; i >= 0; i -= 1) {
+    if (!preludes[i].startsWith('@')) return preludes[i]
+  }
+  return ''
+}
+
+/** 声明是否落在 `@media (prefers-reduced-motion: reduce)` 块内。 */
+function underReducedMotion(preludes) {
+  return preludes.some(
+    (one) => one.startsWith('@media') && /prefers-reduced-motion\s*:\s*reduce/.test(one),
+  )
+}
+
+/** 值的所有时长都是 0，或整段就是 `none`——两种写法都等于「没有动画」。 */
+function isZeroDuration(value) {
+  const trimmed = value.trim()
+  if (trimmed === 'none') return true
+  const durations = [...trimmed.matchAll(/(\d*\.?\d+)(ms|s)\b/g)]
+  return durations.length > 0 && durations.every((match) => Number(match[1]) === 0)
+}
+
 function splitDeclaration(text) {
   // 值里常有 `var(--dsw-alias-…)` 这类带冒号的可选回退，属性名只在第一个冒号之前。
-  const index = text.search(/:\s/)
+  // 选择器已经在 `{` 处被收进 preludes，不会走到这里，所以第一个冒号就是属性分隔符。
+  const index = text.indexOf(':')
   if (index < 0) return undefined
   return { property: text.slice(0, index).trim(), value: text.slice(index + 1).trim() }
 }
@@ -210,12 +257,29 @@ function main() {
   const css = readStyleLines(source, 'check-styles-spec')
 
   const problems = []
+  const all = declarations(css)
   let checked = 0
-  for (const { line, text } of declarations(css)) {
+  /** 需要 reduce 兜底的选择器 → 首次出现 `height` 过渡的行号。 */
+  const heightTransitions = new Map()
+  /** 在 reduce 块里把过渡归零的选择器。 */
+  const reducedSelectors = new Set()
+
+  for (const { line, text, preludes } of all) {
     const declaration = splitDeclaration(text)
     if (declaration === undefined) continue
     const { property, value } = declaration
     checked += 1
+
+    if (underReducedMotion(preludes)) {
+      // reduce 块内的归零声明：记下选择器，供「height 过渡有没有兜底」判定。
+      if (
+        /^transition(?:-duration)?$/.test(property) &&
+        isZeroDuration(value) &&
+        selectorOf(preludes) !== ''
+      ) {
+        reducedSelectors.add(selectorOf(preludes))
+      }
+    }
 
     if (COLOR_PROPERTIES.test(property) && /#[0-9a-fA-F]{3,8}\b/.test(value)) {
       problems.push(`第 ${line} 行硬编码色值：${property}: ${value}（改用 --dsw-alias-* token）`)
@@ -245,6 +309,17 @@ function main() {
               '（§8 动画仅用于淡入淡出与按钮回显）',
           )
         }
+        // 非零时长的 height 过渡要在 reduce 下归零，记下它的选择器。
+        if (
+          !underReducedMotion(preludes) &&
+          longestPrefixHit(name, ['height']) !== undefined &&
+          maxDurationMs(part) > 0
+        ) {
+          const selector = selectorOf(preludes)
+          if (selector !== '' && !heightTransitions.has(selector)) {
+            heightTransitions.set(selector, line)
+          }
+        }
       }
       const duration = maxDurationMs(part)
       if (duration > MAX_ANIMATION_MS) {
@@ -255,6 +330,16 @@ function main() {
     }
   }
 
+  // §8 的 height 例外自带 reduce 前提：开了高度过渡却没在 reduce 下归零，例外不成立。
+  for (const [selector, line] of heightTransitions) {
+    if (reducedSelectors.has(selector)) continue
+    problems.push(
+      `第 ${line} 行 ${selector} 用了 height 过渡，但 ` +
+        '`@media (prefers-reduced-motion: reduce)` 下没有把同一选择器的过渡时长归零' +
+        '（§8 例外要求 reduce 下不加过渡）',
+    )
+  }
+
   if (problems.length > 0) {
     for (const problem of problems) console.error(`[check-styles-spec] ${problem}`)
     console.error('[check-styles-spec] 见 docs/spec/06-ui.md §8「样式约束」。')
@@ -262,7 +347,8 @@ function main() {
   }
 
   console.log(
-    `[check-styles-spec] ${checked} 条 CSS 声明符合 06 §8（无硬编码色值、动画类型与时长合规）`,
+    `[check-styles-spec] ${checked} 条 CSS 声明符合 06 §8` +
+      `（无硬编码色值、动画类型与时长合规、height 过渡有 reduce 兜底）`,
   )
 }
 
