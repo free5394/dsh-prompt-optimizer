@@ -311,15 +311,16 @@ test('倒计时在后台超时：回前台转可开始，不补发请求', async
 })
 
 test('生成中标题带组号，来自真实中文文案', async () => {
-  // 请求永不完成，卡片停在 RUNNING，用来校验 runningGroup 的 {n} 是否真的插值。
+  // 请求永不完成，卡片停在 RUNNING，用来校验 runningGroup 的 {n} 是否真的插值（06 §3：标题只含组号）。
   stubFetch(() => new Promise<Response>(() => undefined))
   await mount('把这句话改得更礼貌', { t: tZh })
   await waitFor(() => document.querySelector('.dsh-po-group-title') !== null, '生成中标题')
   const title = document.querySelector('.dsh-po-group-title')
-  assert.ok(
-    title?.textContent?.includes('优化组 1 生成中…') === true,
-    `实际标题：${title?.textContent ?? ''}`,
-  )
+  assert.equal(title?.textContent?.trim(), '优化组 1', `实际标题：${title?.textContent ?? ''}`)
+  // 运行期状态文案只在结果区下方那一处状态位里，标题不再带「生成中」。
+  const statuses = document.querySelectorAll('[data-dsh-po-status="running"]')
+  assert.equal(statuses.length, 1, '运行期状态位只有一处')
+  assert.equal(statuses[0]?.textContent?.trim(), tZh('state.waiting'), '尚无内容时显示等待响应')
   assert.equal(findButton(tZh('action.start')), undefined, '运行中不应出现开始优化')
   assert.ok(findButton(tZh('action.stop')) !== undefined, '运行中应只有停止')
 })
@@ -824,9 +825,12 @@ test('点击即折叠：运行期旧组进历史禁用区，完成后折叠并�
   )
   assert.equal(
     document.querySelector('pre.dsh-po-preview--result')?.textContent,
-    'state.waiting',
-    '运行期结果区只显示流式占位',
+    '',
+    '运行期结果区不重复状态文案',
   )
+  // 06 §3：运行期状态文案只在结果区下方那一处状态位里。
+  const runningStatus = document.querySelector('[data-dsh-po-status="running"]')
+  assert.equal(runningStatus?.textContent?.trim(), 'state.waiting', '尚无内容时显示等待响应')
   assert.equal(document.querySelector('.dsh-po-history'), null, '运行期历史区禁用')
 
   // 让挂起的第二组返回，完成后历史区可展开；随后恢复旧组即为原用例场景。
@@ -846,12 +850,11 @@ test('点击即折叠：运行期旧组进历史禁用区，完成后折叠并�
     '完成后旧组应折进历史',
   )
 
-  const historyGroup = document.querySelector('.dsh-po-history [role="group"]')
-  assert.ok(historyGroup !== null, '历史区应有版本条')
+  // 06 §4：旧组只有 1 个版本，不渲染版本条（≥2 才显示）；恢复入口照旧在。
   assert.equal(
-    historyGroup?.getAttribute('aria-label'),
-    'version.groupLabel',
-    '版本条应有 aria-label',
+    document.querySelector('.dsh-po-history [role="group"]'),
+    null,
+    '单版本历史组不渲染版本条',
   )
   const restore = findButton('history.restore')
   assert.ok(restore !== undefined, '应有恢复为当前')
@@ -1033,10 +1036,7 @@ test('继续优化运行期标题使用当前组号', async () => {
   })
   await waitFor(() => document.querySelector('.dsh-po-group-title') !== null, '运行中标题')
   const title = document.querySelector('.dsh-po-group-title')
-  assert.ok(
-    title?.textContent?.includes('优化组 1 生成中…') === true,
-    `实际标题：${title?.textContent ?? ''}`,
-  )
+  assert.equal(title?.textContent?.trim(), '优化组 1', `实际标题：${title?.textContent ?? ''}`)
 })
 
 test('继续优化运行中版本条保留但禁用，当前版本条有 aria-label', async () => {
@@ -1144,7 +1144,9 @@ test('历史区默认折叠，展开可见多组且顺序与标识正确', async
   )
   assert.deepEqual(labels, ['优化组 2', '优化组 1'], '历史组按时间倒序，组号保持原编号')
   for (const entry of entries) {
-    assert.equal(entry.querySelectorAll('[role="group"] button').length, 1, '每组应有 1 个版本')
+    // 06 §4：版本条只在当前组版本数 ≥ 2 时渲染，单版本历史组不出现版本条。
+    assert.equal(entry.querySelectorAll('[role="group"] button').length, 0, '单版本组无版本条')
+    assert.equal(entry.querySelector('[data-dsh-po-versions]'), null, '单版本组不渲染版本条')
   }
 
   await act(async () => {
