@@ -1160,16 +1160,18 @@ export function Card(props: CardProps) {
                     })}
                   </div>
                 ) : null}
-                {/* 06 §4/§10：本次优化结果「原文 / 结果」双视图；原文可编辑、结果只读纯文本；切换不改版本号、不重发（FR-48）。 */}
+                {/* 06 §4/§10：本次优化结果「编辑 / 结果」双视图；编辑可写、结果只读纯文本；切换不改版本号、不重发（FR-48）。 */}
                 <div className="dsh-po-result-views">
                   <div
                     className="dsh-po-result-views__tabs"
                     role="tablist"
-                    aria-label={t('result.editLabel')}
+                    aria-label={t('result.viewSwitch')}
                   >
                     <button
                       type="button"
                       role="tab"
+                      id="dsh-po-result-tab-edit"
+                      aria-controls="dsh-po-result-panel-edit"
                       aria-selected={resultView === 'original'}
                       className={
                         resultView === 'original'
@@ -1183,6 +1185,8 @@ export function Card(props: CardProps) {
                     <button
                       type="button"
                       role="tab"
+                      id="dsh-po-result-tab-result"
+                      aria-controls="dsh-po-result-panel-result"
                       aria-selected={resultView === 'result'}
                       className={
                         resultView === 'result'
@@ -1195,23 +1199,30 @@ export function Card(props: CardProps) {
                     </button>
                   </div>
                   {resultView === 'result' ? (
-                    <pre
-                      className="dsh-po-preview dsh-po-preview--result"
+                    <div
                       role="tabpanel"
-                      aria-label={t('result.tabResult')}
-                      data-dsh-po-result=""
+                      id="dsh-po-result-panel-result"
+                      aria-labelledby="dsh-po-result-tab-result"
                     >
-                      {version?.text ?? ''}
-                    </pre>
+                      <pre className="dsh-po-preview dsh-po-preview--result" data-dsh-po-result="">
+                        {version?.text ?? ''}
+                      </pre>
+                    </div>
                   ) : (
-                    <textarea
-                      className="dsh-po-preview dsh-po-preview--result dsh-po-preview--editable"
-                      aria-label={t('result.editLabel')}
-                      data-dsh-po-result=""
-                      value={version?.text ?? ''}
-                      onChange={(event) => dispatch({ type: 'edit', text: event.target.value })}
-                      onKeyDown={onResultKeyDown}
-                    />
+                    <div
+                      role="tabpanel"
+                      id="dsh-po-result-panel-edit"
+                      aria-labelledby="dsh-po-result-tab-edit"
+                    >
+                      <textarea
+                        className="dsh-po-preview dsh-po-preview--result dsh-po-preview--editable"
+                        aria-label={t('result.editLabel')}
+                        data-dsh-po-result=""
+                        value={version?.text ?? ''}
+                        onChange={(event) => dispatch({ type: 'edit', text: event.target.value })}
+                        onKeyDown={onResultKeyDown}
+                      />
+                    </div>
                   )}
                 </div>
                 {replaceNotice === null ? null : (
