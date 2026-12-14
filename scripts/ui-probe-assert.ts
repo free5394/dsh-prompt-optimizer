@@ -28,8 +28,14 @@ export interface OptimizeEvidence {
   editApplied?: boolean
   /** 结果块是否排在原始块之前（#87 D2）。 */
   resultBeforeOriginal?: boolean
-  /** 模板下拉是否位于底部运行栏（#87 D3）。 */
-  runbarContainsTemplate?: boolean
+  /** 模板下拉是否位于顶部模板条（R1）。 */
+  templateBarContainsTemplate?: boolean
+  /** 模板下拉是否已不在底部运行栏（R1，应为 true）。 */
+  templateNotInRunbar?: boolean
+  /** 顶部模板条是否位于原始提示词之前（R1）。 */
+  templateBarBeforeOriginal?: boolean
+  /** 顶部模板条是否常显作用域副标（R1）。 */
+  hasTemplateHint?: boolean
   /** 是否仍残留「当前选中版本」标签（#87 D2，应为 false）。 */
   currentLabelPresent?: boolean
   /** 主按钮/关闭/版本 chip 的焦点环外描边宽度（px，应 ≥2）。 */
@@ -141,8 +147,17 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
   if (evidence.resultBeforeOriginal !== true) {
     failures.push('结果块应排在原始块之前：DONE 主区先给可编辑结果，原始折叠在其后')
   }
-  if (evidence.runbarContainsTemplate !== true) {
-    failures.push('模板下拉应下沉到底部运行栏：主区不再顶置模板选择器')
+  if (evidence.templateBarContainsTemplate !== true) {
+    failures.push('模板下拉应在顶部模板条内：未在 data-dsh-po-template-bar 中定位到下拉')
+  }
+  if (evidence.templateNotInRunbar !== true) {
+    failures.push('模板下拉不应再位于底部运行栏：runbar 内仍包含 data-dsh-po-template')
+  }
+  if (evidence.templateBarBeforeOriginal !== true) {
+    failures.push('顶部模板条应位于原始提示词之前：模板选择常显于主体之上')
+  }
+  if (evidence.hasTemplateHint !== true) {
+    failures.push('顶部模板条应常显作用域副标：缺少 data-dsh-po-template-hint')
   }
   if (evidence.currentLabelPresent !== false) {
     failures.push('应移除「当前选中版本」标签：DONE 元信息合并为一行')

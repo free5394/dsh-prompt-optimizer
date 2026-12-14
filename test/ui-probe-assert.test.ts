@@ -22,7 +22,10 @@ function passEvidence(): OptimizeEvidence {
     doneEditable: true,
     editApplied: true,
     resultBeforeOriginal: true,
-    runbarContainsTemplate: true,
+    templateBarContainsTemplate: true,
+    templateNotInRunbar: true,
+    templateBarBeforeOriginal: true,
+    hasTemplateHint: true,
     currentLabelPresent: false,
     focusRingWidth: 2,
     centeredLayout: true,
@@ -100,13 +103,31 @@ test('结果未排在原始之前 → 失败', () => {
   assert.ok(result.failures.some((one) => one.includes('结果块应排在原始块之前')))
 })
 
-test('模板下拉不在底部运行栏 → 失败', () => {
+test('模板下拉不在顶部模板条 → 失败', () => {
   const result = evaluateOptimizeEvidence({
     ...passEvidence(),
-    runbarContainsTemplate: false,
+    templateBarContainsTemplate: false,
   })
   assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('底部运行栏')))
+  assert.ok(result.failures.some((one) => one.includes('顶部模板条内')))
+})
+
+test('模板下拉仍留在底部运行栏 → 失败', () => {
+  const result = evaluateOptimizeEvidence({
+    ...passEvidence(),
+    templateNotInRunbar: false,
+  })
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('不应再位于底部运行栏')))
+})
+
+test('顶部模板条缺作用域副标 → 失败', () => {
+  const result = evaluateOptimizeEvidence({
+    ...passEvidence(),
+    hasTemplateHint: false,
+  })
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('作用域副标')))
 })
 
 test('残留「当前选中版本」标签 → 失败', () => {

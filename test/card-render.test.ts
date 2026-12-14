@@ -537,18 +537,29 @@ test('DONE 信息层级：结果在前、原始折叠在后，元信息一行，
   assert.equal(metaText.includes('Selected version'), false, '应移除英文「Selected version」标签')
 })
 
-test('DONE 模板下拉下沉到底部运行栏，只服务下一次开始优化', async () => {
+test('DONE 顶部模板条常显模板下拉，只服务下一次开始优化', async () => {
   await mountDone('把这句话改得更礼貌')
-  const runbar = document.querySelector('[data-dsh-po-runbar]')
-  assert.ok(runbar !== null, '应有底部运行栏锚点')
+  const templateBar = document.querySelector('[data-dsh-po-template-bar]')
+  assert.ok(templateBar !== null, '应有顶部模板条锚点')
   const select = document.querySelector('[data-dsh-po-template]')
   assert.ok(select !== null, '模板下拉应存在')
-  assert.ok(runbar?.contains(select) === true, '模板下拉应在运行栏内')
-  const footer = document.querySelector('[data-dsh-po-footer]')
-  assert.ok(footer?.contains(select) === true, '模板下拉应在底部运行栏（footer）')
-  // 主区不再顶置模板下拉：DONE 主区（compare 之前）不含模板下拉。
+  assert.ok(templateBar?.contains(select) === true, '模板下拉应在顶部模板条内')
+  // 底部运行栏不再承载模板下拉（#87 D3 → R1 上提）。
+  const runbar = document.querySelector('[data-dsh-po-runbar]')
+  assert.equal(runbar?.contains(select), false, '模板下拉不应在底部运行栏内')
+  // 顶部模板条位于对照区（原始提示词）之前：常显于主体之上。
   const compare = document.querySelector('.dsh-po-compare')
-  assert.equal(compare?.contains(select), false, '主区不应再有模板下拉')
+  assert.ok(compare !== null, '应有对照区')
+  assert.equal(
+    (templateBar?.compareDocumentPosition(compare ?? templateBar) ?? 0) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    Node.DOCUMENT_POSITION_FOLLOWING,
+    '顶部模板条应位于对照区之前',
+  )
+  assert.ok(
+    document.querySelector('[data-dsh-po-template-hint]') !== null,
+    '顶部模板条应常显作用域副标',
+  )
 })
 
 test('DONE 的复制/替换/继续优化在结果右下角，替换为主按钮', async () => {

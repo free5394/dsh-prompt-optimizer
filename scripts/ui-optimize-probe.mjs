@@ -250,6 +250,7 @@ try {
     const resultText =
       result instanceof HTMLTextAreaElement ? result.value : (result?.textContent ?? null)
     const runbar = card.querySelector('[data-dsh-po-runbar]')
+    const templateBar = card.querySelector('[data-dsh-po-template-bar]')
     const template = card.querySelector('[data-dsh-po-template]')
     return {
       originalText: original?.textContent?.slice(0, 80) ?? null,
@@ -259,8 +260,16 @@ try {
         original !== null && result !== null
           ? Boolean(result.compareDocumentPosition(original) & Node.DOCUMENT_POSITION_FOLLOWING)
           : null,
-      runbarContainsTemplate:
-        runbar !== null && template !== null ? runbar.contains(template) : null,
+      templateBarContainsTemplate:
+        templateBar !== null && template !== null ? templateBar.contains(template) : null,
+      templateNotInRunbar: template !== null && runbar !== null ? !runbar.contains(template) : null,
+      templateBarBeforeOriginal:
+        templateBar !== null && original !== null
+          ? Boolean(
+              templateBar.compareDocumentPosition(original) & Node.DOCUMENT_POSITION_FOLLOWING,
+            )
+          : null,
+      hasTemplateHint: card.querySelector('[data-dsh-po-template-hint]') !== null,
       currentLabelPresent: card.innerText.includes(currentLabel),
       hasMeta: card.querySelector('[data-dsh-po-meta]') !== null,
       footerButtons: [...card.querySelectorAll('[data-dsh-po-footer] button')].map((button) =>
@@ -272,7 +281,10 @@ try {
     }
   }, TEXT.currentLabel)
   evidence.resultBeforeOriginal = evidence.compare?.resultBeforeOriginal ?? null
-  evidence.runbarContainsTemplate = evidence.compare?.runbarContainsTemplate ?? null
+  evidence.templateBarContainsTemplate = evidence.compare?.templateBarContainsTemplate ?? null
+  evidence.templateNotInRunbar = evidence.compare?.templateNotInRunbar ?? null
+  evidence.templateBarBeforeOriginal = evidence.compare?.templateBarBeforeOriginal ?? null
+  evidence.hasTemplateHint = evidence.compare?.hasTemplateHint ?? null
   evidence.currentLabelPresent = evidence.compare?.currentLabelPresent ?? null
   // 焦点环（#87 D7）：先用键盘 Tab 建立键盘模态，再聚焦替换主按钮读 outline。
   // 宿主在 pointer 模态下会隐藏 :focus-visible，故必须先切到键盘模态，避免误判 0。
