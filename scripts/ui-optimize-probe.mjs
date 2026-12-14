@@ -242,7 +242,7 @@ try {
   evidence.optimizeResponse =
     responses.filter((item) => item.url.includes('/optimize')).at(-1) ?? null
   // 布局信息层级（#87 D2/D3）：结果在前、原始在后；模板在底部运行栏；删除「当前选中版本」。
-  evidence.compare = await page.evaluate(() => {
+  evidence.compare = await page.evaluate((currentLabel) => {
     const card = document.querySelector('[data-dsh-po-card]')
     if (card === null) return null
     const original = card.querySelector('[data-dsh-po-original-text]')
@@ -261,7 +261,7 @@ try {
           : null,
       runbarContainsTemplate:
         runbar !== null && template !== null ? runbar.contains(template) : null,
-      currentLabelPresent: card.innerText.includes(TEXT.currentLabel),
+      currentLabelPresent: card.innerText.includes(currentLabel),
       hasMeta: card.querySelector('[data-dsh-po-meta]') !== null,
       footerButtons: [...card.querySelectorAll('[data-dsh-po-footer] button')].map((button) =>
         button.textContent?.trim(),
@@ -270,7 +270,7 @@ try {
         button.textContent?.trim(),
       ),
     }
-  })
+  }, TEXT.currentLabel)
   evidence.resultBeforeOriginal = evidence.compare?.resultBeforeOriginal ?? null
   evidence.runbarContainsTemplate = evidence.compare?.runbarContainsTemplate ?? null
   evidence.currentLabelPresent = evidence.compare?.currentLabelPresent ?? null
