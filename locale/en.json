@@ -36,6 +36,7 @@
   "config.templateLoading": "Loading the template list… you can type a template id meanwhile.",
   "config.templateUnavailable": "Template list unavailable; type a template id.",
   "template.label": "Template",
+  "template.scopeHint": "Applies to the next optimization only",
   "template.custom": "Custom",
   "template.skipped": "Skipped template file {file}: {message}",
   "template.group.user": "User prompts",

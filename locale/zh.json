@@ -36,6 +36,7 @@
   "config.templateLoading": "正在加载模板清单…可先直接填写模板 id。",
   "config.templateUnavailable": "模板清单不可用，直接填写模板 id。",
   "template.label": "模板",
+  "template.scopeHint": "仅用于下一次优化",
   "template.custom": "自定义",
   "template.skipped": "已跳过模板文件 {file}：{message}",
   "template.group.user": "用户提示词",

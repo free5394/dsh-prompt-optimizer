@@ -1004,6 +1004,53 @@ export function Card(props: CardProps) {
             ×
           </button>
         </div>
+        {/* 顶部模板条（R1）：常显于头部下方、主体上方；下拉只服务下一次「开始优化」新建的组。 */}
+        <div className="dsh-po-template-bar" data-dsh-po-template-bar="">
+          <div className="dsh-po-template-bar__field">
+            <label className="dsh-po-card__label" htmlFor="dsh-po-template">
+              {t('template.label')}
+            </label>
+            <select
+              id="dsh-po-template"
+              className="dsh-po-select"
+              data-dsh-po-template=""
+              aria-describedby="dsh-po-template-hint"
+              value={state.templateId}
+              // ERROR 不锁：错误态收不到结果，让人先换个模板再试才有意义（06-ui §3）。
+              disabled={!canStart(state) || grouped.length === 0}
+              onChange={(event) => {
+                const next = state.templates.find((item) => item.id === event.target.value)
+                if (next === undefined) return
+                dispatch({ type: 'template', templateId: next.id })
+                dispatch({ type: 'mode', mode: next.mode })
+              }}
+            >
+              {grouped.map((item) => (
+                <optgroup key={item.label} label={item.label}>
+                  {item.items.map((template) => (
+                    <option key={template.id} value={template.id}>
+                      {item.label} · {templateName(template, language)}
+                      {template.builtin ? '' : ` · ${t('template.custom')}`}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+            {templatesFailed ? <p className="dsh-po-error-text">{t('error.templates')}</p> : null}
+            {templatesErrors.map((error, index) => (
+              <p key={`${error.file}:${String(index)}`} className="dsh-po-error-text">
+                {t('template.skipped', { file: error.file, message: error.message })}
+              </p>
+            ))}
+          </div>
+          <span
+            id="dsh-po-template-hint"
+            className="dsh-po-template-bar__hint"
+            data-dsh-po-template-hint=""
+          >
+            {t('template.scopeHint')}
+          </span>
+        </div>
         <div ref={bodyRef} className="dsh-po-card__body">
           {state.phase === 'done' ? null : (
             <div className="dsh-po-card__section">{originalBlock}</div>
@@ -1298,45 +1345,9 @@ export function Card(props: CardProps) {
             : null}
         </div>
         {/* 底部不设【关闭】：关闭只走头部 X / Esc / 点卡片外 / 再点入口（FR-02、AC-51）。 */}
-        {/* 底部运行栏（#87 D3）：模板下拉下沉到此，只服务下一次「开始优化」新建的组。 */}
+        {/* 底部运行栏（#87 D3 / R1）：模板下拉已上提到顶部模板条，这里只保留动作按钮。 */}
         <div ref={footerRef} className="dsh-po-card__footer" data-dsh-po-footer="">
           <div className="dsh-po-runbar" data-dsh-po-runbar="">
-            <div className="dsh-po-runbar__field">
-              <label className="dsh-po-card__label" htmlFor="dsh-po-template">
-                {t('template.label')}
-              </label>
-              <select
-                id="dsh-po-template"
-                className="dsh-po-select"
-                data-dsh-po-template=""
-                value={state.templateId}
-                // ERROR 不锁：错误态收不到结果，让人先换个模板再试才有意义（06-ui §3）。
-                disabled={!canStart(state) || grouped.length === 0}
-                onChange={(event) => {
-                  const next = state.templates.find((item) => item.id === event.target.value)
-                  if (next === undefined) return
-                  dispatch({ type: 'template', templateId: next.id })
-                  dispatch({ type: 'mode', mode: next.mode })
-                }}
-              >
-                {grouped.map((item) => (
-                  <optgroup key={item.label} label={item.label}>
-                    {item.items.map((template) => (
-                      <option key={template.id} value={template.id}>
-                        {item.label} · {templateName(template, language)}
-                        {template.builtin ? '' : ` · ${t('template.custom')}`}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
-              {templatesFailed ? <p className="dsh-po-error-text">{t('error.templates')}</p> : null}
-              {templatesErrors.map((error, index) => (
-                <p key={`${error.file}:${String(index)}`} className="dsh-po-error-text">
-                  {t('template.skipped', { file: error.file, message: error.message })}
-                </p>
-              ))}
-            </div>
             <div className="dsh-po-runbar__action">{footerActions()}</div>
           </div>
         </div>
