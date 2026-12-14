@@ -14,18 +14,18 @@
   :root {
     --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
     --mono: ui-monospace, "SFMono-Regular", "Cascadia Code", Consolas, monospace;
-    --r-sm: 8px; --r-md: 12px; --r-lg: 16px; --r-pill: 999px;
+    --r-sm: 8px; --r-md: 10px; --r-lg: 12px; --r-pill: 999px;
     --dur: 140ms;
   }
   html[data-theme="light"] {
-    --bg: #f4f5f7; --panel: #ffffff; --panel-2: #f7f8fa; --panel-3: #eef0f3;
-    --text: #1c1f24; --text-2: #5b626d; --text-3: #8b929d;
-    --border: #e3e6eb; --border-strong: #d4d8df;
-    --accent: #5b5ce2; --accent-weak: #ececfe; --accent-text: #4a4bd0;
+    --bg: #f2f3f5; --panel: #ffffff; --panel-2: #f7f8fa; --panel-3: #eef0f3;
+    --text: #1d2129; --text-2: #4e5969; --text-3: #8a919c;
+    --border: #e6e8eb; --border-strong: #d7dbe0;
+    --accent: #4d6bfe; --accent-weak: #eef2ff; --accent-text: #3a55e6;
     --danger: #d64550; --danger-weak: #fdecee;
     --ok: #2e9e6b; --field: #ffffff;
-    --shadow-card: 0 12px 40px -8px rgba(24,28,40,.22), 0 4px 12px -4px rgba(24,28,40,.12);
-    --shadow-pop: 0 8px 28px -6px rgba(24,28,40,.22);
+    --shadow-card: 0 12px 40px -8px rgba(24,28,40,.18), 0 4px 12px -4px rgba(24,28,40,.10);
+    --shadow-pop: 0 8px 28px -6px rgba(24,28,40,.18);
     --scrim: transparent;
   }
   html[data-theme="dark"] {
@@ -113,9 +113,10 @@
   /* ---- 卡片 ---- */
   .scrim { position: fixed; inset: 0; z-index: 40; background: var(--scrim); }
   .opt-card {
-    position: fixed; z-index: 50; width: 480px; max-height: min(560px, 60vh);
+    position: fixed; z-index: 50; width: 520px; max-height: 680px;
     background: var(--panel); border: 1px solid var(--border-strong); border-radius: var(--r-lg);
-    box-shadow: var(--shadow-card); display: flex; flex-direction: column; overflow: hidden;
+    box-shadow: var(--shadow-card); display: flex; flex-direction: column;
+    overflow-y: auto; overflow-x: hidden;
     animation: cardIn var(--dur) ease-out;
   }
   @keyframes cardIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
@@ -123,18 +124,20 @@
   .card-head {
     flex: 0 0 auto; display: flex; align-items: center; padding: 12px 14px 10px;
     border-bottom: 1px solid var(--border);
+    position: sticky; top: 0; z-index: 2; background: var(--panel);
   }
   .card-title { font-weight: 600; font-size: 14px; }
   .card-head .spacer { flex: 1; }
-  .card-body { flex: 1 1 auto; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+  .card-body { flex: 0 0 auto; overflow: visible; padding: 0 14px 12px; display: flex; flex-direction: column; gap: 10px; }
   .card-foot {
     flex: 0 0 auto; border-top: 1px solid var(--border); padding: 10px 14px;
     display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+    position: sticky; bottom: 0; z-index: 2; background: var(--panel);
   }
   .card-foot .spacer { flex: 1; }
 
   .btn {
-    border: 1px solid var(--border-strong); background: var(--panel); color: var(--text);
+    border: 1px solid var(--border); background: var(--panel); color: var(--text);
     padding: 6px 14px; border-radius: var(--r-sm); font-size: 13px; font-weight: 500;
     transition: background var(--dur), border-color var(--dur); white-space: nowrap;
   }
@@ -334,6 +337,60 @@
   }
   @keyframes toastIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+  /* ================= 定稿 v3 布局：模板条 / 折叠区 / 优化区域 / 历史区域 ================= */
+  .tplbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 -14px; padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--panel); }
+  .tpl-left { display: flex; align-items: center; gap: 9px; min-width: 0; }
+  .tpl-left .lbl { font-size: 12.5px; font-weight: 600; color: var(--text); flex: 0 0 auto; }
+  .tpl-wrap { position: relative; }
+  .tpl-trigger { min-width: 150px; display: inline-flex; align-items: center; justify-content: space-between; gap: 10px; border: 1px solid var(--border); background: var(--field); color: var(--text); padding: 6px 10px; border-radius: var(--r-sm); font-size: 13px; text-align: left; }
+  .tpl-trigger:disabled { opacity: .5; }
+  .tpl-hint { font-size: 11.5px; color: var(--text-3); white-space: nowrap; flex: 0 0 auto; }
+  .tpl-wrap .tpl-list { left: 0; right: auto; min-width: 230px; }
+
+  .orig-region, .opt-region, .hist-region { padding-top: 2px; }
+  .opt-region, .hist-region { border-top: 1px solid var(--border); margin-top: 10px; padding-top: 11px; }
+  .region-head { display: flex; align-items: center; justify-content: space-between; width: 100%; background: transparent; border: none; padding: 0; cursor: pointer; }
+  .region-head .title { font-size: 13px; font-weight: 600; color: var(--text); display: flex; align-items: center; gap: 0; }
+  .region-head .meta { font-size: 11.5px; color: var(--text-3); display: flex; align-items: center; gap: 6px; }
+  .chevico { width: 11px; height: 11px; flex: 0 0 auto; }
+  .chev-char { font-size: 11px; line-height: 1; color: var(--text-3); }
+  .cnt { color: var(--text-3); font-weight: 400; font-size: 12px; margin-left: 6px; }
+
+  .segs { display: inline-flex; background: var(--panel-3); border-radius: 7px; padding: 2px; }
+  .seg { border: none; background: transparent; color: var(--text-2); font-size: 12px; padding: 3px 10px; border-radius: 5px; font-family: inherit; cursor: pointer; }
+  .seg.on { background: var(--panel); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+
+  .vrow { display: flex; align-items: center; gap: 6px; margin: 10px 0 9px; flex-wrap: wrap; }
+  .vtxt { font-size: 11.5px; color: var(--text-3); }
+  .vchip { border: 1px solid var(--border-strong); background: var(--panel); color: var(--text-2); font-size: 11.5px; font-weight: 600; padding: 2px 9px; border-radius: var(--r-pill); cursor: pointer; }
+  .vchip:hover { background: var(--accent-weak); color: var(--accent-text); }
+  .vchip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+  .doc-md { border: 1px solid var(--border); border-radius: var(--r-sm); padding: 11px 12px; font-size: 12.5px; line-height: 1.7; color: var(--text); background: var(--field); }
+  .doc-md.stream { white-space: pre-wrap; font-family: var(--mono); overflow-wrap: anywhere; color: var(--text-2); }
+  .doc-md h1, .doc-md h2, .doc-md h3, .doc-md h4 { margin: .2em 0 .4em; font-size: 13.5px; }
+  .doc-md p { margin: 0 0 7px; }
+  .doc-md ul { margin: 0 0 7px; padding-left: 18px; }
+  .doc-md li { margin: 2px 0; }
+  .doc-md code { background: var(--panel-2); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; font-family: var(--mono); font-size: 11.5px; }
+  .doc-md strong { font-weight: 700; }
+
+  .src-edit { width: 100%; min-height: 160px; resize: none; overflow: hidden; field-sizing: content; border: 1px solid var(--accent); box-shadow: 0 0 0 2px var(--accent-weak); border-radius: var(--r-sm); padding: 10px 12px; font-family: var(--mono); font-size: 12.5px; line-height: 1.65; color: var(--text); background: var(--field); outline: none; }
+  .opt-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 11px; }
+
+  .hist-body { display: flex; flex-direction: column; gap: 9px; margin-top: 10px; }
+  .hist-group { border: 1px solid var(--border); border-radius: var(--r-sm); padding: 9px 10px; background: var(--panel-2); }
+  .hist-ghead { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .gname { font-size: 12.5px; font-weight: 600; color: var(--text); }
+  .chips { display: flex; gap: 5px; flex-wrap: wrap; }
+  .restore { margin-left: auto; border: none; background: transparent; color: var(--accent-text); font-size: 11.5px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+  .hist-gbody { display: block; }
+  .hist-text { width: 100%; background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--r-sm); padding: 8px 10px; font-family: var(--mono); font-size: 11.5px; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
+  .hist-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }
+
+  .foot-model { font-size: 12.5px; color: var(--text-2); display: flex; align-items: center; gap: 8px; }
+  .btn.lg { padding: 7px 20px; font-size: 13px; }
 </style>
 </head>
 <body>
@@ -475,7 +532,8 @@ const App = (function () {
   /* 本地 UI 状态（不进 CardState） */
   const ui = {
     templateOpen: false,
-    origCollapsed: false,
+    origCollapsed: true,
+    view: "result",
     iterateOpen: false,
     iterateText: "",
     iterateTemplateId: "iterate-general",
@@ -602,7 +660,7 @@ const App = (function () {
     state.requestId = null;
     state.countdownLeft = 0;
     state.replacedAt = null;
-    ui.templateOpen = false; ui.origCollapsed = false;
+    ui.templateOpen = false; ui.origCollapsed = true; ui.view = "result";
     ui.iterateOpen = false; ui.iterateText = ""; ui.iterateTemplateId = "iterate-general";
     ui.confirmReplace = false;
     // 打开时快照配置（倒计时只在首次打开读取一次）
@@ -835,6 +893,26 @@ const App = (function () {
     renderAll();
     log("恢复历史组为当前");
   }
+  function selectHistVersion(gid, vid) {
+    const hg = groupById(gid); if (!hg) return;
+    hg.selectedVersionId = vid;
+    renderAll();
+  }
+  function setView(v) { if (v !== "orig" && v !== "result") return; ui.view = v; renderOverlay(); const t = el("srcEdit"); if (t) { t.style.height = "auto"; t.style.height = t.scrollHeight + "px"; } }
+  function onSrcInput(value) {
+    const v = selectedVersion(); if (!v) return;
+    v.text = value; // 改原文后，切到「结果」即按最新文本渲染
+    const t = el("srcEdit"); if (t) { t.style.height = "auto"; t.style.height = t.scrollHeight + "px"; }
+    renderDemo();
+  }
+  function replaceHist(gid, vid) {
+    const hg = groupById(gid); if (!hg) return;
+    const v = hg.versions.find((x) => x.id === vid); if (!v) return;
+    el("draft").value = v.text; draftRev++;
+    toast("已替换");
+    log("replace → 历史组版本写回草稿");
+    renderAll();
+  }
 
   /* 复制 / 替换 */
   function copyResult() {
@@ -972,35 +1050,37 @@ const App = (function () {
     let body = "", foot = "";
     const head = '<div class="card-head"><span class="card-title">优化提示词</span><span class="spacer"></span>' +
       '<button class="icon-btn" title="关闭" aria-label="关闭" onclick="App.closeCard()"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>';
+    const model = '<span class="foot-model">' + esc(modelLabel()) + ' <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></span>';
 
     if (ph === "EMPTY") {
       body = '<div class="empty-state"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" opacity=".55"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg><div>请先在输入框输入提示词</div></div>';
       foot = '<span class="spacer"></span><button class="btn" onclick="App.closeCard()">关闭</button>';
     } else if (ph === "READY") {
-      body = tplDropdownHTML(false) + origBlockHTML();
-      foot = '<span class="spacer"></span><button class="btn primary" onclick="App.startFromReady()">开始优化</button>';
+      body = tplBarHTML(false) + origBlockHTML();
+      foot = model + '<span class="spacer"></span><button class="btn primary lg" onclick="App.startFromReady()">优化</button>';
     } else if (ph === "COUNTDOWN") {
       const urgent = state.countdownLeft <= 2 ? " urgent" : "";
-      body = origBlockHTML() + '<div class="countdown-wrap"><div class="countdown-num' + urgent + '">' + state.countdownLeft + '</div><div class="countdown-tip">即将开始优化…</div></div>';
-      foot = '<span class="spacer"></span><button class="btn ghost" onclick="App.stop()">停止</button>';
+      body = tplBarHTML(true) + origBlockHTML() + '<div class="countdown-wrap"><div class="countdown-num' + urgent + '">' + state.countdownLeft + '</div><div class="countdown-tip">即将开始优化…</div></div>';
+      foot = model + '<span class="spacer"></span><button class="btn ghost" onclick="App.stop()">停止</button>';
     } else if (ph === "RUNNING" || ph === "STOPPING") {
       const pr = state.pendingRun;
       const gnum = pr && pr.kind === "iterate" ? groupNumber(groupById(pr.groupId)) : (state.groups.length + 1);
       const title = pr && pr.kind === "iterate" ? "优化组 " + gnum + " · 追加版本生成中…" : "优化组 " + gnum + " 生成中…";
-      body = origBlockHTML() +
-        '<div class="running-head"><span class="dot-flash"></span><span>仍' + (ph === "STOPPING" ? "在停止" : "在生成") + '…</span></div>' +
-        '<div class="group-title">' + esc(title) + '</div>' +
-        '<div class="result-text" id="streamText">' + esc(state.streamBuffer) + '</div>';
-      foot = '<span class="spacer"></span>' + (ph === "STOPPING"
+      body = tplBarHTML(true) + origBlockHTML() +
+        '<div class="opt-region"><div class="region-head"><span class="title">优化区域</span></div>' +
+        '<div class="running-head"><span class="dot-flash"></span><span>' + esc(title) + '</span></div>' +
+        '<div class="doc-md stream" id="streamText">' + esc(state.streamBuffer) + '</div></div>';
+      foot = model + '<span class="spacer"></span>' + (ph === "STOPPING"
         ? '<button class="btn ghost" disabled><span class="spin"></span> 停止中…</button>'
         : '<button class="btn ghost" onclick="App.stop()">停止</button>');
     } else if (ph === "ERROR") {
       const e = errText(state.errorCode);
-      body = '<div class="error-state"><div class="e-title"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.5"/></svg>' + esc(e.text) + '</div><div class="e-code">' + esc(state.errorCode || "") + '</div></div>';
-      foot = '<span class="spacer"></span><button class="btn" onclick="App.closeCard()">关闭</button><button class="btn primary" onclick="App.retry()">' + (e.retry ? "重试" : "重试") + '</button>';
+      body = tplBarHTML(true) + origBlockHTML() +
+        '<div class="opt-region"><div class="error-state"><div class="e-title"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.5"/></svg>' + esc(e.text) + '</div><div class="e-code">' + esc(state.errorCode || "") + '</div></div></div>';
+      foot = model + '<span class="spacer"></span><button class="btn" onclick="App.closeCard()">关闭</button><button class="btn primary" onclick="App.retry()">重试</button>';
     } else if (ph === "DONE") {
       body = doneBodyHTML();
-      foot = doneFootHTML();
+      foot = model + '<span class="spacer"></span><button class="btn primary lg" onclick="App.startNewGroup()">优化</button>';
     }
 
     return '<div class="opt-card" id="optCard" role="dialog" aria-label="优化提示词">' + head +
@@ -1008,7 +1088,7 @@ const App = (function () {
       '<div class="card-foot">' + foot + '</div></div>';
   }
 
-  function tplDropdownHTML(disabled) {
+  function tplBarHTML(disabled) {
     const cur = templateById(state.templateId) || templateById("user-basic");
     let list = "";
     ["user", "system"].forEach((g) => {
@@ -1018,11 +1098,11 @@ const App = (function () {
         items.map((t) => '<div class="tpl-opt ' + (t.id === state.templateId ? "sel" : "") + '" data-tpl="' + t.id + '">' + esc(t.name.zh) + (t.builtin ? "" : ' <span class="tpl-badge">自定义</span>') + '</div>').join("") +
         '</div>';
     });
-    return '<div class="tpl-select"><span class="tpl-label">模板</span>' +
-      '<button class="tpl-trigger" ' + (disabled ? "disabled" : "") + ' aria-haspopup="listbox" aria-expanded="' + (ui.templateOpen ? "true" : "false") + '" onclick="App.toggleTpl(event)"><span>' + esc(cur.name.zh) + '</span>' +
+    return '<div class="tplbar"><div class="tpl-left"><span class="lbl">模板</span>' +
+      '<div class="tpl-wrap"><button class="tpl-trigger" ' + (disabled ? "disabled" : "") + ' aria-haspopup="listbox" aria-expanded="' + (ui.templateOpen ? "true" : "false") + '" onclick="App.toggleTpl(event)"><span>' + esc(cur.name.zh) + '</span>' +
       '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></button>' +
       (ui.templateOpen && !disabled ? '<div class="tpl-list" role="listbox" onclick="App.pickTpl(event)">' + list + '</div>' : '') +
-      '</div>';
+      '</div></div><span class="tpl-hint">仅用于下一次优化</span></div>';
   }
   function dirHTML(disabled) {
     const cnt = state.direction.length > 450 ? '<span class="dir-count" id="dirCount">' + state.direction.length + '/500</span>' : '<span class="dir-count" id="dirCount"></span>';
@@ -1032,55 +1112,80 @@ const App = (function () {
       '<div class="dir-help">不填则由模型仅按模板改写</div>';
   }
   function origBlockHTML() {
-    // 规格 III：原始只读、始终完整展示、不折叠；超长以最大高度 + 内部滚动查看。
-    return '<div class="compare-block"><div class="block-head static"><span>原始</span></div>' +
-      '<div class="orig-text">' + esc(state.snapshot.text) + '</div></div>';
+    // 定稿 v3：原始提示词只读、默认折叠、可展开/收起，标题显示字数。
+    const collapsed = ui.origCollapsed;
+    const cnt = (state.snapshot.text || "").length;
+    return '<div class="orig-region"><button class="region-head" onclick="App.toggleOrig()" aria-expanded="' + (collapsed ? "false" : "true") + '">' +
+      '<span class="title">原始提示词</span>' +
+      '<span class="meta">' + cnt + ' <span class="chev-char">' + (collapsed ? "▸" : "▾") + '</span></span></button>' +
+      (collapsed ? '' : '<div class="orig-text">' + esc(state.snapshot.text) + '</div>') + '</div>';
   }
 
   function doneBodyHTML() {
     const g = activeGroup();
-    if (!g) return "";
+    if (!g) return tplBarHTML(false) + origBlockHTML();
     const v = selectedVersion();
-    const tplName = (templateById(g.request.templateId) || {}).name ? templateById(g.request.templateId).name.zh : g.request.templateId;
-    const dirTxt = g.request.direction || "未填";
-    let html = "";
-    html += tplDropdownHTML(false);
+    let html = tplBarHTML(false);
     if (state.errorCode) html += '<div class="error-banner"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.5"/></svg>本次优化失败，已保留已有结果（' + esc(state.errorCode) + '）</div>';
     html += origBlockHTML();
-    html += '<div class="group-title">本次优化 · 优化组 ' + groupNumber(g) + '</div>';
-    html += '<div class="group-params">本组：' + esc(tplName) + ' · 方向：' + esc(dirTxt) + '</div>';
+    html += '<div class="opt-region"><div class="region-head"><span class="title">优化区域</span><span class="segs">' +
+      '<button class="seg ' + (ui.view === "orig" ? "on" : "") + '" onclick="App.setView(\'orig\')">原文</button>' +
+      '<button class="seg ' + (ui.view === "result" ? "on" : "") + '" onclick="App.setView(\'result\')">结果</button></span></div>';
     if (g.versions.length > 1) {
-      html += '<div class="ver-bar">' + g.versions.map((x) =>
-        '<button class="ver-chip ' + (x.id === g.selectedVersionId ? "active" : "") + '" title="' + (x.kind === "initial" ? "首次优化" : "基于 v" + (x.version - 1) + " 继续优化") + '" aria-label="v' + x.version + '" onclick="App.selectVersion(\'' + x.id + '\')">v' + x.version + '</button>').join("") + '</div>';
+      html += '<div class="vrow"><span class="vtxt">版本</span>' + g.versions.map((x) =>
+        '<button class="vchip ' + (x.id === g.selectedVersionId ? "on" : "") + '" title="' + (x.kind === "initial" ? "首次优化" : "基于 v" + (x.version - 1) + " 继续优化") + '" aria-label="v' + x.version + '" onclick="App.selectVersion(\'' + x.id + '\')">v' + x.version + '</button>').join("") + '</div>';
     }
-    html += '<div class="divider"></div>';
-    html += '<div class="compare-block"><div class="block-head static"><span>当前选中版本 · v' + v.version + '</span></div>' +
-      '<div class="result-text" id="resultText">' + esc(v.text) + '</div></div>';
-    // 历史区
-    const hist = state.groups.filter((x) => x.id !== state.activeGroupId);
-    if (hist.length) {
-      html += '<div class="history"><button class="history-head" onclick="App.toggleHistory()"><svg class="chev" style="transform:rotate(' + (state.historyCollapsed ? "-90deg" : "0") + ')" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>历史优化（' + hist.length + '）</button>';
-      if (!state.historyCollapsed) {
-        html += '<div class="history-body">' + hist.map((hg) => {
-          const hn = groupNumber(hg);
-          const htpl = (templateById(hg.request.templateId) || {}).name ? templateById(hg.request.templateId).name.zh : hg.request.templateId;
-          return '<div class="hist-item"><div class="hist-head"><span class="hist-title">优化组 ' + hn + '</span><span class="hist-meta">' + hg.versions.length + ' 个版本</span><span class="spacer"></span><button class="btn text" onclick="App.restoreGroup(\'' + hg.id + '\')">恢复为当前</button></div>' +
-            '<div class="hist-params">本组：' + esc(htpl) + ' · 方向：' + esc(hg.request.direction || "未填") + '</div>' +
-            '<div class="hist-vers">' + hg.versions.map((hv) => '<span class="chip" title="点击复制" onclick="App.copyVersion(\'' + hg.id + '\',\'' + hv.id + '\')">v' + hv.version + '</span>').join("") + '</div></div>';
-        }).join("") + '</div>';
-      }
-      html += '</div>';
+    if (ui.view === "orig") {
+      html += '<textarea class="src-edit" id="srcEdit" oninput="App.onSrcInput(this.value)">' + esc(v.text) + '</textarea>';
+    } else {
+      html += '<div class="doc-md">' + mdRender(v.text) + '</div>';
     }
+    html += '<div class="opt-actions"><button class="btn" onclick="App.copyResult()">复制</button>' +
+      '<button class="btn primary" onclick="App.replaceResult()">' + (state.replacedAt ? "已替换" : "替换") + '</button>' +
+      '<button class="btn" onclick="App.openIterate()">继续优化</button></div></div>';
+    html += historyHTML();
     return html;
   }
-  function doneFootHTML() {
-    const replaced = !!state.replacedAt;
-    return '<button class="btn" onclick="App.copyResult()">复制</button>' +
-      '<button class="btn primary" onclick="App.replaceResult()">' + (replaced ? "已替换" : "替换") + '</button>' +
-      '<button class="btn" onclick="App.openIterate()">继续优化</button>' +
-      '<span class="spacer"></span>' +
-      '<button class="btn text" onclick="App.startNewGroup()">开始优化</button>';
+
+  function historyHTML() {
+    const hist = state.groups.filter((x) => x.id !== state.activeGroupId);
+    if (!hist.length) return "";
+    let html = '<div class="hist-region"><button class="region-head" onclick="App.toggleHistory()" aria-expanded="' + (state.historyCollapsed ? "false" : "true") + '">' +
+      '<span class="title">历史优化区域<span class="cnt">' + hist.length + ' 组</span></span>' +
+      '<span class="meta"><span class="chev-char">' + (state.historyCollapsed ? "▸" : "▾") + '</span></span></button>';
+    if (!state.historyCollapsed) {
+      html += '<div class="hist-body">' + hist.map((hg) => {
+        const hv = hg.versions.find((x) => x.id === hg.selectedVersionId) || hg.versions[0];
+        return '<div class="hist-group"><div class="hist-ghead"><span class="gname">优化组 ' + groupNumber(hg) + '</span>' +
+          '<span class="chips">' + hg.versions.map((x) => '<button class="vchip ' + (x.id === hg.selectedVersionId ? "on" : "") + '" onclick="App.selectHistVersion(\'' + hg.id + '\',\'' + x.id + '\')">v' + x.version + '</button>').join("") + '</span>' +
+          '<button class="restore" onclick="App.restoreGroup(\'' + hg.id + '\')">恢复为当前</button></div>' +
+          '<div class="hist-gbody"><div class="hist-text">' + esc(hv.text) + '</div>' +
+          '<div class="hist-actions"><button class="btn" onclick="App.copyVersion(\'' + hg.id + '\',\'' + hv.id + '\')">复制</button>' +
+          '<button class="btn" onclick="App.replaceHist(\'' + hg.id + '\',\'' + hv.id + '\')">替换</button></div></div></div>';
+      }).join("") + '</div>';
+    }
+    return html + '</div>';
   }
+
+  function modelLabel() { return config.modelOverride || "deepseek-v4.1"; }
+
+  function mdRender(text) {
+    const inline = (s) => esc(s).replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/`([^`]+)`/g, "<code>$1</code>");
+    const lines = String(text || "").split("\n");
+    let out = "", listOpen = false;
+    for (const line of lines) {
+      const li = line.match(/^\s*[-*]\s+(.*)$/);
+      if (li) { if (!listOpen) { out += "<ul>"; listOpen = true; } out += "<li>" + inline(li[1]) + "</li>"; continue; }
+      if (listOpen) { out += "</ul>"; listOpen = false; }
+      const h = line.match(/^(#{1,4})\s+(.*)$/);
+      if (h) { const lv = h[1].length; out += "<h" + lv + ">" + inline(h[2]) + "</h" + lv + ">"; continue; }
+      if (line.trim() === "") continue;
+      out += "<p>" + inline(line) + "</p>";
+    }
+    if (listOpen) out += "</ul>";
+    return out || '<p style="color:var(--text-3)">（空）</p>';
+  }
+  /* doneFootHTML 已移除：复制/替换/继续优化 已移入「优化区域」右下，footer 改为 模型信息 + 优化主按钮 */
 
   function updateStreamText() {
     const n = el("streamText");
@@ -1220,9 +1325,9 @@ const App = (function () {
   return {
     toggleCard, closeCard, startFromReady, stop, retry,
     startNewGroup, openIterate, confirmIterate, cancelIterate, closeIterateModal, iterSetText, setIterTpl,
-    selectVersion, toggleHistory, restoreGroup,
+    selectVersion, toggleHistory, restoreGroup, toggleOrig, selectHistVersion, setView, onSrcInput, replaceHist,
     copyResult, copyVersion, replaceResult, applyReplace, cancelReplace,
-    toggleTpl, pickTpl, onDraftInput,
+    toggleTpl, pickTpl, onDraftInput, setDirection,
     openSettings, closeSettings, saveSettings, closeSettingsModal,
     fillSample, clearDraft, fillLong, setForceErr, toggleDemo, toggleTheme, send,
   };
