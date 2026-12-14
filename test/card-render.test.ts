@@ -515,7 +515,7 @@ test('模态框方向超过 450 字符时显示计数', async () => {
 
 test('DONE 信息层级：结果在前、原始折叠在后，元信息一行，去「当前选中版本」标签', async () => {
   await mountDone('把这句话改得更礼貌')
-  const compare = document.querySelector('.dsh-po-compare')
+  const compare = document.querySelector('[data-dsh-po-compare]')
   assert.ok(compare !== null, '应渲染对照区')
   const original = compare.querySelector('pre.dsh-po-preview--original')
   const result = compare.querySelector<HTMLTextAreaElement>('textarea.dsh-po-preview--result')
@@ -526,7 +526,10 @@ test('DONE 信息层级：结果在前、原始折叠在后，元信息一行，
     Node.DOCUMENT_POSITION_FOLLOWING,
     '结果块应排在原始块之前（#87 D2）',
   )
-  assert.ok(compare.querySelector('.dsh-po-compare__divider') !== null, '结果与原始之间应有分隔线')
+  assert.ok(
+    compare.querySelector('[data-dsh-po-compare-divider]') !== null,
+    '结果与原始之间应有分隔线',
+  )
   assert.ok(result !== null, '结果区应为可编辑 textarea')
   assert.equal(result?.readOnly, false, '结果区可编辑')
   assert.equal(result?.getAttribute('aria-label'), 'result.editLabel', '编辑区应有 aria-label')
@@ -548,7 +551,7 @@ test('DONE 顶部模板条常显模板下拉，只服务下一次开始优化', 
   const runbar = document.querySelector('[data-dsh-po-runbar]')
   assert.equal(runbar?.contains(select), false, '模板下拉不应在底部运行栏内')
   // 顶部模板条位于对照区（原始提示词）之前：常显于主体之上。
-  const compare = document.querySelector('.dsh-po-compare')
+  const compare = document.querySelector('[data-dsh-po-compare]')
   assert.ok(compare !== null, '应有对照区')
   assert.equal(
     (templateBar?.compareDocumentPosition(compare ?? templateBar) ?? 0) &
@@ -556,9 +559,33 @@ test('DONE 顶部模板条常显模板下拉，只服务下一次开始优化', 
     Node.DOCUMENT_POSITION_FOLLOWING,
     '顶部模板条应位于对照区之前',
   )
-  assert.ok(
-    document.querySelector('[data-dsh-po-template-hint]') !== null,
-    '顶部模板条应常显作用域副标',
+  const hint = document.querySelector('[data-dsh-po-template-hint]')
+  assert.ok(hint !== null, '顶部模板条应常显作用域副标')
+  assert.equal(hint?.textContent, 'template.scopeHint', '副标应为作用域文案')
+})
+
+test('DONE 结果区「编辑 / 结果」双视图：默认可编辑，切结果只读纯文本', async () => {
+  await mountDone('把这句话改得更礼貌')
+  const editable = document.querySelector<HTMLTextAreaElement>('[data-dsh-po-result]')
+  assert.ok(editable !== null, '默认可编辑区应存在')
+  assert.equal(editable?.tagName, 'TEXTAREA', '默认可编辑区应为 textarea')
+  assert.equal(editable?.value, '优化后的提示词')
+  const tabs = [...document.querySelectorAll('[role="tab"]')]
+  assert.equal(tabs.length, 2, '应有「编辑 / 结果」两个 tab')
+  const resultTab = tabs.find((b) => b.textContent === 'result.tabResult')
+  assert.ok(resultTab !== undefined, '应有「结果」tab')
+  assert.equal(resultTab?.getAttribute('aria-selected'), 'false', '默认选中编辑')
+  await act(async () => {
+    ;(resultTab as HTMLElement).click()
+  })
+  await waitFor(() => document.querySelector('pre[data-dsh-po-result]') !== null, '结果只读态')
+  const readonly = document.querySelector('pre[data-dsh-po-result]')
+  assert.ok(readonly !== null, '结果视图应为只读 pre')
+  assert.equal(readonly?.textContent, '优化后的提示词')
+  assert.equal(
+    document.querySelector('textarea[data-dsh-po-result]'),
+    null,
+    '结果态不渲染可编辑 textarea',
   )
 })
 
