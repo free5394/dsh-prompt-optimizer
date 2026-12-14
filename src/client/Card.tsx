@@ -30,7 +30,6 @@ import { ERROR_I18N_KEY } from '../shared/errors.ts'
 import { charCount } from '../shared/text.ts'
 import { ApiFailure, fetchTemplates, runOptimize } from './api.ts'
 import { computeLayout, type CardLayout } from './card-layout.ts'
-import { renderMarkdown } from './markdown.ts'
 import { ResultActions, type ResultAction } from './ResultActions.tsx'
 import { groupTemplates, templateName, uiLanguage } from './template-groups.ts'
 import type { InputActions, InputState, SnapshotSelectorHook, Translate } from './types.ts'
@@ -1161,7 +1160,7 @@ export function Card(props: CardProps) {
                     })}
                   </div>
                 ) : null}
-                {/* 06 §4/§10：本次优化结果「原文 / 结果」双视图；原文可编辑、结果只读 Markdown；切换不改版本号、不重发（FR-48）。 */}
+                {/* 06 §4/§10：本次优化结果「原文 / 结果」双视图；原文可编辑、结果只读纯文本；切换不改版本号、不重发（FR-48）。 */}
                 <div className="dsh-po-result-views">
                   <div
                     className="dsh-po-result-views__tabs"
@@ -1196,14 +1195,14 @@ export function Card(props: CardProps) {
                     </button>
                   </div>
                   {resultView === 'result' ? (
-                    <div
-                      className="dsh-po-preview dsh-po-preview--result dsh-po-preview--md"
+                    <pre
+                      className="dsh-po-preview dsh-po-preview--result"
                       role="tabpanel"
                       aria-label={t('result.tabResult')}
-                      data-dsh-po-result-md=""
-                      // eslint-disable-next-line react/no-danger -- 内容经 renderMarkdown 全量转义，无注入面
-                      dangerouslySetInnerHTML={{ __html: renderMarkdown(version?.text ?? '') }}
-                    />
+                      data-dsh-po-result=""
+                    >
+                      {version?.text ?? ''}
+                    </pre>
                   ) : (
                     <textarea
                       className="dsh-po-preview dsh-po-preview--result dsh-po-preview--editable"
