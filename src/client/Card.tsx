@@ -30,6 +30,7 @@ import { ERROR_I18N_KEY } from '../shared/errors.ts'
 import { charCount } from '../shared/text.ts'
 import { ApiFailure, fetchTemplates, runOptimize } from './api.ts'
 import { computeLayout, type CardLayout } from './card-layout.ts'
+import { renderMarkdown } from './markdown.ts'
 import { ResultActions, type ResultAction } from './ResultActions.tsx'
 import { groupTemplates, templateName, uiLanguage } from './template-groups.ts'
 import type { InputActions, InputState, SnapshotSelectorHook, Translate } from './types.ts'
@@ -111,6 +112,7 @@ export function Card(props: CardProps) {
   const [historySelection, setHistorySelection] = useState<Record<string, string>>({})
   const [clock, setClock] = useState(() => Date.now())
   const [language] = useState<'zh' | 'en'>(uiLanguage)
+  const [resultView, setResultView] = useState<'original' | 'result'>('original')
   // 内容高度（含头部/底部与主体内边距）：运行期据此给卡片显式高度，让增高与回落
   // 都走一段短过渡（06 §8）；测量失败或环境无布局（jsdom）时保持 null，退回 max-height。
   const [contentHeight, setContentHeight] = useState<number | null>(null)
@@ -1159,15 +1161,60 @@ export function Card(props: CardProps) {
                     })}
                   </div>
                 ) : null}
-                {/* 06 §4/§10：本次优化结果就地编辑；纯文本、不改版本号、不重发请求（FR-48）。 */}
-                <textarea
-                  className="dsh-po-preview dsh-po-preview--result dsh-po-preview--editable"
-                  aria-label={t('result.editLabel')}
-                  data-dsh-po-result=""
-                  value={version?.text ?? ''}
-                  onChange={(event) => dispatch({ type: 'edit', text: event.target.value })}
-                  onKeyDown={onResultKeyDown}
-                />
+                {/* 06 §4/§10：本次优化结果「原文 / 结果」双视图；原文可编辑、结果只读 Markdown；切换不改版本号、不重发（FR-48）。 */}
+                <div className="dsh-po-result-views">
+                  <div
+                    className="dsh-po-result-views__tabs"
+                    role="tablist"
+                    aria-label={t('result.editLabel')}
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={resultView === 'original'}
+                      className={
+                        resultView === 'original'
+                          ? 'dsh-po-result-tab dsh-po-result-tab--active'
+                          : 'dsh-po-result-tab'
+                      }
+                      onClick={() => setResultView('original')}
+                    >
+                      {t('result.tabOriginal')}
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={resultView === 'result'}
+                      className={
+                        resultView === 'result'
+                          ? 'dsh-po-result-tab dsh-po-result-tab--active'
+                          : 'dsh-po-result-tab'
+                      }
+                      onClick={() => setResultView('result')}
+                    >
+                      {t('result.tabResult')}
+                    </button>
+                  </div>
+                  {resultView === 'result' ? (
+                    <div
+                      className="dsh-po-preview dsh-po-preview--result dsh-po-preview--md"
+                      role="tabpanel"
+                      aria-label={t('result.tabResult')}
+                      data-dsh-po-result-md=""
+                      // eslint-disable-next-line react/no-danger -- 内容经 renderMarkdown 全量转义，无注入面
+                      dangerouslySetInnerHTML={{ __html: renderMarkdown(version?.text ?? '') }}
+                    />
+                  ) : (
+                    <textarea
+                      className="dsh-po-preview dsh-po-preview--result dsh-po-preview--editable"
+                      aria-label={t('result.editLabel')}
+                      data-dsh-po-result=""
+                      value={version?.text ?? ''}
+                      onChange={(event) => dispatch({ type: 'edit', text: event.target.value })}
+                      onKeyDown={onResultKeyDown}
+                    />
+                  )}
+                </div>
                 {replaceNotice === null ? null : (
                   <p className="dsh-po-card__hint" role="status">
                     {t(REPLACE_NOTICE_KEY[replaceNotice])}

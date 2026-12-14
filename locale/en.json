@@ -55,6 +55,8 @@
   "result.original": "Original",
   "result.current": "Selected version",
   "result.editLabel": "Edit current version result",
+  "result.tabOriginal": "Source",
+  "result.tabResult": "Result",
   "result.group": "This optimization",
   "result.groupLabel": "Optimization {n}",
   "result.params": "This run: {template} · Direction: {direction}",
