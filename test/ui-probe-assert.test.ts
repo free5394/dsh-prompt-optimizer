@@ -21,6 +21,11 @@ function passEvidence(): OptimizeEvidence {
     originalReadonly: true,
     doneEditable: true,
     editApplied: true,
+    resultBeforeOriginal: true,
+    runbarContainsTemplate: true,
+    currentLabelPresent: false,
+    focusRingWidth: 2,
+    centeredLayout: true,
     clipboardMatchesResult: true,
     clipboardMatchesEdited: true,
     iterateTemplateOptionCount: 1,
@@ -84,6 +89,51 @@ test('原始提示词未默认折叠 → 失败', () => {
   })
   assert.equal(result.ok, false)
   assert.ok(result.failures.some((one) => one.includes('默认折叠')))
+})
+
+test('结果未排在原始之前 → 失败', () => {
+  const result = evaluateOptimizeEvidence({
+    ...passEvidence(),
+    resultBeforeOriginal: false,
+  })
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('结果块应排在原始块之前')))
+})
+
+test('模板下拉不在底部运行栏 → 失败', () => {
+  const result = evaluateOptimizeEvidence({
+    ...passEvidence(),
+    runbarContainsTemplate: false,
+  })
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('底部运行栏')))
+})
+
+test('残留「当前选中版本」标签 → 失败', () => {
+  const result = evaluateOptimizeEvidence({
+    ...passEvidence(),
+    currentLabelPresent: true,
+  })
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('当前选中版本')))
+})
+
+test('焦点环缺失或不足 2px → 失败', () => {
+  const result = evaluateOptimizeEvidence({
+    ...passEvidence(),
+    focusRingWidth: 0,
+  })
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('焦点环')))
+})
+
+test('矮视口未切居中弹层 → 失败', () => {
+  const result = evaluateOptimizeEvidence({
+    ...passEvidence(),
+    centeredLayout: false,
+  })
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('居中弹层')))
 })
 
 test('结果不可编辑或编辑未生效 → 失败', () => {

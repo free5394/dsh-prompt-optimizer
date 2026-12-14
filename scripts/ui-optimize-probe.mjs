@@ -33,6 +33,7 @@ const TEXT = readTextTable({
   replaced: '已替换',
   continueOptimize: '继续优化',
   submit: '提交',
+  currentLabel: '当前选中版本',
 })
 
 await mkdir(outDir, { recursive: true })
@@ -240,22 +241,28 @@ try {
     (await startInDone.count()) > 0 ? await startInDone.first().isEnabled() : false
   evidence.optimizeResponse =
     responses.filter((item) => item.url.includes('/optimize')).at(-1) ?? null
-  // 上下对照结构：原始在上、结果在下，中间一条分隔线。
-  evidence.compare = await page.evaluate(() => {
+  // 布局信息层级（#87 D2/D3）：结果在前、原始在后；模板在底部运行栏；删除「当前选中版本」。
+  evidence.compare = await page.evaluate((currentLabel) => {
     const card = document.querySelector('[data-dsh-po-card]')
     if (card === null) return null
     const original = card.querySelector('[data-dsh-po-original-text]')
     const result = card.querySelector('textarea[data-dsh-po-result], pre[data-dsh-po-result]')
     const resultText =
       result instanceof HTMLTextAreaElement ? result.value : (result?.textContent ?? null)
+    const runbar = card.querySelector('[data-dsh-po-runbar]')
+    const template = card.querySelector('[data-dsh-po-template]')
     return {
       originalText: original?.textContent?.slice(0, 80) ?? null,
       resultText: resultText === null ? null : resultText.slice(0, 80),
       hasDivider: card.querySelector('[data-dsh-po-compare-divider]') !== null,
-      originalBeforeResult:
+      resultBeforeOriginal:
         original !== null && result !== null
-          ? Boolean(original.compareDocumentPosition(result) & Node.DOCUMENT_POSITION_FOLLOWING)
+          ? Boolean(result.compareDocumentPosition(original) & Node.DOCUMENT_POSITION_FOLLOWING)
           : null,
+      runbarContainsTemplate:
+        runbar !== null && template !== null ? runbar.contains(template) : null,
+      currentLabelPresent: card.innerText.includes(currentLabel),
+      hasMeta: card.querySelector('[data-dsh-po-meta]') !== null,
       footerButtons: [...card.querySelectorAll('[data-dsh-po-footer] button')].map((button) =>
         button.textContent?.trim(),
       ),
@@ -263,8 +270,35 @@ try {
         button.textContent?.trim(),
       ),
     }
+  }, TEXT.currentLabel)
+  evidence.resultBeforeOriginal = evidence.compare?.resultBeforeOriginal ?? null
+  evidence.runbarContainsTemplate = evidence.compare?.runbarContainsTemplate ?? null
+  evidence.currentLabelPresent = evidence.compare?.currentLabelPresent ?? null
+  // 焦点环（#87 D7）：先用键盘 Tab 建立键盘模态，再聚焦替换主按钮读 outline。
+  // 宿主在 pointer 模态下会隐藏 :focus-visible，故必须先切到键盘模态，避免误判 0。
+  await page.keyboard.press('Tab')
+  evidence.focusRingWidth = await page.evaluate(() => {
+    const target = document.querySelector(
+      '[data-dsh-po-card] [data-dsh-po-actions] button[data-dsh-po-action="replace"]',
+    )
+    if (!(target instanceof HTMLElement)) return null
+    target.focus()
+    const style = window.getComputedStyle(target)
+    if (style.outlineStyle === 'none') return 0
+    return Number.parseFloat(style.outlineWidth) || 0
   })
   await page.screenshot({ path: resolve(outDir, 'card-done.png'), fullPage: true })
+
+  // 矮视口居中弹层（#87 D5）：临时把视口压到 240 高，卡片应切到居中类。
+  const originalViewport = page.viewportSize() ?? { width: 1280, height: 900 }
+  await page.setViewportSize({ width: 1280, height: 240 })
+  await page.waitForTimeout(350)
+  evidence.centeredLayout = await page.evaluate(() => {
+    const card = document.querySelector('[data-dsh-po-card]')
+    return card instanceof HTMLElement ? card.classList.contains('dsh-po-card--centered') : null
+  })
+  await page.setViewportSize(originalViewport)
+  await page.waitForTimeout(350)
 
   // 复制：写入剪贴板并回显「已复制」，内容等于当前选中版本全文。
   await page.getByRole('button', { name: TEXT.copy, exact: true }).click()

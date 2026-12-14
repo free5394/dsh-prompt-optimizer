@@ -513,7 +513,7 @@ test('模态框方向超过 450 字符时显示计数', async () => {
   )
 })
 
-test('DONE 上下对照：原始在上（只读）、结果在下（可编辑）', async () => {
+test('DONE 信息层级：结果在前、原始折叠在后，元信息一行，去「当前选中版本」标签', async () => {
   await mountDone('把这句话改得更礼貌')
   const compare = document.querySelector('.dsh-po-compare')
   assert.ok(compare !== null, '应渲染对照区')
@@ -522,14 +522,33 @@ test('DONE 上下对照：原始在上（只读）、结果在下（可编辑）
   assert.equal(original?.textContent, '把这句话改得更礼貌')
   assert.equal(result?.value, '优化后的提示词')
   assert.equal(
-    (original?.compareDocumentPosition(result ?? original) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING,
+    (result?.compareDocumentPosition(original ?? result) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING,
     Node.DOCUMENT_POSITION_FOLLOWING,
-    '原始块应排在结果块之前',
+    '结果块应排在原始块之前（#87 D2）',
   )
-  assert.ok(compare.querySelector('.dsh-po-compare__divider') !== null, '两块之间应有分隔线')
+  assert.ok(compare.querySelector('.dsh-po-compare__divider') !== null, '结果与原始之间应有分隔线')
   assert.ok(result !== null, '结果区应为可编辑 textarea')
   assert.equal(result?.readOnly, false, '结果区可编辑')
   assert.equal(result?.getAttribute('aria-label'), 'result.editLabel', '编辑区应有 aria-label')
+  // 元信息合并为一行（data-dsh-po-meta），不再有独立的「当前选中版本」标签。
+  assert.ok(compare.querySelector('[data-dsh-po-meta]') !== null, '应有单行元信息')
+  const metaText = compare.textContent ?? ''
+  assert.equal(metaText.includes('当前选中版本'), false, '应移除「当前选中版本」标签')
+  assert.equal(metaText.includes('Selected version'), false, '应移除英文「Selected version」标签')
+})
+
+test('DONE 模板下拉下沉到底部运行栏，只服务下一次开始优化', async () => {
+  await mountDone('把这句话改得更礼貌')
+  const runbar = document.querySelector('[data-dsh-po-runbar]')
+  assert.ok(runbar !== null, '应有底部运行栏锚点')
+  const select = document.querySelector('[data-dsh-po-template]')
+  assert.ok(select !== null, '模板下拉应存在')
+  assert.ok(runbar?.contains(select) === true, '模板下拉应在运行栏内')
+  const footer = document.querySelector('[data-dsh-po-footer]')
+  assert.ok(footer?.contains(select) === true, '模板下拉应在底部运行栏（footer）')
+  // 主区不再顶置模板下拉：DONE 主区（compare 之前）不含模板下拉。
+  const compare = document.querySelector('.dsh-po-compare')
+  assert.equal(compare?.contains(select), false, '主区不应再有模板下拉')
 })
 
 test('DONE 的复制/替换/继续优化在结果右下角，替换为主按钮', async () => {
