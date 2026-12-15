@@ -24,6 +24,25 @@ export interface RegionSnapshot {
   readonly arrow: string
 }
 
+/** 区头相对视口的矩形（px）。 */
+export interface RegionHeadRect {
+  readonly top: number
+  readonly bottom: number
+}
+
+/**
+ * 运行期区头同帧取证：截图那一刻「优化工作区」与「历史优化」的区头位置。
+ *
+ * 探针只记录矩形与视口高，`sameFrame` 按 `optimize.top >= 0 && history.bottom <=
+ * viewportHeight` 算出。判定侧不采信它：先判矩形齐全，再判 `sameFrame` 为真。
+ */
+export interface RegionHeads {
+  readonly optimize: RegionHeadRect | null
+  readonly history: RegionHeadRect | null
+  readonly viewportHeight: number
+  readonly sameFrame: boolean
+}
+
 export interface OptimizeEvidence {
   countdownVisible?: boolean
   startVisibleInCountdown?: boolean
@@ -91,6 +110,8 @@ export interface OptimizeEvidence {
     readonly original: RegionSnapshot | null
     readonly optimize: RegionSnapshot | null
     readonly history: RegionSnapshot | null
+    /** 两个区头的矩形与是否同帧；探针在截图那一刻写入，缺了就算这项没验。 */
+    readonly heads?: RegionHeads | null
   }
   /** DONE 三区快照：原始/优化/历史各采展开与折叠两态，用于验证箭头随开合。 */
   regions?: {
@@ -337,6 +358,23 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
       }
       if (running.history.locked !== true) {
         failures.push('运行期历史区存在时应锁定：summary 应 aria-disabled="true"')
+      }
+    }
+    // 区头同帧取证（06-ui.md §4）：探针把两个区头的矩形与视口高写进 heads，
+    // 光记录不判等于没验——上一轮唯一一次返工就是两区头不同帧、只能靠人看 PNG。
+    if (running.heads === undefined || running.heads === null) {
+      failures.push('缺少运行期区头同帧证据 evidence.running.heads：截图同帧可见性未被验证')
+    } else {
+      const heads = running.heads
+      if (heads.optimize === null || heads.history === null) {
+        failures.push(
+          '运行期区头矩形缺失：同帧截图里应同时量到「优化工作区」与「历史优化」两个区头',
+        )
+      } else if (heads.sameFrame !== true) {
+        failures.push(
+          `运行期两个区头应落在同一帧：优化区 ${heads.optimize.top}–${heads.optimize.bottom}px、` +
+            `历史区 ${heads.history.top}–${heads.history.bottom}px，视口高 ${heads.viewportHeight}px`,
+        )
       }
     }
   }

@@ -6,7 +6,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { evaluateOptimizeEvidence, type OptimizeEvidence } from '../scripts/ui-probe-assert.ts'
+import {
+  evaluateOptimizeEvidence,
+  type OptimizeEvidence,
+  type RegionHeads,
+} from '../scripts/ui-probe-assert.ts'
 
 function passEvidence(): OptimizeEvidence {
   return {
@@ -60,6 +64,12 @@ function passEvidence(): OptimizeEvidence {
       original: { open: false, locked: true, arrow: 'none' },
       optimize: { open: true, locked: true, arrow: 'matrix(0, 1, -1, 0, 0, 0)' },
       history: { open: true, locked: true, arrow: 'matrix(0, 1, -1, 0, 0, 0)' },
+      heads: {
+        optimize: { top: 99, bottom: 116 },
+        history: { top: 389, bottom: 405 },
+        viewportHeight: 1500,
+        sameFrame: true,
+      },
     },
     regions: {
       originalExpanded: { open: true, locked: false, arrow: 'matrix(0, 1, -1, 0, 0, 0)' },
@@ -85,6 +95,14 @@ function withRegions(patch: Partial<NonNullable<OptimizeEvidence['regions']>>): 
   const base = passEvidence()
   const regions = base.regions as NonNullable<OptimizeEvidence['regions']>
   return { ...base, regions: { ...regions, ...patch } }
+}
+
+/** 只改运行期区头同帧证据里的一项，其余沿用合法基线。 */
+function withHeads(patch: Partial<RegionHeads>): OptimizeEvidence {
+  const base = passEvidence()
+  const running = base.running as NonNullable<OptimizeEvidence['running']>
+  const heads = running.heads as RegionHeads
+  return { ...base, running: { ...running, heads: { ...heads, ...patch } } }
 }
 
 test('全部成立的证据判 PASS', () => {
@@ -400,6 +418,26 @@ test('运行期缺少历史区 → 失败', () => {
   const result = evaluateOptimizeEvidence(withRunning({ history: null }))
   assert.equal(result.ok, false)
   assert.ok(result.failures.some((one) => one.includes('未找到历史区')))
+})
+
+test('缺少运行期区头同帧证据 → 失败', () => {
+  const result = evaluateOptimizeEvidence(withRunning({ heads: null }))
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('缺少运行期区头同帧证据')))
+})
+
+test('运行期两个区头不同帧 → 失败', () => {
+  const result = evaluateOptimizeEvidence(
+    withHeads({ history: { top: 1460, bottom: 1490 }, viewportHeight: 900, sameFrame: false }),
+  )
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('应落在同一帧')))
+})
+
+test('运行期区头矩形缺失 → 失败', () => {
+  const result = evaluateOptimizeEvidence(withHeads({ history: null, sameFrame: false }))
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('区头矩形缺失')))
 })
 
 test('DONE 优化区未解锁 → 失败', () => {
