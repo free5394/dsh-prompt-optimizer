@@ -1,6 +1,6 @@
 # 贡献指南
 
-<!-- gate-counts: gates=16 probes=97 steps=6 -->
+<!-- gate-counts: gates=17 probes=100 steps=6 -->
 
 面向人类开发者的入口。规格写在 `docs/specs/`，实施计划写在 `docs/plans/`，工程规范由 `AGENTS.md` 统一约束。
 
@@ -133,7 +133,7 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 
 ## 门禁脚本
 
-`pnpm run lint` 串起下面这些自检脚本（末行那条只挂在 `.husky/commit-msg` 里，不进 `lint` 链），各有各的失败模式：
+`pnpm run lint` 串起下面这些自检脚本（末行那条只挂在 `.husky/commit-msg` 里，不进 `lint` 链），各有各的失败模式。还有一条 `scripts/check-pr-divergence.mjs` 只挂在 `pre-push`、只报数字不判定（恒退出 0），既不在 `lint` 链里也不占下表的位置：它报的是「这条分支比 `origin/main` 多出多少提交、多少文件」——PR #89 就是开出 57 个提交时才有人发现几轮没合并的活叠在了一起。
 
 | 脚本                              | 管什么                                                                                                                                                                                                                                                                                | 漏了会怎样                                                                                                                                                         | 对应规格条款                             |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------- |
@@ -153,6 +153,7 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 | `check-commented-code.mjs`        | `src/`、`test/`、`scripts/` 的块注释里不得出现断言调用、`expect` 括号、箭头函数、孤立的收尾括号行；示例行尾写 `check-commented-code: allow` 放行                                                                                                                                      | 注释对 tsc/oxlint/prettier 都是惰性的；实测四行测试残片躺在块注释里，六层门禁全绿，只由评审人眼发现                                                                | CODING_STANDARDS.md                      |
 | `check-probe-route.mjs`           | `scripts/ui-*.mjs` 里 `page.route`/`page.unroute` 的 pattern 必须是绝对 URL 或以 `**` 开头的 glob；变量形式解析同文件 `const` 定义再判                                                                                                                                                | Playwright 对裸路径静默不命中，注入的响应从未出现而探针全绿（2026-12-08 实测：改成 `**/…` 前真实 `E_MODEL_FAILED` 直接回到页面）                                   | docs/spikes/host-contract-probes.md      |
 | `check-probe-selectors.mjs`       | `scripts/ui-*.mjs` 里 `locator` / `querySelector` / `querySelectorAll` / `waitForSelector` 的字符串实参不得含 `.dsh-po-` 类名选择器；`#dsh-po-config-*` 这类 id 放行（`<label htmlFor>` 绑定）                                                                                        | 探针按类名定位，改一个 BEM 修饰符就让证据指向空气，失败只报「找不到」；`data-dsh-po-*` 锚点见 `GLOSSARY.md`「探针锚点」                                            | GLOSSARY.md「探针锚点」                  |
+| `check-evidence-coverage.mjs`     | 探针写进 `evidence.json` 的每个键都必须在配对的判定模块里被读到；历史欠账按探针登记在脚本里的 `RECORD_ONLY`，某个键一旦被判定要求同步删登记                                                                                                                                           | `evidence.running.heads` 这类键一直在采集、判定侧从不读：检查看着对、实际不生效（上一轮两区头不同帧只能靠人翻 PNG 才看出来）                                       | —（`scripts/verify-ui.ts`）              |
 | `check-commit-scope.mjs`          | `.husky/commit-msg` 钩子（不进 lint 链）：`docs` 类提交不得含 `test/**`、`src/**`，`test` 类不得含 `docs/**`、`src/**`，删除与改名同样判（`--no-renames`）；回放、Merge、复合类主题放行                                                                                               | 提交信息没有任何门禁看得见；实测 `docs(spec)` 提交夹带一行测试断言，全靠评审读 diff 才发现                                                                         | —（`.husky/commit-msg`）                 |
 
 ## 门禁自检
