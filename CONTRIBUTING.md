@@ -200,7 +200,7 @@ token 由宿主的 `processLaunchToken()` 现生成、只写进横幅与 `authen
 - `pre-push` 的 `scripts/pre-push-ui-guard.ts` 用 `merge-base HEAD origin/main` 判改动面：命中 `src/client/**`、`scripts/ui-*`、`test/ui-*` 任一类，且没有 `DSH_UI_URL` 时**拒绝推送**；确无宿主可用时 `DSH_UI_SKIP=1` 才放行，并在 PR 描述里写明「ui-probe 未跑」及原因。
 - **worktree 里这条路径同样成立**：`add .` 装的就是当前 worktree 的构建产物，先 `pnpm run build` 再 `add`。profile 必须按 worktree 取名（`po-<worktree 后缀>`，例如 `po-65`），不要共用 `po-web`——共用会把上一个 worktree 的构建当成当前产物验收。跑完 `dsh plugin --profile po-<worktree 后缀> remove` 收口。
 - `verify:ui` = `build` + `ui-optimize-probe` + `ui-probe-assert` 判定 + `ui-config-probe` + `ui-config-assert` 判定。探针只负责记录证据，**退出码由断言决定**（`scripts/ui-probe-assert.ts`）：首次打开无倒计时、倒计时里冒出「开始优化」、结果为空或结果动作行缺「复制」「替换」「继续优化」、复制/替换不一致、关闭或中止后卡片仍在、空草稿打开卡片或缺少提示语、optimize 非 200，任一成立即 1。证据写到 `.scratch/ui-probe/verify-<sha>/evidence.json`。
-- 设置页由 `scripts/ui-config-assert.ts` 判定（06 §11 控件形态）：配置区没渲染、默认模板退回 `<input>`、下拉缺「用户提示词/系统提示词」分组或分组顺序与卡片不一致、下拉混入 `iterate-*`、两个数字字段没有滑块（`input[type=range]` 数不等于 2）、`maxInputChars` 越界仍能保存、`modelOverride` 非法格式仍能保存、保存后没有回写输入上限，任一成立即 1。证据写到同一目录的 `config-evidence.json`。**只记录不判定等于没验**——这条断言是补上「设置页控件形态改回文本框而门禁全绿」的缺口。
+- 设置页由 `scripts/ui-config-assert.ts` 判定（06 §11 控件形态）：配置区没渲染、默认模板退回 `<input>`、下拉缺「用户提示词/系统提示词」分组或分组顺序与卡片不一致、下拉混入 `iterate-*`、两个数字字段不是数字输入框（`input[type=number]` 数不等于 2，或出现 `input[type=range]`）、`maxInputChars` 越界仍能保存、`modelOverride` 非法格式仍能保存、保存后没有回写输入上限，任一成立即 1。证据写到同一目录的 `config-evidence.json`。**只记录不判定等于没验**——这条断言是补上「设置页控件形态改回文本框而门禁全绿」的缺口。
 - 手工逐项验收仍用原命令：
 
 ```bash
