@@ -34,7 +34,7 @@ Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true)
 /** 原样返回键名，断言只看结构与 data 属性，不看文案。 */
 const t: Translate = (key) => key
 
-/** 真实中文文案，用来校验带参数文案的插值（如 `state.runningGroup` 的 `{n}`）。 */
+/** 真实中文文案，用来校验带参数文案的插值（如 `result.currentGroup` 的 `{n}`）。 */
 const zhMessages = JSON.parse(
   readFileSync(new URL('../locale/zh.json', import.meta.url), 'utf8'),
 ) as Record<string, string>

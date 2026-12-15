@@ -250,12 +250,9 @@ try {
       .innerText()
       .catch(() => '')
   const currentGroupTitle = async () => {
-    const compare = page.locator('[data-dsh-po-compare] [data-dsh-po-group-title]')
-    if ((await compare.count()) > 0)
-      return compare
-        .last()
-        .innerText()
-        .catch(() => null)
+    // 运行期行1 组名用 data-dsh-po-opt-gname；data-dsh-po-group-title 仅用于新建组运行期旧当前组与历史组。
+    const gname = page.locator('[data-dsh-po-opt-gname]').last()
+    if ((await gname.count()) > 0) return gname.innerText().catch(() => null)
     return page
       .locator('[data-dsh-po-group-title]')
       .first()
