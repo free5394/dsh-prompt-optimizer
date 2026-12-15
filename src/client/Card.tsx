@@ -1338,15 +1338,6 @@ export function Card(props: CardProps) {
                         ×
                       </button>
                     </div>
-                    <p className="dsh-po-card__hint">
-                      {t('iterate.base', { n: version?.version ?? 0 })}
-                    </p>
-                    <details className="dsh-po-iterate-preview" open>
-                      <summary className="dsh-po-card__label">{t('iterate.preview')}</summary>
-                      <pre className="dsh-po-preview dsh-po-preview--original">
-                        {version?.text ?? ''}
-                      </pre>
-                    </details>
                     <div className="dsh-po-card__section">
                       <label className="dsh-po-card__label" htmlFor="dsh-po-iterate-template">
                         {t('iterate.template')}
@@ -1391,7 +1382,6 @@ export function Card(props: CardProps) {
                           }
                         }}
                       />
-                      <p className="dsh-po-card__hint">{t('iterate.help')}</p>
                       {charCount(iterateDirection) > DIRECTION_COUNTER_VISIBLE_AT ? (
                         <span className="dsh-po-counter">
                           {t('direction.counter', {
@@ -1399,9 +1389,6 @@ export function Card(props: CardProps) {
                             max: MAX_DIRECTION_CHARS,
                           })}
                         </span>
-                      ) : null}
-                      {iterateDirectionTrimmed.length === 0 ? (
-                        <p className="dsh-po-error-text">{t('iterate.required')}</p>
                       ) : null}
                     </div>
                     <div className="dsh-po-modal__actions">
