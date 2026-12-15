@@ -1136,7 +1136,6 @@ export function Card(props: CardProps) {
                     type="button"
                     role="tab"
                     id="dsh-po-result-tab-edit"
-                    aria-controls="dsh-po-result-panel-edit"
                     aria-selected={false}
                     disabled
                     className="dsh-po-seg"
@@ -1147,6 +1146,9 @@ export function Card(props: CardProps) {
               </div>
               <pre
                 ref={resultRef}
+                id="dsh-po-result-panel-result"
+                role="tabpanel"
+                aria-labelledby="dsh-po-result-tab-result"
                 className="dsh-po-doc-md dsh-po-preview--result"
                 aria-live="polite"
                 data-dsh-po-result=""

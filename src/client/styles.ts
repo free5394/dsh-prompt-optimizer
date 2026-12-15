@@ -432,6 +432,11 @@ export const STYLES = `
 .dsh-po-details[open] > summary::before {
   transform: rotate(90deg);
 }
+.dsh-po-opt-details > summary::before {
+  font-size: 11px;
+  line-height: 1;
+  color: var(--dsw-alias-label-tertiary);
+}
 .dsh-po-preview {
   margin: 0;
   padding: 8px 12px;
@@ -616,6 +621,10 @@ export const STYLES = `
 }
 .dsh-po-history .dsh-po-group-title {
   flex-wrap: wrap;
+  gap: 0;
+}
+.dsh-po-history .dsh-po-group-title .dsh-po-versions--inline {
+  margin-left: 12px;
 }
 .dsh-po-history__restore {
   margin-left: auto;
@@ -719,7 +728,7 @@ export const STYLES = `
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 0;
   margin: 6px 0 8px;
 }
 .dsh-po-opt-gname {
