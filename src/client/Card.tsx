@@ -720,8 +720,8 @@ export function Card(props: CardProps) {
   /**
    * 原始文本块。只读、提供折叠控件且默认折叠；展开后保留原始空白与换行、
    * 不截断，超长内容由预览区的最大高度 + 内部滚动承载（规格 06 §4、FR-18）。
-   * 未完成态与 DONE 态各复用一次；展开态由原生 `<details>` 维护，同一子树内
-   * 重渲染不重置。
+   * 未完成态与 DONE 态各复用一次；展开态由受控 React state 维护，摘要点击
+   * preventDefault，锁定态由 onToggle 守卫复位。
    */
   const originalBlock = (
     <details
