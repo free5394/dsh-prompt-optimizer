@@ -154,14 +154,6 @@ function select(container: HTMLElement, key: string): HTMLSelectElement {
   return element as HTMLSelectElement
 }
 
-/** 数字字段的滑块；`#dsh-po-config-<key>` 给的是数字输入框，滑块只带类名。 */
-function slider(container: HTMLElement, key: string): HTMLInputElement {
-  const wrapper = field(container, key).closest('.dsh-po-config__number')
-  const element = wrapper?.querySelector<HTMLInputElement>('input[type="range"]')
-  if (element === null || element === undefined) throw new Error(`字段 ${key} 没有滑块`)
-  return element
-}
-
 function saveButton(container: HTMLElement): HTMLButtonElement {
   const button = container.querySelector<HTMLButtonElement>('.dsh-po-config__save')
   if (button === null) throw new Error('找不到保存按钮')
@@ -273,30 +265,29 @@ test('清单请求失败时同样降级为文本输入且仍可保存', async ()
   ])
 })
 
-test('数字字段渲染滑块与数字输入框，两者共用同一草稿值', async () => {
+test('数字字段只渲染数字输入框（无滑块），键入更新草稿', async () => {
   const form = new FakeForm()
   const container = await mount(form)
-  const range = slider(container, 'countdownSeconds')
-  assert.equal(range.getAttribute('min'), '0')
-  assert.equal(range.getAttribute('max'), '60')
-  assert.equal(range.getAttribute('step'), '1')
-  assert.equal(range.value, String(BASE.countdownSeconds))
+  const number = input(container, 'countdownSeconds')
+  assert.equal(number.type, 'number', '只剩数字输入框')
+  assert.equal(number.getAttribute('min'), '0')
+  assert.equal(number.getAttribute('max'), '60')
+  assert.equal(number.getAttribute('step'), '1')
+  assert.equal(
+    number.closest('.dsh-po-config__field')?.querySelector('input[type="range"]'),
+    null,
+    '数字字段不应再有滑块',
+  )
+  assert.equal(number.value, String(BASE.countdownSeconds), '显示当前草稿值')
 
-  // 拖滑块 → 数字框同步
-  await act(async () => {
-    Simulate.change(range, { target: { value: '42' } } as never)
-  })
-  assert.equal(input(container, 'countdownSeconds').value, '42', '滑块改数字框')
-  // 改数字框 → 滑块同步
   await act(async () => type(container, 'countdownSeconds', '7'))
-  assert.equal(slider(container, 'countdownSeconds').value, '7', '数字框改滑块')
+  assert.equal(input(container, 'countdownSeconds').value, '7', '键入更新草稿')
 })
 
-test('草稿越界时滑块钳到边界但不改写草稿，保存仍被拒', async () => {
+test('草稿越界时数字框保留原输入，保存仍被拒', async () => {
   const form = new FakeForm()
   const container = await mount(form)
   await act(async () => type(container, 'maxInputChars', '5'))
-  assert.equal(slider(container, 'maxInputChars').value, '1000', '滑块钳到下界')
   assert.equal(input(container, 'maxInputChars').value, '5', '草稿保留原输入')
   await click(saveButton(container))
   assert.equal(form.calls.length, 0, '越界不落库')

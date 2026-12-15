@@ -18,11 +18,11 @@ function passEvidence(): ConfigEvidence {
     templateTag: 'SELECT',
     templateOptions: ['user-plan', 'user-basic', 'system-basic'],
     templateGroups: ['用户提示词', '系统提示词'],
-    rangeCount: 2,
+    rangeCount: 0,
     numberInputCount: 2,
-    sync: [
-      { key: 'maxInputChars', present: true, sliderToNumber: true, numberToSlider: true },
-      { key: 'countdownSeconds', present: true, sliderToNumber: true, numberToSlider: true },
+    numberFields: [
+      { key: 'maxInputChars', present: true, type: 'number' },
+      { key: 'countdownSeconds', present: true, type: 'number' },
     ],
     invalidModelMessage: [
       '指定模型必须是 provider/model 形式，例如 deepseek-official/deepseek-chat。',
@@ -67,10 +67,10 @@ test('下拉混入迭代模板 → 失败', () => {
   assert.ok(result.failures.some((one) => one.includes('迭代模板')))
 })
 
-test('数字字段只剩裸输入框（无滑块）→ 失败', () => {
-  const result = evaluateConfigEvidence({ ...passEvidence(), rangeCount: 0 })
+test('数字字段出现多余滑块 → 失败', () => {
+  const result = evaluateConfigEvidence({ ...passEvidence(), rangeCount: 2 })
   assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('range')))
+  assert.ok(result.failures.some((one) => one.includes('滑块') || one.includes('range')))
 })
 
 test('数字字段只剩滑块（无数字输入框）→ 失败', () => {
@@ -79,49 +79,34 @@ test('数字字段只剩滑块（无数字输入框）→ 失败', () => {
   assert.ok(result.failures.some((one) => one.includes('数字输入框')))
 })
 
-test('双控件没有同步记录 → 失败', () => {
+test('缺少某数字字段形态记录 → 失败', () => {
   const result = evaluateConfigEvidence({
     ...passEvidence(),
-    sync: [{ key: 'maxInputChars', present: true, sliderToNumber: true, numberToSlider: true }],
+    numberFields: [{ key: 'maxInputChars', present: true, type: 'number' }],
   })
   assert.equal(result.ok, false)
   assert.ok(result.failures.some((one) => one.includes('countdownSeconds')))
 })
 
-test('改滑块后数字框没跟上 → 失败', () => {
+test('某字段不是数字输入框 → 失败', () => {
   const result = evaluateConfigEvidence({
     ...passEvidence(),
-    sync: [
-      {
-        key: 'maxInputChars',
-        present: true,
-        sliderToNumber: false,
-        numberToSlider: true,
-        afterSlider: '1007',
-      },
-      { key: 'countdownSeconds', present: true, sliderToNumber: true, numberToSlider: true },
+    numberFields: [
+      { key: 'maxInputChars', present: true, type: 'number' },
+      { key: 'countdownSeconds', present: true, type: 'text' },
     ],
   })
   assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('改滑块后')))
+  assert.ok(result.failures.some((one) => one.includes('数字输入框')))
 })
 
-test('改数字框后滑块没跟上 → 失败', () => {
+test('某数字字段缺失 → 失败', () => {
   const result = evaluateConfigEvidence({
     ...passEvidence(),
-    sync: [
-      { key: 'maxInputChars', present: true, sliderToNumber: true, numberToSlider: true },
-      {
-        key: 'countdownSeconds',
-        present: true,
-        sliderToNumber: true,
-        numberToSlider: false,
-        afterNumber: '3',
-      },
-    ],
+    numberFields: [{ key: 'countdownSeconds', present: true, type: 'number' }],
   })
   assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('改数字框后')))
+  assert.ok(result.failures.some((one) => one.includes('maxInputChars')))
 })
 
 test('模板清单为空时仍渲染下拉（没降级）→ 失败', () => {

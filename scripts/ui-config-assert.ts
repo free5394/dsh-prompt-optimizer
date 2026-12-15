@@ -4,7 +4,7 @@
  * 探针只负责「记录真实宿主设置页里看到了什么」，判定放在这里：它决定 `verify:ui`
  * 是否以非零退出。为什么需要这一层——`ui-config-probe` 早就存在、`CONTRIBUTING.md`
  * 也写了它的用法，但脚本末尾只 `writeFile`，全脚本没有一条断言；设置页控件形态
- * （`06-ui.md` §11：默认模板是下拉、两个数字字段是「滑块 + 数字输入」）改回文本框
+ * （`06-ui.md` §11：默认模板是下拉、两个数字字段各一个数字输入框（含上下步进））改回文本框
  * 时 `verify:full` 与 `verify:ui` 都全绿。证据躺在 `.scratch/` 里，没人读就等于没验。
  *
  * 判定项来自 `docs/spec/06-ui.md` §11：控件形态、分组与顺序、越界拒绝、保存回写。
@@ -26,14 +26,7 @@ export interface ConfigEvidence {
   templateGroups?: (string | null)[]
   rangeCount?: number
   numberInputCount?: number
-  sync?: {
-    key: string
-    present: boolean
-    sliderToNumber?: boolean
-    numberToSlider?: boolean
-    afterSlider?: string
-    afterNumber?: string
-  }[]
+  numberFields?: { key: string; present: boolean; type?: string | null }[]
   degradeSection?: number
   degradeTag?: string | null
   degradeText?: string
@@ -132,38 +125,38 @@ export function evaluateConfigEvidence(evidence: ConfigEvidence): AssertionResul
     }
   }
 
-  if (evidence.rangeCount !== 2) {
+  if (evidence.rangeCount !== 0) {
     failures.push(
-      `两个数字字段都应是「滑块 + 数字输入」：期望 2 个 input[type=range]，` +
-        `实际 ${String(evidence.rangeCount ?? '未记录')}（§11 控件形态）`,
+      `两个数字字段都不应再有滑块：期望 0 个 input[type=range]，` +
+        `实际 ${String(evidence.rangeCount ?? '未记录')}（§11 控件形态：仅数字输入）`,
     )
   }
   if (evidence.numberInputCount !== 2) {
     failures.push(
-      `两个数字字段都应有数字输入框：期望 2 个 input[type=number]，` +
-        `实际 ${String(evidence.numberInputCount ?? '未记录')}（§11 双控件：滑块 + 数字输入）`,
+      `两个数字字段都应是数字输入框：期望 2 个 input[type=number]，` +
+        `实际 ${String(evidence.numberInputCount ?? '未记录')}（§11 控件形态：数字输入含上下步进）`,
     )
   }
 
-  // 双控件必须绑定同一草稿值：改滑块数字框要跟上，改数字框滑块要跟上。
-  // 只看「两个控件都在」是静态证据，同步要靠真改一次值才算数。
-  const sync = evidence.sync ?? []
-  const missingSync = NUMBER_FIELD_KEYS.filter((key) => !sync.some((one) => one.key === key))
-  if (missingSync.length > 0) {
-    failures.push(`没有记录 ${missingSync.join('、')} 的滑块同步结果（§11 双控件绑定同一草稿值）`)
+  // 去滑块后每个数字字段只剩一个数字输入框：必须逐个确认存在且 type=number。
+  const numberFields = evidence.numberFields ?? []
+  const missingFields = NUMBER_FIELD_KEYS.filter(
+    (key) => !numberFields.some((one) => one.key === key),
+  )
+  if (missingFields.length > 0) {
+    failures.push(`没有记录 ${missingFields.join('、')} 的数字输入框形态（§11 控件形态）`)
   }
   for (const key of NUMBER_FIELD_KEYS) {
-    const one = sync.find((item) => item.key === key)
+    const one = numberFields.find((item) => item.key === key)
     if (one === undefined) continue
     if (!one.present) {
-      failures.push(`${key} 找不到成对的滑块与数字框（§11 双控件）`)
+      failures.push(`${key} 找不到数字输入框（§11 控件形态）`)
       continue
     }
-    if (!one.sliderToNumber) {
-      failures.push(`${key} 改滑块后数字框没有同步：实际 ${String(one.afterSlider ?? '未记录')}`)
-    }
-    if (!one.numberToSlider) {
-      failures.push(`${key} 改数字框后滑块没有同步：实际 ${String(one.afterNumber ?? '未记录')}`)
+    if (one.type !== 'number') {
+      failures.push(
+        `${key} 应是数字输入框（input[type=number]）：实际 ${String(one.type ?? '未记录')}`,
+      )
     }
   }
 
