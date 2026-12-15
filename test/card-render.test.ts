@@ -802,6 +802,71 @@ test('复制写入当前选中版本全文并回显已复制', async () => {
   }
 })
 
+test('历史组复制回显「已复制」并在 2 秒后恢复，同一时刻只回显被点组', async () => {
+  const clipboard = stubClipboard()
+  try {
+    await mountWithGroups(3, tZh)
+    const details = document.querySelector<HTMLDetailsElement>('#dsh-po-history')
+    assert.ok(details !== null, '应有历史区')
+    await act(async () => {
+      details.querySelector('summary')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    const entries = [...details.querySelectorAll<HTMLElement>('.dsh-po-history')]
+    const first = entries[0]
+    const second = entries[1]
+    assert.ok(first !== undefined && second !== undefined, '历史应有 2 组')
+    const firstText = first.querySelector('pre[data-dsh-po-result]')?.textContent ?? ''
+    const secondText = second.querySelector('pre[data-dsh-po-result]')?.textContent ?? ''
+
+    await act(async () => {
+      findButtonIn(first, tZh('action.copy'))?.click()
+    })
+    assert.ok(findButtonIn(first, tZh('action.copied')) !== undefined, '被点组按钮文本应切为已复制')
+    assert.ok(findButtonIn(second, tZh('action.copy')) !== undefined, '另一组仍是复制')
+    assert.deepEqual(clipboard.writes, [firstText], '复制内容是所选组当前显示文本')
+
+    await act(async () => {
+      findButtonIn(second, tZh('action.copy'))?.click()
+    })
+    assert.ok(findButtonIn(second, tZh('action.copied')) !== undefined, '换组后新组回显')
+    assert.ok(findButtonIn(first, tZh('action.copy')) !== undefined, '前一组立即恢复复制')
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 2100))
+    })
+    assert.ok(findButtonIn(second, tZh('action.copy')) !== undefined, '2 秒后恢复复制')
+    assert.deepEqual(clipboard.writes, [firstText, secondText], '两组各复制各自当前显示文本')
+  } finally {
+    clipboard.restore()
+  }
+})
+
+test('历史组复制失败时不回显已复制', async () => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', {
+    value: { clipboard: { writeText: () => Promise.reject(new Error('deny')) } },
+    configurable: true,
+  })
+  try {
+    await mountWithGroups(2, tZh)
+    const details = document.querySelector<HTMLDetailsElement>('#dsh-po-history')
+    assert.ok(details !== null, '应有历史区')
+    await act(async () => {
+      details.querySelector('summary')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    const entry = details.querySelector<HTMLElement>('.dsh-po-history')
+    assert.ok(entry !== null, '应有历史组条目')
+    await act(async () => {
+      findButtonIn(entry, tZh('action.copy'))?.click()
+    })
+    assert.ok(findButtonIn(entry, tZh('action.copy')) !== undefined, '失败时按钮文案不变')
+    assert.equal(findButtonIn(entry, tZh('action.copied')), undefined, '失败不回显已复制')
+  } finally {
+    if (descriptor === undefined) Reflect.deleteProperty(globalThis, 'navigator')
+    else Object.defineProperty(globalThis, 'navigator', descriptor)
+  }
+})
+
 test('焦点在结果区时 Ctrl+C 复制当前选中版本', async () => {
   const clipboard = stubClipboard()
   try {
@@ -1382,7 +1447,8 @@ test('历史组只读：可查看并复制任意版本，右下角有替换但�
       entry.querySelectorAll<HTMLButtonElement>('[role="group"] button')[1]?.click()
     })
     await act(async () => {
-      findButtonIn(entry, tZh('action.copy'))?.click()
+      // v1 已回显「已复制」时按钮文案会变，改用动作锚点定位（t22）。
+      entry.querySelector<HTMLButtonElement>('[data-dsh-po-action="copy"]')?.click()
     })
     assert.equal(clipboard.writes.at(-1), '结果 2', '可复制历史 v2 全文')
 
