@@ -169,8 +169,8 @@ CI 在 `verify` 之后单独跑这一步，所以「门禁在 CI 上也能咬住
 **三条命令**（worktree 里照抄，`<DIR>` 是 worktree 绝对路径）：
 
 ```pwsh
-dsh plugin --profile po-web add <DIR>          # 把 po-web 的安装指向本 worktree 的构建产物
-dsh --profile po-web --port 3099 --no-open     # 启动宿主，token 只在横幅里出现一次
+dsh plugin --profile po-<worktree 后缀> add <DIR>          # 把该 profile 的安装指向本 worktree 的构建产物
+dsh --profile po-<worktree 后缀> --port 3099 --no-open     # 启动宿主，token 只在横幅里出现一次
 $env:DSH_UI_URL="http://127.0.0.1:3099/?token=<TOKEN>"; pnpm run verify:ui
 ```
 
@@ -197,6 +197,27 @@ Select-String -Path .scratch/host3099.log -Pattern 'token='
 ```
 
 token 由宿主的 `processLaunchToken()` 现生成、只写进横幅与 `authenticatedUrl()`，**没有配置文件可查**——不要在 `node_modules` 里搜它的来源（2026-12-08 实测白搜一轮）。前台交互 shell 里起宿主会被后续 `pre-push` 卡住，自动化一律走后台 + 重定向。
+
+**宿主一直停在 `waiting for services: webServer, connection`、3099 不监听、日志里也没提缺什么**：新建的 profile 只带 `dsh-base`，没有 `@deepseek-ai/dsh-web-app`，服务等不到就永远 pending（2026-12-15 实测；日志里没有「缺 bundle」这类字样，最容易往 token、端口、构建上白查一轮）。在 profile 的 `package.json` 里补依赖与 bundle，装完重启宿主：
+
+```json
+{
+  "dependencies": {
+    "@deepseek-ai/dsh-web-app": "0.2.2-rc.5"
+  },
+  "dsh": {
+    "profile": {
+      "bundles": ["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-web-app", "dsh-prompt-optimizer"]
+    }
+  }
+}
+```
+
+```pwsh
+cd ~/.dsh/profiles/po-<worktree 后缀>; pnpm install
+```
+
+本机还要在同一个 profile 的 `pnpm-workspace.yaml` 写 `dangerouslyAllowAllBuilds: true`：`koffi` 的原生构建默认被拦，装不上就还是停在同一处。
 
 - `pre-push` 的 `scripts/pre-push-ui-guard.ts` 用 `merge-base HEAD origin/main` 判改动面：命中 `src/client/**`、`scripts/ui-*`、`test/ui-*` 任一类，且没有 `DSH_UI_URL` 时**拒绝推送**；确无宿主可用时 `DSH_UI_SKIP=1` 才放行，并在 PR 描述里写明「ui-probe 未跑」及原因。
 - **worktree 里这条路径同样成立**：`add .` 装的就是当前 worktree 的构建产物，先 `pnpm run build` 再 `add`。profile 必须按 worktree 取名（`po-<worktree 后缀>`，例如 `po-65`），不要共用 `po-web`——共用会把上一个 worktree 的构建当成当前产物验收。跑完 `dsh plugin --profile po-<worktree 后缀> remove` 收口。
