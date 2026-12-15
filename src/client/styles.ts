@@ -710,6 +710,10 @@ export const STYLES = `
   width: 100%;
   margin-bottom: 4px;
 }
+.dsh-po-region-head[aria-disabled='true'],
+.dsh-po-card__label[aria-disabled='true'] {
+  cursor: default;
+}
 .dsh-po-region-title {
   font-size: 13px;
   font-weight: 600;
