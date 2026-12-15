@@ -14,6 +14,16 @@ export interface ProbeResponse {
   status: number
 }
 
+/** 单个受控折叠区在某一相位的 DOM 快照（06-ui.md §4 区域头 / §8 折叠）。 */
+export interface RegionSnapshot {
+  /** details 是否展开。 */
+  readonly open: boolean
+  /** summary 是否锁定（aria-disabled === 'true'）。 */
+  readonly locked: boolean
+  /** summary `::before` 折叠箭头的计算样式 transform：展开为旋转矩阵、折叠为 none。 */
+  readonly arrow: string
+}
+
 export interface OptimizeEvidence {
   countdownVisible?: boolean
   startVisibleInCountdown?: boolean
@@ -75,6 +85,20 @@ export interface OptimizeEvidence {
   cardAfterAbort?: number
   emptyCardCount?: number
   emptyToastText?: string
+  /** 运行期（RUNNING/STOPPING）三区快照：区域头标题与原始/优化/历史（无历史为 null）。 */
+  running?: {
+    readonly title: string | null
+    readonly original: RegionSnapshot | null
+    readonly optimize: RegionSnapshot | null
+    readonly history: RegionSnapshot | null
+  }
+  /** DONE 三区快照：优化区展开/折叠两态箭头与解锁状态，用于验证箭头随开合。 */
+  regions?: {
+    readonly original: RegionSnapshot | null
+    readonly optimizeExpanded: RegionSnapshot | null
+    readonly optimizeCollapsed: RegionSnapshot | null
+    readonly history: RegionSnapshot | null
+  }
   responses?: ProbeResponse[]
 }
 
@@ -278,6 +302,61 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
   }
   if (evidence.errorTemplateDisabled === true) {
     failures.push('错误态模板不应被锁：允许换模板后重新开始')
+  }
+  // 运行期三区锁定与优化区强制展开（06-ui.md §3 RUNNING / §4 优化工作区）。
+  if (evidence.running !== undefined) {
+    const running = evidence.running
+    if (running.title !== '优化工作区') {
+      failures.push(`运行期优化区应显示区域头「优化工作区」：实际 ${running.title ?? '未测'}`)
+    }
+    if (running.optimize === null) {
+      failures.push('运行期未找到优化工作区 details[data-dsh-po-opt-details]')
+    } else {
+      if (running.optimize.open !== true) {
+        failures.push('运行期优化工作区应强制展开：details[data-dsh-po-opt-details] 应 open')
+      }
+      if (running.optimize.locked !== true) {
+        failures.push('运行期优化工作区应锁定：summary 应 aria-disabled="true"')
+      }
+    }
+    if (running.original === null) {
+      failures.push('运行期未找到原始提示词区 details[data-dsh-po-original]')
+    } else if (running.original.locked !== true) {
+      failures.push('运行期原始提示词区应锁定：summary 应 aria-disabled="true"')
+    }
+    if (running.history !== null && running.history.locked !== true) {
+      failures.push('运行期历史区存在时应锁定：summary 应 aria-disabled="true"')
+    }
+  }
+  // DONE 三区解锁与优化区箭头随开合两态（06-ui.md §4 / §8）。
+  if (evidence.regions !== undefined) {
+    const regions = evidence.regions
+    if (regions.optimizeExpanded === null) {
+      failures.push('DONE 未找到优化工作区 details[data-dsh-po-opt-details]')
+    } else {
+      if (regions.optimizeExpanded.open !== true) {
+        failures.push('DONE 优化工作区应默认展开')
+      }
+      if (regions.optimizeExpanded.locked !== false) {
+        failures.push('DONE 优化工作区应解锁：summary 不应 aria-disabled="true"')
+      }
+    }
+    if (regions.optimizeCollapsed === null) {
+      failures.push('DONE 优化区折叠态未测到')
+    } else if (
+      regions.optimizeExpanded !== null &&
+      regions.optimizeExpanded.arrow === regions.optimizeCollapsed.arrow
+    ) {
+      failures.push(
+        `优化区折叠箭头应随开合两态不同：展开/折叠同为 ${regions.optimizeExpanded.arrow || '空'}`,
+      )
+    }
+    if (regions.original !== null && regions.original.locked !== false) {
+      failures.push('DONE 原始提示词区应解锁')
+    }
+    if (regions.history !== null && regions.history.locked !== false) {
+      failures.push('DONE 历史区应解锁')
+    }
   }
   const optimize = evidence.responses?.filter((item) => item.url.includes('/optimize')) ?? []
   if (!optimize.some((item) => item.status === 200)) {

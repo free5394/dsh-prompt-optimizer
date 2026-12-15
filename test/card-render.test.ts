@@ -352,6 +352,33 @@ test('生成中标题带组号，来自真实中文文案', async () => {
   assert.equal(statuses[0]?.textContent?.trim(), tZh('state.waiting'), '尚无内容时显示等待响应')
   assert.equal(findButton(tZh('action.start')), undefined, '运行中不应出现开始优化')
   assert.ok(findButton(tZh('action.stop')) !== undefined, '运行中应只有停止')
+  // 运行期三区（06 §3/§4）：优化区有区域头「优化工作区」、强制展开且锁定。
+  const optRegion = document.querySelector('[data-dsh-po-opt-region]')
+  assert.ok(optRegion !== null, '运行期应渲染优化工作区')
+  const optDetails = optRegion.querySelector<HTMLDetailsElement>('details[data-dsh-po-opt-details]')
+  assert.ok(optDetails !== null, '运行期优化区应是 details 外壳')
+  assert.equal(optDetails.open, true, '运行期优化区强制展开')
+  assert.equal(
+    optDetails.querySelector('[data-dsh-po-region-title]')?.textContent?.trim(),
+    tZh('result.optimizeRegion'),
+    '运行期区域头为「优化工作区」',
+  )
+  assert.equal(
+    optDetails.querySelector('summary')?.getAttribute('aria-disabled'),
+    'true',
+    '运行期优化区 summary 锁定',
+  )
+  assert.equal(
+    document.querySelector('details[data-dsh-po-original] summary')?.getAttribute('aria-disabled'),
+    'true',
+    '运行期原始区 summary 锁定',
+  )
+  // 锁定态点击摘要不改变展开态（jsdom 的 details toggle 是异步任务，等一拍再断言）。
+  await act(async () => {
+    optDetails.querySelector('summary')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+  assert.equal(optDetails.open, true, '锁定态点击优化区摘要不收起')
 })
 
 test('请求失败后渲染错误文案与开始优化按钮', async () => {
@@ -1009,8 +1036,8 @@ test('继续优化模态框 portal 到 body，Esc 后焦点回到触发按钮', 
   assert.equal(document.activeElement, trigger, '焦点应回到继续优化触发按钮')
 })
 
-test('点击即折叠：运行期旧组进历史禁用区，完成后折叠并可恢复', async () => {
-  // 第二组挂起：运行期断言「旧组已进历史、历史区禁用」（需求 v1.3 §8.1）；释放后断言折叠。
+test('点击即折叠：运行期旧组进历史锁定区，完成后折叠并可恢复', async () => {
+  // 第二组挂起：运行期断言「旧组已进历史、历史区有则显示但锁定」（06 §3/§4）；释放后断言折叠。
   let call = 0
   let release: (() => void) | undefined
   stubFetch((init) => {
@@ -1042,7 +1069,15 @@ test('点击即折叠：运行期旧组进历史禁用区，完成后折叠并�
   // 06 §3：运行期状态文案只在结果区下方那一处状态位里。
   const runningStatus = document.querySelector('[data-dsh-po-status="running"]')
   assert.equal(runningStatus?.textContent?.trim(), 'state.waiting', '尚无内容时显示等待响应')
-  assert.equal(document.querySelector('.dsh-po-history'), null, '运行期历史区禁用')
+  // 06 §3/§4：运行期历史区存在但锁定——summary 带 aria-disabled，点击不展开。
+  const runningHistory = document.querySelector<HTMLDetailsElement>('#dsh-po-history')
+  assert.ok(runningHistory !== null, '运行期旧组应留在历史区')
+  assert.equal(
+    runningHistory.querySelector('summary')?.getAttribute('aria-disabled'),
+    'true',
+    '运行期历史区 summary 锁定',
+  )
+  assert.equal(runningHistory.open, false, '运行期历史区保持折叠')
 
   // 让挂起的第二组返回，完成后历史区可展开；随后恢复旧组即为原用例场景。
   await act(async () => {
@@ -1155,7 +1190,7 @@ test('继续优化停止后保留结果并显示已停止横幅', async () => {
   assert.ok(findButton(tZh('action.continueOptimize')) !== undefined, '仍可继续优化')
 })
 
-test('运行中历史区显示禁用占位，不渲染可点历史组', async () => {
+test('运行期历史区显示但锁定：条目可见、chips 与恢复禁用、无 history.disabled 文案', async () => {
   let call = 0
   stubFetch((init) => {
     call += 1
@@ -1178,15 +1213,36 @@ test('运行中历史区显示禁用占位，不渲染可点历史组', async ()
   await act(async () => {
     findButton(tZh('action.optimize'))?.click()
   })
+  // 运行期（第 3 组挂起）历史区仍显示，但锁定折叠、条目操作禁用（06 §4）。
   await waitFor(
-    () => document.querySelector<HTMLDetailsElement>('#dsh-po-history') === null,
-    '运行中不渲染可展开历史区',
+    () => document.querySelector<HTMLDetailsElement>('#dsh-po-history') !== null,
+    '运行期仍显示历史区',
   )
-  assert.equal(document.querySelectorAll('.dsh-po-history').length, 0, '不应渲染可点历史组')
+  const details = document.querySelector<HTMLDetailsElement>('#dsh-po-history')
+  assert.ok(details !== null, '运行期历史区应存在')
+  assert.equal(details.open, false, '运行期历史区默认折叠')
+  assert.ok(document.querySelectorAll('.dsh-po-history').length >= 1, '运行期历史区展示条目')
+  const chips = [
+    ...document.querySelectorAll<HTMLButtonElement>('.dsh-po-history [role="group"] button'),
+  ]
   assert.ok(
-    document.body.textContent?.includes(tZh('history.disabled')) === true,
-    '应显示历史区禁用占位',
+    chips.length >= 1 && chips.every((button) => button.disabled),
+    '运行期历史版本 chips 禁用',
   )
+  const restore = findButton(tZh('history.restore'))
+  assert.ok(restore !== undefined && restore.disabled, '运行期恢复按钮禁用')
+  // 提示清理：整条 history.disabled（生成中不可切换历史版本）不再出现。
+  assert.equal(
+    document.body.textContent?.includes('生成中不可切换历史版本') === true,
+    false,
+    '运行期不再显示 history.disabled 文案',
+  )
+  // 锁定态点击历史摘要不展开（jsdom 的 details toggle 是异步任务，等一拍再断言）。
+  await act(async () => {
+    details.querySelector('summary')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+  assert.equal(details.open, false, '锁定态点击历史摘要不展开')
 })
 
 test('新组失败后历史区仍可展开，底部为开始优化', async () => {
@@ -1421,7 +1477,42 @@ test('t31 优化工作区三行结构与折叠：标题、行1组号+版本、�
   )
 })
 
-test('历史区展开后新建组，完成后重新挂载并默认折叠', async () => {
+test('DONE 折叠优化区后点「优化」，运行期强制展开', async () => {
+  let call = 0
+  stubFetch((init) => {
+    call += 1
+    if (call === 1)
+      return Promise.resolve(jsonResponse({ requestId: 'r1', text: '结果 1', durationMs: 1 }))
+    return hangingFetch(init)
+  })
+  await mount('把这句话改得更礼貌', { t: tZh })
+  await waitDone(tZh)
+  const before = document.querySelector<HTMLDetailsElement>('details[data-dsh-po-opt-details]')
+  assert.ok(before !== null, '应存在优化区 details')
+  await act(async () => {
+    before.querySelector('summary')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })
+  assert.equal(before.open, false, '先折叠优化区')
+
+  // 进入运行期：优化区强制展开并锁定（06 §4）。
+  await act(async () => {
+    findButton(tZh('action.optimize'))?.click()
+  })
+  await waitFor(
+    () => document.querySelector('[data-dsh-po-status="running"]') !== null,
+    '进入运行期',
+  )
+  const running = document.querySelector<HTMLDetailsElement>('details[data-dsh-po-opt-details]')
+  assert.ok(running !== null, '运行期优化区 details 应存在')
+  assert.equal(running.open, true, '运行期优化区强制展开')
+  assert.equal(
+    running.querySelector('summary')?.getAttribute('aria-disabled'),
+    'true',
+    '运行期优化区 summary 锁定',
+  )
+})
+
+test('历史区展开后新建组，完成后保持展开（开合状态不重置）', async () => {
   await mountWithGroups(2, tZh)
   const before = document.querySelector<HTMLDetailsElement>('#dsh-po-history')
   assert.ok(before !== null, '应有历史区')
@@ -1439,7 +1530,7 @@ test('历史区展开后新建组，完成后重新挂载并默认折叠', async
   )
   const after = document.querySelector<HTMLDetailsElement>('#dsh-po-history')
   assert.ok(after !== null, '新组完成后仍有历史区')
-  assert.equal(after.open, false, '新建组后历史区回到折叠')
+  assert.equal(after.open, true, '换相位与再次优化不重置历史区开合，仍保持展开')
 })
 
 /**

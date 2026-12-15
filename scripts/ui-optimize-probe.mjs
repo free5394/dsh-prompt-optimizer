@@ -68,6 +68,22 @@ async function readResultText() {
       node instanceof HTMLTextAreaElement ? node.value : (node.textContent ?? ''),
     )
 }
+/**
+ * 读取某个受控折叠区（details）的相位快照：是否展开、summary 是否锁定、折叠箭头
+ * 的计算样式 transform（展开为 rotate(90deg) 矩阵、折叠为 none，两态应不同）。
+ */
+async function readRegion(selector) {
+  return page.evaluate((sel) => {
+    const details = document.querySelector(sel)
+    if (!(details instanceof HTMLDetailsElement)) return null
+    const summary = details.querySelector('summary')
+    return {
+      open: details.open === true,
+      locked: summary !== null && summary.getAttribute('aria-disabled') === 'true',
+      arrow: summary === null ? '' : window.getComputedStyle(summary, '::before').transform,
+    }
+  }, selector)
+}
 const evidence = {}
 const logs = []
 const responses = []
@@ -89,6 +105,9 @@ if (process.env.UI_PROBE_REAL_MODEL !== '1') {
       `event: delta\ndata: ${JSON.stringify({ requestId: 'probe_1', text })}\n\n`,
       `event: done\ndata: ${JSON.stringify({ requestId: 'probe_1', text, durationMs: 1 })}\n\n`,
     ].join('')
+    // 给运行期（RUNNING）留出 ~1200ms 可观测窗口：否则 mock SSE 立即回包，探针来不及
+    // 采集「优化工作区」区域头、三区锁定与箭头，运行期截图会拍成 DONE。
+    await new Promise((resolve) => setTimeout(resolve, 1200))
     await route.fulfill({
       status: 200,
       contentType: 'text/event-stream; charset=utf-8',
@@ -227,6 +246,10 @@ try {
     }
   })
   await page.screenshot({ path: resolve(outDir, 'card-countdown.png'), fullPage: true })
+
+  // 运行期（RUNNING）：优化工作区显示区域头、强制展开并锁定，原始/历史区锁定。
+  await page.waitForSelector('[data-dsh-po-status="running"]', { timeout: 30_000 })
+  await page.screenshot({ path: resolve(outDir, 'card-running.png'), fullPage: true })
 
   // DONE 的结构标记：结果右下角动作行只在 DONE 渲染（06-ui.md §4 FR-19/FR-38/FR-43）。
   await page.waitForSelector('[data-dsh-po-actions]', { timeout: 90_000 })
@@ -465,6 +488,53 @@ try {
       evidence.resultStillEdited = (await editable.inputValue()).includes(editMarker)
     }
   }
+
+  // 第二轮：从 DONE 再点「优化」生成第二组，验证运行期历史区存在且锁定、区域头与
+  // 强制展开；完成后三区解锁、优化区折叠箭头随开合两态不同（06-ui.md §3/§4/§8）。
+  const optimizeButton = page.getByRole('button', { name: TEXT.optimize, exact: true })
+  await optimizeButton.last().click()
+  await page.waitForSelector('[data-dsh-po-status="running"]', { timeout: 30_000 })
+  evidence.running = {
+    title: await page.evaluate(
+      () =>
+        document
+          .querySelector('[data-dsh-po-opt-region] [data-dsh-po-region-title]')
+          ?.textContent?.trim() ?? null,
+    ),
+    original: await readRegion('details[data-dsh-po-original]'),
+    optimize: await readRegion('[data-dsh-po-opt-region] details[data-dsh-po-opt-details]'),
+    history: await readRegion('#dsh-po-history'),
+  }
+  await page.screenshot({ path: resolve(outDir, 'card-running-history.png'), fullPage: true })
+  await page.waitForSelector('[data-dsh-po-status="running"]', {
+    state: 'detached',
+    timeout: 90_000,
+  })
+  await page.waitForSelector('[data-dsh-po-actions]', { timeout: 30_000 })
+  const doneOptimizeDetails = page.locator(
+    '[data-dsh-po-opt-region] details[data-dsh-po-opt-details]',
+  )
+  const optimizeExpanded = await readRegion(
+    '[data-dsh-po-opt-region] details[data-dsh-po-opt-details]',
+  )
+  if ((await doneOptimizeDetails.count()) > 0) {
+    await doneOptimizeDetails.locator('summary').first().click()
+    await page.waitForTimeout(250)
+  }
+  const optimizeCollapsed = await readRegion(
+    '[data-dsh-po-opt-region] details[data-dsh-po-opt-details]',
+  )
+  if ((await doneOptimizeDetails.count()) > 0) {
+    await doneOptimizeDetails.locator('summary').first().click()
+    await page.waitForTimeout(250)
+  }
+  evidence.regions = {
+    original: await readRegion('details[data-dsh-po-original]'),
+    optimizeExpanded,
+    optimizeCollapsed,
+    history: await readRegion('#dsh-po-history'),
+  }
+  await page.screenshot({ path: resolve(outDir, 'card-done-history.png'), fullPage: true })
 
   // 关闭即中止：重新打开（进入倒计时）随即关闭，确认卡片消失且无残留。
   await page.getByRole('button', { name: TEXT.close, exact: true }).last().click()
