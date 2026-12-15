@@ -106,6 +106,8 @@ export function Card(props: CardProps) {
   const [replaceNotice, setReplaceNotice] = useState<'changed' | 'failed' | null>(null)
   /** 历史组替换的已替换回显：只回显刚被点的那一组，避免误读成「当前结果已替换」。 */
   const [historyReplaced, setHistoryReplaced] = useState<string | null>(null)
+  /** 历史组复制的已复制回显：同一时刻只回显被点的那一组（计划 R2）。 */
+  const [historyCopied, setHistoryCopied] = useState<string | null>(null)
   const [stillGenerating, setStillGenerating] = useState(false)
   // 继续优化模态框：只存在于组件本地状态，确认时才生成 PendingRun（规格 03 §2）。
   const [iterateOpen, setIterateOpen] = useState(false)
@@ -137,9 +139,12 @@ export function Card(props: CardProps) {
   iterateOpenRef.current = iterateOpen
   const copyTimerRef = useRef<number | undefined>(undefined)
   const historyTimerRef = useRef<number | undefined>(undefined)
+  const historyCopyTimerRef = useRef<number | undefined>(undefined)
   useEffect(
     () => () => {
       if (historyTimerRef.current !== undefined) window.clearTimeout(historyTimerRef.current)
+      if (historyCopyTimerRef.current !== undefined)
+        window.clearTimeout(historyCopyTimerRef.current)
     },
     [],
   )
@@ -625,6 +630,8 @@ export function Card(props: CardProps) {
   const replaced = state.replacedAt !== undefined && clock - state.replacedAt < 2000
   const historyReplaceLabel = (groupId: string): string =>
     historyReplaced === groupId ? t('action.replaced') : t('action.replace')
+  const historyCopyLabel = (groupId: string): string =>
+    historyCopied === groupId ? t('action.copied') : t('action.copy')
   /**
    * 原始文本块。只读、提供折叠控件且默认折叠；展开后保留原始空白与换行、
    * 不截断，超长内容由预览区的最大高度 + 内部滚动承载（规格 06 §4、FR-18）。
@@ -942,12 +949,28 @@ export function Card(props: CardProps) {
                     actions={[
                       {
                         kind: 'copy',
-                        label: t('action.copy'),
+                        label: historyCopyLabel(item.id),
                         variant: canSetDraft ? 'secondary' : 'primary',
                         onClick: () => {
-                          if (selectedText !== undefined) {
-                            void navigator.clipboard?.writeText(selectedText)
-                          }
+                          if (selectedText === undefined) return
+                          const written = navigator.clipboard?.writeText(selectedText)
+                          if (written === undefined) return
+                          // 仅成功回显：失败静默不改文案（计划 R3）。
+                          void written.then(
+                            () => {
+                              setHistoryCopied(item.id)
+                              if (historyCopyTimerRef.current !== undefined) {
+                                window.clearTimeout(historyCopyTimerRef.current)
+                              }
+                              historyCopyTimerRef.current = window.setTimeout(
+                                () => setHistoryCopied(null),
+                                2000,
+                              )
+                            },
+                            () => {
+                              // 复制失败不回显。
+                            },
+                          )
                         },
                       },
                       ...(canSetDraft
