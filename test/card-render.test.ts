@@ -379,6 +379,8 @@ test('生成中标题带组号，来自真实中文文案', async () => {
     await new Promise((resolve) => setTimeout(resolve, 0))
   })
   assert.equal(optDetails.open, true, '锁定态点击优化区摘要不收起')
+  // 首组运行期尚无历史版本：历史区不渲染（「无历史不显示」的负向口径，06 §4）。
+  assert.equal(document.querySelector('#dsh-po-history'), null, '首组运行期不显示历史区（无历史）')
 })
 
 test('请求失败后渲染错误文案与开始优化按钮', async () => {
