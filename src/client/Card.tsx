@@ -640,8 +640,10 @@ export function Card(props: CardProps) {
   useEffect(() => {
     if (regionsLocked) setOptExpanded(true)
   }, [regionsLocked])
-  // 折叠状态完全由受控 React state 驱动：摘要点击 preventDefault 阻止原生开合，
-  // 再由 state 重渲染决定 open；锁定态不改 state，并在微任务里把 DOM open 复位，避免宿主差异。
+  // 受控折叠：摘要点击一律 preventDefault 阻止 <summary> 的原生开合，改由 React state
+  // 决定 open —— 否则浏览器「先重渲染再执行默认动作」会把 open 再翻一次，与 state 脱钩。
+  // 锁定态不改 state，open 自然保持不变；各 <details> 的 onToggle 守卫是唯一复位手段，
+  // 只兜住 jsdom:27 这类无视 preventDefault、且把 toggle 事件异步排队的宿主（测试等一拍）。
   const regionToggleProps = (
     locked: boolean,
     isOpen: boolean,
@@ -650,16 +652,7 @@ export function Card(props: CardProps) {
     ...(locked ? { 'aria-disabled': true as const } : {}),
     onClick: (event: ReactMouseEvent<HTMLElement>) => {
       event.preventDefault()
-      if (locked) {
-        const details = event.currentTarget.parentElement
-        if (details !== null && details.tagName === 'DETAILS') {
-          const target = details as HTMLDetailsElement
-          queueMicrotask(() => {
-            target.open = isOpen
-          })
-        }
-        return
-      }
+      if (locked) return
       setOpen(!isOpen)
     },
   })
@@ -978,7 +971,7 @@ export function Card(props: CardProps) {
                   {selectedText ?? ''}
                 </pre>
                 {locked ? null : <p className="dsh-po-card__hint">{t('history.readonly')}</p>}
-                {canSetDraft ? null : (
+                {locked || canSetDraft ? null : (
                   <p className="dsh-po-card__hint">{t('replace.manualPaste')}</p>
                 )}
                 {/* 06 §4/§7：历史组结果右下角复制 + 替换，不提供继续优化。运行期锁定不渲染。 */}
