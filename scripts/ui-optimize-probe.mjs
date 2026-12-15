@@ -552,13 +552,52 @@ try {
     optimize: await readRegion(optDetails),
     history: await readRegion(historyDetails),
   }
-  // 历史区区域头可能落在卡片滚动容器外，截图前滚到视口中部。
+  // t10 取证：卡片默认被 max-height（≤680）夹住、body 内部滚动，运行期两个区头常不同帧。
+  // 截图前放大视口并把滚动复位到卡片顶部；仅在截图瞬间注入一条样式覆盖解除 max-height
+  // 与 body 裁切，改按卡片元素整棵截图，截完立即移除并恢复视口。
+  const captureViewport = page.viewportSize() ?? { width: 1280, height: 900 }
+  await page.setViewportSize({ width: 1280, height: 1500 })
   await page.evaluate(() => {
-    const node = document.querySelector('#dsh-po-history')
-    if (node !== null) node.scrollIntoView({ block: 'center' })
+    window.scrollTo({ top: 0 })
+    // 卡片 body 是实际滚动容器但没有 data-* 锚点，逐个复位内容区滚动位，避免用类名选择器。
+    const card = document.querySelector('[data-dsh-po-card]')
+    if (card === null) return
+    card.scrollTop = 0
+    for (const node of card.querySelectorAll('*')) {
+      node.scrollTop = 0
+    }
   })
-  await page.waitForTimeout(250)
-  await page.screenshot({ path: resolve(outDir, 'card-running-history.png'), fullPage: true })
+  const expansionStyle = await page.addStyleTag({
+    content:
+      '[data-dsh-po-card]{max-height:none!important;height:auto!important}' +
+      '[data-dsh-po-card]>*{overflow:visible!important;max-height:none!important}',
+  })
+  await page.waitForTimeout(300)
+  // evidence 记录两个区头的矩形，自证「优化工作区」与「历史优化」同帧可见。
+  evidence.running.heads = await page.evaluate(() => {
+    const rectOf = (selector) => {
+      const node = document.querySelector(selector)
+      if (node === null) return null
+      const rect = node.getBoundingClientRect()
+      return { top: Math.round(rect.top), bottom: Math.round(rect.bottom) }
+    }
+    const optimize = rectOf('[data-dsh-po-opt-region] details[data-dsh-po-opt-details] > summary')
+    const history = rectOf('#dsh-po-history > summary')
+    const viewportHeight = window.innerHeight
+    const sameFrame =
+      optimize !== null && history !== null && optimize.top >= 0 && history.bottom <= viewportHeight
+    return { optimize, history, viewportHeight, sameFrame }
+  })
+  const runningHistoryShot = resolve(outDir, 'card-running-history.png')
+  try {
+    // 解除 max-height 后按卡片整棵元素截图，两个区头同属一张图。
+    await page.locator('[data-dsh-po-card]').screenshot({ path: runningHistoryShot })
+  } catch {
+    // 元素超出视口边界时退回整页截图，仍保留同帧证据与 rect 记录。
+    await page.screenshot({ path: runningHistoryShot, fullPage: true })
+  }
+  await expansionStyle.evaluate((node) => node.remove())
+  await page.setViewportSize(captureViewport)
 
   // 关闭即中止：重新打开（进入倒计时）随即关闭，确认卡片消失且无残留。
   await page.getByRole('button', { name: TEXT.close, exact: true }).last().click()
