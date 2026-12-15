@@ -342,20 +342,6 @@ export const STYLES = `
   color: var(--dsw-alias-label-primary);
   font: inherit;
 }
-.dsh-po-config__number {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.dsh-po-config__field input[type='range'] {
-  flex: 1 1 auto;
-  min-width: 0;
-  accent-color: var(--dsw-alias-button-primary-fill);
-}
-.dsh-po-config__field input.dsh-po-config__number-input {
-  flex: 0 0 88px;
-  width: 88px;
-}
 .dsh-po-config__field input:focus-visible {
   border-color: var(--dsw-alias-border-l1);
   outline: 2px solid var(--dsw-alias-border-l1);

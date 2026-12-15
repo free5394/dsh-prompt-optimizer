@@ -344,40 +344,21 @@ export function ConfigForm({ form, t, templates }: ConfigFormProps) {
             const min = field.min ?? 0
             const max = field.max ?? 0
             const raw = String(draft[field.key] ?? '')
-            const parsed = Number(raw)
-            // 滑块只接受范围内的值；草稿越界或为空时滑块停在最近的边界，
-            // 但不改写草稿——越界仍由 `parseDraft` 统一拒绝保存。
-            const sliderValue =
-              Number.isFinite(parsed) && raw !== '' ? Math.min(Math.max(parsed, min), max) : min
             return (
               <div className="dsh-po-config__field" key={field.key}>
                 <label htmlFor={id}>{label}</label>
-                <div className="dsh-po-config__number">
-                  <input
-                    id={`${id}-slider`}
-                    className="dsh-po-config__slider"
-                    type="range"
-                    aria-label={label}
-                    min={min}
-                    max={max}
-                    step={1}
-                    value={sliderValue}
-                    disabled={disabled}
-                    onChange={(event) => update(field.key, event.target.value)}
-                  />
-                  <input
-                    id={id}
-                    className="dsh-po-config__number-input"
-                    type="number"
-                    value={raw}
-                    min={min}
-                    max={max}
-                    step={1}
-                    disabled={disabled}
-                    aria-describedby={hintId}
-                    onChange={(event) => update(field.key, event.target.value)}
-                  />
-                </div>
+                <input
+                  id={id}
+                  className="dsh-po-config__number-input"
+                  type="number"
+                  value={raw}
+                  min={min}
+                  max={max}
+                  step={1}
+                  disabled={disabled}
+                  aria-describedby={hintId}
+                  onChange={(event) => update(field.key, event.target.value)}
+                />
                 <p className="dsh-po-config__hint" id={hintId}>
                   {hint}
                 </p>
