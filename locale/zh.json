@@ -68,7 +68,6 @@
   "version.groupLabel": "版本切换",
   "history.title": "历史优化（{count}）",
   "history.restore": "恢复为当前",
-  "history.disabled": "生成中不可切换历史版本",
   "history.readonly": "恢复后可替换/继续优化",
   "action.start": "开始优化",
   "action.optimize": "优化",

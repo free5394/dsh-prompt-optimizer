@@ -68,7 +68,6 @@
   "version.groupLabel": "Version switcher",
   "history.title": "History ({count})",
   "history.restore": "Restore",
-  "history.disabled": "History is locked while generating",
   "history.readonly": "Restore to edit",
   "action.start": "Start",
   "action.optimize": "Optimize",
