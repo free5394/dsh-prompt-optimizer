@@ -53,3 +53,7 @@ single-context —— 仓库根目录一份 `GLOSSARY.md`，架构决定放在 `
 ### Code review
 
 评审拆 Standards 轴与 Spec 轴派给只读子代理，派发模板（必读清单、diff 命令、报告格式）照抄 `docs/agents/code-review.md`，不要凭记忆拼。
+
+### AgentTeams
+
+多条轴并行跑一条实现任务时用 `agent_teams_*`：派单的 `inScope` 取全量 diff、修复任务不从 finding 文案推路径、不轮询状态。See `docs/agents/agent-teams.md`。

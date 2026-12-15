@@ -1,6 +1,6 @@
 # 贡献指南
 
-<!-- gate-counts: gates=16 probes=97 steps=6 -->
+<!-- gate-counts: gates=17 probes=100 steps=6 -->
 
 面向人类开发者的入口。规格写在 `docs/specs/`，实施计划写在 `docs/plans/`，工程规范由 `AGENTS.md` 统一约束。
 
@@ -133,7 +133,7 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 
 ## 门禁脚本
 
-`pnpm run lint` 串起下面这些自检脚本（末行那条只挂在 `.husky/commit-msg` 里，不进 `lint` 链），各有各的失败模式：
+`pnpm run lint` 串起下面这些自检脚本（末行那条只挂在 `.husky/commit-msg` 里，不进 `lint` 链），各有各的失败模式。还有一条 `scripts/check-pr-divergence.mjs` 只挂在 `pre-push`、只报数字不判定（恒退出 0），既不在 `lint` 链里也不占下表的位置：它报的是「这条分支比 `origin/main` 多出多少提交、多少文件」——PR #89 就是开出 57 个提交时才有人发现几轮没合并的活叠在了一起。
 
 | 脚本                              | 管什么                                                                                                                                                                                                                                                                                | 漏了会怎样                                                                                                                                                         | 对应规格条款                             |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------- |
@@ -153,6 +153,7 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 | `check-commented-code.mjs`        | `src/`、`test/`、`scripts/` 的块注释里不得出现断言调用、`expect` 括号、箭头函数、孤立的收尾括号行；示例行尾写 `check-commented-code: allow` 放行                                                                                                                                      | 注释对 tsc/oxlint/prettier 都是惰性的；实测四行测试残片躺在块注释里，六层门禁全绿，只由评审人眼发现                                                                | CODING_STANDARDS.md                      |
 | `check-probe-route.mjs`           | `scripts/ui-*.mjs` 里 `page.route`/`page.unroute` 的 pattern 必须是绝对 URL 或以 `**` 开头的 glob；变量形式解析同文件 `const` 定义再判                                                                                                                                                | Playwright 对裸路径静默不命中，注入的响应从未出现而探针全绿（2026-12-08 实测：改成 `**/…` 前真实 `E_MODEL_FAILED` 直接回到页面）                                   | docs/spikes/host-contract-probes.md      |
 | `check-probe-selectors.mjs`       | `scripts/ui-*.mjs` 里 `locator` / `querySelector` / `querySelectorAll` / `waitForSelector` 的字符串实参不得含 `.dsh-po-` 类名选择器；`#dsh-po-config-*` 这类 id 放行（`<label htmlFor>` 绑定）                                                                                        | 探针按类名定位，改一个 BEM 修饰符就让证据指向空气，失败只报「找不到」；`data-dsh-po-*` 锚点见 `GLOSSARY.md`「探针锚点」                                            | GLOSSARY.md「探针锚点」                  |
+| `check-evidence-coverage.mjs`     | 探针写进 `evidence.json` 的每个键都必须在配对的判定模块里被读到；历史欠账按探针登记在脚本里的 `RECORD_ONLY`，某个键一旦被判定要求同步删登记                                                                                                                                           | `evidence.running.heads` 这类键一直在采集、判定侧从不读：检查看着对、实际不生效（上一轮两区头不同帧只能靠人翻 PNG 才看出来）                                       | —（`scripts/verify-ui.ts`）              |
 | `check-commit-scope.mjs`          | `.husky/commit-msg` 钩子（不进 lint 链）：`docs` 类提交不得含 `test/**`、`src/**`，`test` 类不得含 `docs/**`、`src/**`，删除与改名同样判（`--no-renames`）；回放、Merge、复合类主题放行                                                                                               | 提交信息没有任何门禁看得见；实测 `docs(spec)` 提交夹带一行测试断言，全靠评审读 diff 才发现                                                                         | —（`.husky/commit-msg`）                 |
 
 ## 门禁自检
@@ -168,8 +169,8 @@ CI 在 `verify` 之后单独跑这一步，所以「门禁在 CI 上也能咬住
 **三条命令**（worktree 里照抄，`<DIR>` 是 worktree 绝对路径）：
 
 ```pwsh
-dsh plugin --profile po-web add <DIR>          # 把 po-web 的安装指向本 worktree 的构建产物
-dsh --profile po-web --port 3099 --no-open     # 启动宿主，token 只在横幅里出现一次
+dsh plugin --profile po-<worktree 后缀> add <DIR>          # 把该 profile 的安装指向本 worktree 的构建产物
+dsh --profile po-<worktree 后缀> --port 3099 --no-open     # 启动宿主，token 只在横幅里出现一次
 $env:DSH_UI_URL="http://127.0.0.1:3099/?token=<TOKEN>"; pnpm run verify:ui
 ```
 
@@ -197,10 +198,31 @@ Select-String -Path .scratch/host3099.log -Pattern 'token='
 
 token 由宿主的 `processLaunchToken()` 现生成、只写进横幅与 `authenticatedUrl()`，**没有配置文件可查**——不要在 `node_modules` 里搜它的来源（2026-12-08 实测白搜一轮）。前台交互 shell 里起宿主会被后续 `pre-push` 卡住，自动化一律走后台 + 重定向。
 
+**宿主一直停在 `waiting for services: webServer, connection`、3099 不监听、日志里也没提缺什么**：新建的 profile 只带 `dsh-base`，没有 `@deepseek-ai/dsh-web-app`，服务等不到就永远 pending（2026-12-15 实测；日志里没有「缺 bundle」这类字样，最容易往 token、端口、构建上白查一轮）。在 profile 的 `package.json` 里补依赖与 bundle，装完重启宿主：
+
+```json
+{
+  "dependencies": {
+    "@deepseek-ai/dsh-web-app": "0.2.2-rc.5"
+  },
+  "dsh": {
+    "profile": {
+      "bundles": ["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-web-app", "dsh-prompt-optimizer"]
+    }
+  }
+}
+```
+
+```pwsh
+cd ~/.dsh/profiles/po-<worktree 后缀>; pnpm install
+```
+
+本机还要在同一个 profile 的 `pnpm-workspace.yaml` 写 `dangerouslyAllowAllBuilds: true`：`koffi` 的原生构建默认被拦，装不上就还是停在同一处。
+
 - `pre-push` 的 `scripts/pre-push-ui-guard.ts` 用 `merge-base HEAD origin/main` 判改动面：命中 `src/client/**`、`scripts/ui-*`、`test/ui-*` 任一类，且没有 `DSH_UI_URL` 时**拒绝推送**；确无宿主可用时 `DSH_UI_SKIP=1` 才放行，并在 PR 描述里写明「ui-probe 未跑」及原因。
 - **worktree 里这条路径同样成立**：`add .` 装的就是当前 worktree 的构建产物，先 `pnpm run build` 再 `add`。profile 必须按 worktree 取名（`po-<worktree 后缀>`，例如 `po-65`），不要共用 `po-web`——共用会把上一个 worktree 的构建当成当前产物验收。跑完 `dsh plugin --profile po-<worktree 后缀> remove` 收口。
 - `verify:ui` = `build` + `ui-optimize-probe` + `ui-probe-assert` 判定 + `ui-config-probe` + `ui-config-assert` 判定。探针只负责记录证据，**退出码由断言决定**（`scripts/ui-probe-assert.ts`）：首次打开无倒计时、倒计时里冒出「开始优化」、结果为空或结果动作行缺「复制」「替换」「继续优化」、复制/替换不一致、关闭或中止后卡片仍在、空草稿打开卡片或缺少提示语、optimize 非 200，任一成立即 1。证据写到 `.scratch/ui-probe/verify-<sha>/evidence.json`。
-- 设置页由 `scripts/ui-config-assert.ts` 判定（06 §11 控件形态）：配置区没渲染、默认模板退回 `<input>`、下拉缺「用户提示词/系统提示词」分组或分组顺序与卡片不一致、下拉混入 `iterate-*`、两个数字字段没有滑块（`input[type=range]` 数不等于 2）、`maxInputChars` 越界仍能保存、`modelOverride` 非法格式仍能保存、保存后没有回写输入上限，任一成立即 1。证据写到同一目录的 `config-evidence.json`。**只记录不判定等于没验**——这条断言是补上「设置页控件形态改回文本框而门禁全绿」的缺口。
+- 设置页由 `scripts/ui-config-assert.ts` 判定（06 §11 控件形态）：配置区没渲染、默认模板退回 `<input>`、下拉缺「用户提示词/系统提示词」分组或分组顺序与卡片不一致、下拉混入 `iterate-*`、两个数字字段不是数字输入框（`input[type=number]` 数不等于 2，或出现 `input[type=range]`）、`maxInputChars` 越界仍能保存、`modelOverride` 非法格式仍能保存、保存后没有回写输入上限，任一成立即 1。证据写到同一目录的 `config-evidence.json`。**只记录不判定等于没验**——这条断言是补上「设置页控件形态改回文本框而门禁全绿」的缺口。
 - 手工逐项验收仍用原命令：
 
 ```bash

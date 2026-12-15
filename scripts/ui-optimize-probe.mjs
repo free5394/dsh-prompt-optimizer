@@ -24,6 +24,7 @@ const TEXT = readTextTable({
   workspace: '选择工作区',
   pluginTitle: 'dsh-prompt-optimizer',
   start: '开始优化',
+  optimize: '优化',
   countdown: '即将开始优化…',
   close: '关闭',
   done: '已完成',
@@ -67,6 +68,22 @@ async function readResultText() {
       node instanceof HTMLTextAreaElement ? node.value : (node.textContent ?? ''),
     )
 }
+/**
+ * 读取某个受控折叠区（details）的相位快照：是否展开、summary 是否锁定、折叠箭头
+ * 的计算样式 transform（展开为 rotate(90deg) 矩阵、折叠为 none，两态应不同）。
+ */
+async function readRegion(selector) {
+  return page.evaluate((sel) => {
+    const details = document.querySelector(sel)
+    if (!(details instanceof HTMLDetailsElement)) return null
+    const summary = details.querySelector('summary')
+    return {
+      open: details.open === true,
+      locked: summary !== null && summary.getAttribute('aria-disabled') === 'true',
+      arrow: summary === null ? '' : window.getComputedStyle(summary, '::before').transform,
+    }
+  }, selector)
+}
 const evidence = {}
 const logs = []
 const responses = []
@@ -88,6 +105,9 @@ if (process.env.UI_PROBE_REAL_MODEL !== '1') {
       `event: delta\ndata: ${JSON.stringify({ requestId: 'probe_1', text })}\n\n`,
       `event: done\ndata: ${JSON.stringify({ requestId: 'probe_1', text, durationMs: 1 })}\n\n`,
     ].join('')
+    // 给运行期（RUNNING）留出 ~1200ms 可观测窗口：否则 mock SSE 立即回包，探针来不及
+    // 采集「优化工作区」区域头、三区锁定与箭头，运行期截图会拍成 DONE。
+    await new Promise((resolve) => setTimeout(resolve, 1200))
     await route.fulfill({
       status: 200,
       contentType: 'text/event-stream; charset=utf-8',
@@ -213,7 +233,23 @@ try {
   evidence.countdownFooterButtons = await page
     .locator('[data-dsh-po-footer] button')
     .allTextContents()
+  // COUNTDOWN 整块在内容区剩余高度内水平 + 垂直居中（06 §3）。
+  evidence.countdownCentered = await page.evaluate(() => {
+    const host = document.querySelector('[data-dsh-po-countdown-host]')
+    const block = document.querySelector('[data-dsh-po-countdown]')
+    if (host === null || block === null) return null
+    const h = host.getBoundingClientRect()
+    const b = block.getBoundingClientRect()
+    return {
+      dx: Math.abs((h.left + h.right) / 2 - (b.left + b.right) / 2),
+      dy: Math.abs((h.top + h.bottom) / 2 - (b.top + b.bottom) / 2),
+    }
+  })
   await page.screenshot({ path: resolve(outDir, 'card-countdown.png'), fullPage: true })
+
+  // 运行期（RUNNING）：优化工作区显示区域头、强制展开并锁定，原始/历史区锁定。
+  await page.waitForSelector('[data-dsh-po-status="running"]', { timeout: 30_000 })
+  await page.screenshot({ path: resolve(outDir, 'card-running.png'), fullPage: true })
 
   // DONE 的结构标记：结果右下角动作行只在 DONE 渲染（06-ui.md §4 FR-19/FR-38/FR-43）。
   await page.waitForSelector('[data-dsh-po-actions]', { timeout: 90_000 })
@@ -235,13 +271,27 @@ try {
       details.querySelector('[data-dsh-po-original-text]') !== null
     )
   })
-  evidence.doneEditable = (await page.locator('textarea[data-dsh-po-result]').count()) > 0
-  const startInDone = page.getByRole('button', { name: TEXT.start, exact: true })
+  // 默认视图「结果」：只读 .doc-md；切「原文」可编辑且共用同一 version.text，切回不重发。
+  evidence.doneDefaultView = await page.evaluate(() => {
+    const pre = document.querySelector('pre[data-dsh-po-result]')
+    return pre !== null && pre.classList.contains('dsh-po-doc-md')
+  })
+  await page.locator('#dsh-po-result-tab-edit').click()
+  await page.waitForSelector('textarea[data-dsh-po-result]', { timeout: 5_000 })
+  evidence.doneEditable = await page.evaluate(() => {
+    const area = document.querySelector('textarea[data-dsh-po-result]')
+    return area instanceof HTMLTextAreaElement && area.classList.contains('dsh-po-src-edit')
+  })
+  evidence.doneEditableText = await page.locator('textarea[data-dsh-po-result]').inputValue()
+  await page.locator('#dsh-po-result-tab-result').click()
+  await page.waitForSelector('pre[data-dsh-po-result]', { timeout: 5_000 })
+  // R-04：DONE 底部主按钮文案为「优化」（onClick 仍为 start，行为不变）。
+  const optimizeInDone = page.getByRole('button', { name: TEXT.optimize, exact: true })
   evidence.startEnabled =
-    (await startInDone.count()) > 0 ? await startInDone.first().isEnabled() : false
+    (await optimizeInDone.count()) > 0 ? await optimizeInDone.first().isEnabled() : false
   evidence.optimizeResponse =
     responses.filter((item) => item.url.includes('/optimize')).at(-1) ?? null
-  // 布局信息层级（#87 D2/D3）：结果在前、原始在后；模板在底部运行栏；删除「当前选中版本」。
+  // 布局信息层级（#87 D2/D3）：原始在前、结果在后；模板在顶部模板条；删除「当前选中版本」。
   evidence.compare = await page.evaluate((currentLabel) => {
     const card = document.querySelector('[data-dsh-po-card]')
     if (card === null) return null
@@ -250,30 +300,82 @@ try {
     const resultText =
       result instanceof HTMLTextAreaElement ? result.value : (result?.textContent ?? null)
     const runbar = card.querySelector('[data-dsh-po-runbar]')
+    const actionsEl = card.querySelector('[data-dsh-po-actions]')
+    const historyEl = card.querySelector('[data-dsh-po-history]')
+    const templateBar = card.querySelector('[data-dsh-po-template-bar]')
     const template = card.querySelector('[data-dsh-po-template]')
     return {
       originalText: original?.textContent?.slice(0, 80) ?? null,
       resultText: resultText === null ? null : resultText.slice(0, 80),
       hasDivider: card.querySelector('[data-dsh-po-compare-divider]') !== null,
-      resultBeforeOriginal:
+      originalBeforeResult:
         original !== null && result !== null
-          ? Boolean(result.compareDocumentPosition(original) & Node.DOCUMENT_POSITION_FOLLOWING)
+          ? Boolean(original.compareDocumentPosition(result) & Node.DOCUMENT_POSITION_FOLLOWING)
           : null,
-      runbarContainsTemplate:
-        runbar !== null && template !== null ? runbar.contains(template) : null,
+      templateBarContainsTemplate:
+        templateBar !== null && template !== null ? templateBar.contains(template) : null,
+      templateNotInRunbar: template !== null && runbar !== null ? !runbar.contains(template) : null,
+      templateBarBeforeOriginal:
+        templateBar !== null && original !== null
+          ? Boolean(
+              templateBar.compareDocumentPosition(original) & Node.DOCUMENT_POSITION_FOLLOWING,
+            )
+          : null,
+      hasTemplateHint: card.querySelector('[data-dsh-po-template-hint]') !== null,
       currentLabelPresent: card.innerText.includes(currentLabel),
       hasMeta: card.querySelector('[data-dsh-po-meta]') !== null,
+      regionTitle: card.querySelector('[data-dsh-po-region-title]')?.textContent?.trim() ?? null,
+      hasGroupTitle: card.querySelector('[data-dsh-po-group-title]') !== null,
       footerButtons: [...card.querySelectorAll('[data-dsh-po-footer] button')].map((button) =>
         button.textContent?.trim(),
       ),
       resultActions: [...card.querySelectorAll('[data-dsh-po-actions] button')].map((button) =>
         button.textContent?.trim(),
       ),
+      actionsInOptRegion:
+        card.querySelector('[data-dsh-po-opt-region] [data-dsh-po-actions]') !== null,
+      actionsBeforeHistory:
+        actionsEl !== null && historyEl !== null
+          ? Boolean(actionsEl.compareDocumentPosition(historyEl) & Node.DOCUMENT_POSITION_FOLLOWING)
+          : null,
+      // 单层滚动（06 §12）：内层不得再有独立滚动条。
+      innerScrollers: [
+        ...card.querySelectorAll(
+          '[data-dsh-po-result], [data-dsh-po-history], [data-dsh-po-original]',
+        ),
+      ].filter((node) => {
+        const style = window.getComputedStyle(node)
+        return (
+          (style.overflowY === 'auto' || style.overflowY === 'scroll') &&
+          node.scrollHeight > node.clientHeight + 1
+        )
+      }).length,
+      // 「模板」标签不换行、不收缩、字间距生效（仅模板条）。
+      templateLabelStyle: (() => {
+        const label = card.querySelector('[data-dsh-po-template-label]')
+        if (!(label instanceof HTMLElement)) return null
+        const style = window.getComputedStyle(label)
+        return {
+          singleLine: label.scrollWidth <= label.clientWidth + 1,
+          whiteSpace: style.whiteSpace,
+          flexGrow: style.flexGrow,
+          letterSpacing: Number.parseFloat(style.letterSpacing) || 0,
+        }
+      })(),
     }
   }, TEXT.currentLabel)
-  evidence.resultBeforeOriginal = evidence.compare?.resultBeforeOriginal ?? null
-  evidence.runbarContainsTemplate = evidence.compare?.runbarContainsTemplate ?? null
+  evidence.originalBeforeResult = evidence.compare?.originalBeforeResult ?? null
+  evidence.templateBarContainsTemplate = evidence.compare?.templateBarContainsTemplate ?? null
+  evidence.templateNotInRunbar = evidence.compare?.templateNotInRunbar ?? null
+  evidence.templateBarBeforeOriginal = evidence.compare?.templateBarBeforeOriginal ?? null
+  evidence.hasTemplateHint = evidence.compare?.hasTemplateHint ?? null
   evidence.currentLabelPresent = evidence.compare?.currentLabelPresent ?? null
+  evidence.regionTitle = evidence.compare?.regionTitle ?? null
+  evidence.hasGroupTitle = evidence.compare?.hasGroupTitle ?? null
+  evidence.actionsInOptRegion = evidence.compare?.actionsInOptRegion ?? null
+  evidence.actionsBeforeHistory = evidence.compare?.actionsBeforeHistory ?? null
+  evidence.innerScrollers = evidence.compare?.innerScrollers ?? null
+  evidence.templateLabelStyle = evidence.compare?.templateLabelStyle ?? null
   // 焦点环（#87 D7）：先用键盘 Tab 建立键盘模态，再聚焦替换主按钮读 outline。
   // 宿主在 pointer 模态下会隐藏 :focus-visible，故必须先切到键盘模态，避免误判 0。
   await page.keyboard.press('Tab')
@@ -339,7 +441,9 @@ try {
     .allTextContents()
   await page.screenshot({ path: resolve(outDir, 'card-after-replace.png'), fullPage: true })
 
-  // 结果就地编辑（FR-48、06-ui.md §10）：编辑后复制应拿到编辑后的全文，且不重发请求。
+  // 结果就地编辑（FR-48、06-ui.md §10）：切「原文」视图编辑后复制应拿到编辑全文，且不重发。
+  await page.locator('#dsh-po-result-tab-edit').click()
+  await page.waitForSelector('textarea[data-dsh-po-result]', { timeout: 5_000 })
   const editable = page.locator('textarea[data-dsh-po-result]')
   if ((await editable.count()) > 0) {
     const editMarker = '【界面探针编辑】'
@@ -384,6 +488,116 @@ try {
       evidence.resultStillEdited = (await editable.inputValue()).includes(editMarker)
     }
   }
+
+  // 第二轮：从 DONE 再点「优化」生成第二组，完成后历史区首次出现（默认折叠）。
+  // 在此 DONE 采三区「展开/折叠」两态，并把历史区留在展开态，供第三轮运行期验证
+  // 「展开但锁定」（06-ui.md §3/§4/§8）。
+  const optimizeButton = page.getByRole('button', { name: TEXT.optimize, exact: true })
+  await optimizeButton.last().click()
+  await page.waitForSelector('[data-dsh-po-status="running"]', { timeout: 30_000 })
+  await page.waitForSelector('[data-dsh-po-status="running"]', {
+    state: 'detached',
+    timeout: 90_000,
+  })
+  await page.waitForSelector('[data-dsh-po-actions]', { timeout: 30_000 })
+  await page.waitForTimeout(300)
+
+  const optDetails = '[data-dsh-po-opt-region] details[data-dsh-po-opt-details]'
+  const originalDetails = 'details[data-dsh-po-original]'
+  const historyDetails = '#dsh-po-history'
+  const clickRegionSummary = async (selector) => {
+    const summary = page.locator(`${selector} > summary`).first()
+    if ((await summary.count()) > 0) {
+      await summary.click()
+      await page.waitForTimeout(250)
+      // jsdom 外的真实宿主里 toggle 同步生效；这里等一拍让 open 状态落定再读。
+      await page.waitForTimeout(150)
+    }
+  }
+
+  // 默认态：优化区展开、原始区折叠、历史区折叠。
+  const optimizeExpanded = await readRegion(optDetails)
+  const originalCollapsed = await readRegion(originalDetails)
+  const historyCollapsed = await readRegion(historyDetails)
+  // 展开原始区 → 采展开态。
+  await clickRegionSummary(originalDetails)
+  const originalExpanded = await readRegion(originalDetails)
+  // 折叠优化区 → 采折叠态。
+  await clickRegionSummary(optDetails)
+  const optimizeCollapsed = await readRegion(optDetails)
+  // 展开历史区并保持展开，作为第三轮运行期的前置状态。
+  await clickRegionSummary(historyDetails)
+  const historyExpanded = await readRegion(historyDetails)
+  evidence.regions = {
+    originalExpanded,
+    originalCollapsed,
+    optimizeExpanded,
+    optimizeCollapsed,
+    historyExpanded,
+    historyCollapsed,
+  }
+  await page.screenshot({ path: resolve(outDir, 'card-done-history.png'), fullPage: true })
+
+  // 第三轮：历史区已展开时点「优化」，运行期应保持历史区展开且锁定，优化区强制展开锁定。
+  await optimizeButton.last().click()
+  await page.waitForSelector('[data-dsh-po-status="running"]', { timeout: 30_000 })
+  evidence.running = {
+    title: await page.evaluate(
+      () =>
+        document
+          .querySelector('[data-dsh-po-opt-region] [data-dsh-po-region-title]')
+          ?.textContent?.trim() ?? null,
+    ),
+    original: await readRegion(originalDetails),
+    optimize: await readRegion(optDetails),
+    history: await readRegion(historyDetails),
+  }
+  // t10 取证：卡片默认被 max-height（≤680）夹住、body 内部滚动，运行期两个区头常不同帧。
+  // 截图前放大视口并把滚动复位到卡片顶部；仅在截图瞬间注入一条样式覆盖解除 max-height
+  // 与 body 裁切，改按卡片元素整棵截图，截完立即移除并恢复视口。
+  const captureViewport = page.viewportSize() ?? { width: 1280, height: 900 }
+  await page.setViewportSize({ width: 1280, height: 1500 })
+  await page.evaluate(() => {
+    window.scrollTo({ top: 0 })
+    // 卡片 body 是实际滚动容器但没有 data-* 锚点，逐个复位内容区滚动位，避免用类名选择器。
+    const card = document.querySelector('[data-dsh-po-card]')
+    if (card === null) return
+    card.scrollTop = 0
+    for (const node of card.querySelectorAll('*')) {
+      node.scrollTop = 0
+    }
+  })
+  const expansionStyle = await page.addStyleTag({
+    content:
+      '[data-dsh-po-card]{max-height:none!important;height:auto!important}' +
+      '[data-dsh-po-card]>*{overflow:visible!important;max-height:none!important}',
+  })
+  await page.waitForTimeout(300)
+  // evidence 记录两个区头的矩形，自证「优化工作区」与「历史优化」同帧可见。
+  evidence.running.heads = await page.evaluate(() => {
+    const rectOf = (selector) => {
+      const node = document.querySelector(selector)
+      if (node === null) return null
+      const rect = node.getBoundingClientRect()
+      return { top: Math.round(rect.top), bottom: Math.round(rect.bottom) }
+    }
+    const optimize = rectOf('[data-dsh-po-opt-region] details[data-dsh-po-opt-details] > summary')
+    const history = rectOf('#dsh-po-history > summary')
+    const viewportHeight = window.innerHeight
+    const sameFrame =
+      optimize !== null && history !== null && optimize.top >= 0 && history.bottom <= viewportHeight
+    return { optimize, history, viewportHeight, sameFrame }
+  })
+  const runningHistoryShot = resolve(outDir, 'card-running-history.png')
+  try {
+    // 解除 max-height 后按卡片整棵元素截图，两个区头同属一张图。
+    await page.locator('[data-dsh-po-card]').screenshot({ path: runningHistoryShot })
+  } catch {
+    // 元素超出视口边界时退回整页截图，仍保留同帧证据与 rect 记录。
+    await page.screenshot({ path: runningHistoryShot, fullPage: true })
+  }
+  await expansionStyle.evaluate((node) => node.remove())
+  await page.setViewportSize(captureViewport)
 
   // 关闭即中止：重新打开（进入倒计时）随即关闭，确认卡片消失且无残留。
   await page.getByRole('button', { name: TEXT.close, exact: true }).last().click()

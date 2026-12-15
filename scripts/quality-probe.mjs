@@ -67,6 +67,7 @@ const bins = {
   commitScopeGate: join(repoRoot, 'scripts', 'check-commit-scope.mjs'),
   probeRouteGate: join(repoRoot, 'scripts', 'check-probe-route.mjs'),
   probeSelectorGate: join(repoRoot, 'scripts', 'check-probe-selectors.mjs'),
+  evidenceCoverageGate: join(repoRoot, 'scripts', 'check-evidence-coverage.mjs'),
 }
 
 function run(bin, args) {
@@ -1383,6 +1384,39 @@ function main() {
     probeSelectorReal.status === 0,
     `exit=${probeSelectorReal.status}`,
   )
+
+  // 证据覆盖：探针写进 evidence.json 的键若判定侧从不读，检查看着对、实际不生效——
+  // 上一轮 `evidence.running.heads` 就是这么漏的，只能靠人看 PNG 才发现两区头不同帧。
+  const evidenceRoot = (name, probeSource, assertSource) => {
+    const dir = join(workDir, name)
+    mkdirSync(join(dir, 'scripts'), { recursive: true })
+    writeFileSync(join(dir, 'scripts', 'ui-fixture-probe.mjs'), probeSource, 'utf8')
+    if (assertSource !== null) {
+      writeFileSync(join(dir, 'scripts', 'ui-fixture-assert.ts'), assertSource, 'utf8')
+    }
+    return run(bins.evidenceCoverageGate, ['--root', dir])
+  }
+
+  const orphanEvidence = evidenceRoot(
+    'evidence-orphan',
+    'evidence.judgedThing = 1\nevidence.orphanMetric = 2\n',
+    'export const judgedThing = true\n',
+  )
+  check(
+    '证据覆盖检查拦下「写了不判」的键',
+    orphanEvidence.status !== 0 && /orphanMetric/.test(orphanEvidence.output),
+    `exit=${orphanEvidence.status}`,
+  )
+
+  const missingAssert = evidenceRoot('evidence-no-assert', 'evidence.judgedThing = 1\n', null)
+  check(
+    '证据覆盖检查拦下没有判定模块的探针',
+    missingAssert.status !== 0 && /没有配套判定模块/.test(missingAssert.output),
+    `exit=${missingAssert.status}`,
+  )
+
+  const evidenceReal = run(bins.evidenceCoverageGate, [])
+  check('证据覆盖检查放行真实仓库', evidenceReal.status === 0, `exit=${evidenceReal.status}`)
 }
 
 let crashed = null

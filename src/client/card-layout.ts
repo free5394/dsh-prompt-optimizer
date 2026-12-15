@@ -20,9 +20,9 @@ export interface CardLayout {
 const INSET = 8
 /** 卡片与输入区之间的间距。 */
 const GAP = 8
-/** 最大宽度与最大高度上限。 */
-const MAX_WIDTH = 480
-const MAX_HEIGHT = 560
+/** 最大宽度与最大高度上限（对齐原型 v3：520 × 680）。 */
+const MAX_WIDTH = 520
+const MAX_HEIGHT = 680
 /** 上方至少留这么多像素才向上展开，否则翻到输入区下方。 */
 const MIN_SPACE_ABOVE = 240
 /** 向下展开时允许的最小高度；低于此值说明下方也放不下，改为居中弹层。 */
@@ -44,10 +44,10 @@ export function computeLayout(anchor: HTMLElement): CardLayout {
   const left = Math.max(INSET, Math.min(rect.left, window.innerWidth - width - INSET))
   const spaceAbove = rect.top - 16
   const spaceBelow = window.innerHeight - rect.bottom - INSET
-  const maxHeight = Math.min(MAX_HEIGHT, window.innerHeight * 0.6)
+  const maxHeight = MAX_HEIGHT
 
   if (spaceAbove < MIN_SPACE_ABOVE && spaceBelow < MIN_HEIGHT_BELOW) {
-    // 矮视口：居中弹层，宽 min(480, 100vw-32)，高 min(560, 80vh)，四周留白。
+    // 矮视口：居中弹层，宽 min(520, 100vw-32)，高 min(680, 80vh)，四周留白。
     return {
       centered: true,
       left: 0,
