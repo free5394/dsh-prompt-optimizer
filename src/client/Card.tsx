@@ -25,6 +25,7 @@ import {
   selectedVersion,
   type CardState,
   type DraftBaseline,
+  type ResultVersion,
 } from '../shared/card.ts'
 import { ERROR_I18N_KEY } from '../shared/errors.ts'
 import { charCount } from '../shared/text.ts'
@@ -117,6 +118,8 @@ export function Card(props: CardProps) {
   const [clock, setClock] = useState(() => Date.now())
   const [language] = useState<'zh' | 'en'>(uiLanguage)
   const [resultView, setResultView] = useState<'original' | 'result'>('result')
+  // 优化工作区折叠态（本地 UI 状态）：默认展开；相位切换不重置，重开卡片回到默认。
+  const [optExpanded, setOptExpanded] = useState(true)
   // 内容高度（含头部/底部与主体内边距）：运行期据此给卡片显式高度，让增高与回落
   // 都走一段短过渡（06 §8）；测量失败或环境无布局（jsdom）时保持 null，退回 max-height。
   const [contentHeight, setContentHeight] = useState<number | null>(null)
@@ -632,6 +635,57 @@ export function Card(props: CardProps) {
     historyReplaced === groupId ? t('action.replaced') : t('action.replace')
   const historyCopyLabel = (groupId: string): string =>
     historyCopied === groupId ? t('action.copied') : t('action.copy')
+
+  /**
+   * 版本 chip 统一渲染（t31）：始终显示、按 version 降序 vn…v1；
+   * 优化工作区 / 运行期 / 历史组 / 运行期旧当前组共用，避免多处重复 map。
+   */
+  const renderVersionChips = (options: {
+    readonly versions: readonly ResultVersion[]
+    readonly selectedId: string
+    readonly disabled?: boolean
+    readonly inline?: boolean
+    readonly onSelect?: (versionId: string) => void
+  }): ReactNode => {
+    const { versions, selectedId, disabled = false, inline = false, onSelect } = options
+    const sorted = [...versions].sort((left, right) => right.version - left.version)
+    return (
+      <div
+        className={inline ? 'dsh-po-versions dsh-po-versions--inline' : 'dsh-po-versions'}
+        role="group"
+        aria-label={t('version.groupLabel')}
+        aria-disabled={disabled ? 'true' : undefined}
+        data-dsh-po-versions=""
+      >
+        {sorted.map((item) => {
+          const active = item.id === selectedId
+          const base = versionBaseNumber(item.baseVersionId)
+          const tooltip =
+            item.kind === 'initial' || base === undefined
+              ? t('version.tooltip.initial')
+              : t('version.tooltip.iterate', { n: base })
+          return (
+            <button
+              key={item.id}
+              type="button"
+              className={active ? 'dsh-po-version dsh-po-version--active' : 'dsh-po-version'}
+              aria-pressed={active}
+              aria-label={tooltip}
+              title={tooltip}
+              disabled={disabled}
+              onClick={() => {
+                if (disabled) return
+                if (onSelect !== undefined) onSelect(item.id)
+                else dispatch({ type: 'version', versionId: item.id })
+              }}
+            >
+              {t('version.label', { n: item.version })}
+            </button>
+          )
+        })}
+      </div>
+    )
+  }
   /**
    * 原始文本块。只读、提供折叠控件且默认折叠；展开后保留原始空白与换行、
    * 不截断，超长内容由预览区的最大高度 + 内部滚动承载（规格 06 §4、FR-18）。
@@ -804,31 +858,11 @@ export function Card(props: CardProps) {
             {t('state.done')}
           </span>
         </div>
-        {group.versions.length > 1 ? (
-          <div
-            className="dsh-po-versions"
-            role="group"
-            aria-label={t('version.groupLabel')}
-            aria-disabled="true"
-            data-dsh-po-versions=""
-          >
-            {group.versions.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className={
-                  item.id === group.selectedVersionId
-                    ? 'dsh-po-version dsh-po-version--active'
-                    : 'dsh-po-version'
-                }
-                aria-pressed={item.id === group.selectedVersionId}
-                disabled
-              >
-                {t('version.label', { n: item.version })}
-              </button>
-            ))}
-          </div>
-        ) : null}
+        {renderVersionChips({
+          versions: group.versions,
+          selectedId: group.selectedVersionId,
+          disabled: true,
+        })}
         <div className="dsh-po-card__label">{t('result.current')}</div>
         <pre className="dsh-po-preview" data-dsh-po-held-version="">
           {version?.text ?? ''}
@@ -838,37 +872,6 @@ export function Card(props: CardProps) {
     )
 
   /** iterate 运行期：06 §5 只留组标题与流式结果，版本条禁用、不渲染结果块。 */
-  const disabledVersionBar = () =>
-    group === undefined || group.versions.length <= 1 ? null : (
-      <div
-        className="dsh-po-versions"
-        role="group"
-        aria-label={t('version.groupLabel')}
-        aria-disabled="true"
-        data-dsh-po-versions=""
-      >
-        {group.versions.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            className={
-              item.id === group.selectedVersionId
-                ? 'dsh-po-version dsh-po-version--active'
-                : 'dsh-po-version'
-            }
-            aria-pressed={item.id === group.selectedVersionId}
-            disabled
-          >
-            {t('version.label', { n: item.version })}
-          </button>
-        ))}
-      </div>
-    )
-
-  /**
-   * 生成中的历史区：new-group 时旧当前组原地不动，历史区仍按 06 §5 禁用——
-   * 只留标题与提示，不搬运历史内容（#64）。iterate 同样沿用这一份。
-   */
   const generatingHistory = () => (
     <div className="dsh-po-card__section" aria-disabled="true">
       <p className="dsh-po-card__label">{t('history.title', { count: historyGroups.length })}</p>
@@ -893,35 +896,14 @@ export function Card(props: CardProps) {
                 <div className="dsh-po-group-title" data-dsh-po-group-title="">
                   <span>{t('result.groupLabel', { n: ordinal })}</span>
                   {/* R-05：历史组版本 chip 与组名同一行、可折行；restore 右对齐，不单列一行。 */}
-                  {item.versions.length > 1 ? (
-                    <div
-                      className="dsh-po-versions dsh-po-versions--inline"
-                      role="group"
-                      aria-label={t('version.groupLabel')}
-                      data-dsh-po-versions=""
-                    >
-                      {item.versions.map((entry) => (
-                        <button
-                          key={entry.id}
-                          type="button"
-                          className={
-                            entry.id === selected
-                              ? 'dsh-po-version dsh-po-version--active'
-                              : 'dsh-po-version'
-                          }
-                          aria-pressed={entry.id === selected}
-                          onClick={() => {
-                            setHistorySelection((current) => ({
-                              ...current,
-                              [item.id]: entry.id,
-                            }))
-                          }}
-                        >
-                          {t('version.label', { n: entry.version })}
-                        </button>
-                      ))}
-                    </div>
-                  ) : null}
+                  {renderVersionChips({
+                    versions: item.versions,
+                    selectedId: selected,
+                    inline: true,
+                    onSelect: (versionId) => {
+                      setHistorySelection((current) => ({ ...current, [item.id]: versionId }))
+                    },
+                  })}
                   <button
                     type="button"
                     className="dsh-po-btn dsh-po-btn--text dsh-po-history__restore"
@@ -1122,16 +1104,50 @@ export function Card(props: CardProps) {
           ) : null}
 
           {generating ? (
-            <div className="dsh-po-card__section">
-              <div className="dsh-po-group-title" data-dsh-po-group-title="">
-                {/* 新建组用 pendingGroupNumber；iterate 追加版本不建组，用当前组号。 */}
-                <span>{t('state.runningGroup', { n: runningGroupNumber })}</span>
+            <div className="dsh-po-card__section dsh-po-opt-region" data-dsh-po-opt-region="">
+              {/* 运行期统一三行：行1 当前组 + 已有版本（禁用、倒序）；行2 分段（禁用）；行3 流式只读框；无三按钮。 */}
+              <div className="dsh-po-opt-head" data-dsh-po-opt-head="">
+                <span className="dsh-po-opt-gname" data-dsh-po-opt-gname="">
+                  {t('result.currentGroup', { n: runningGroupNumber })}
+                </span>
+                {group === undefined
+                  ? null
+                  : renderVersionChips({
+                      versions: group.versions,
+                      selectedId: group.selectedVersionId,
+                      disabled: true,
+                      inline: true,
+                    })}
               </div>
-              {/* new-group 运行期旧当前组原地不动（#64）：仍渲染在「当前」位，不搬进历史。 */}
-              {pendingNewGroup ? heldCurrentGroup() : disabledVersionBar()}
+              <div className="dsh-po-segrow">
+                <div className="dsh-po-segs" role="tablist" aria-label={t('result.viewSwitch')}>
+                  <button
+                    type="button"
+                    role="tab"
+                    id="dsh-po-result-tab-result"
+                    aria-controls="dsh-po-result-panel-result"
+                    aria-selected
+                    disabled
+                    className="dsh-po-seg dsh-po-seg--on"
+                  >
+                    {t('result.tabResult')}
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    id="dsh-po-result-tab-edit"
+                    aria-controls="dsh-po-result-panel-edit"
+                    aria-selected={false}
+                    disabled
+                    className="dsh-po-seg"
+                  >
+                    {t('result.tabOriginal')}
+                  </button>
+                </div>
+              </div>
               <pre
                 ref={resultRef}
-                className="dsh-po-preview dsh-po-preview--result"
+                className="dsh-po-doc-md dsh-po-preview--result"
                 aria-live="polite"
                 data-dsh-po-result=""
               >
@@ -1141,6 +1157,8 @@ export function Card(props: CardProps) {
               <p className="dsh-po-status dsh-po-status--running" data-dsh-po-status="running">
                 {statusText()}
               </p>
+              {/* new-group 运行期旧当前组原地不动（#64）：仍渲染在「当前」位，不搬进历史。 */}
+              {pendingNewGroup ? heldCurrentGroup() : null}
               {hasHistory ? generatingHistory() : null}
             </div>
           ) : null}
@@ -1151,114 +1169,102 @@ export function Card(props: CardProps) {
               {/* v3 定稿：原始提示词折叠区位于优化区之上。 */}
               {originalBlock}
               <div className="dsh-po-compare__result dsh-po-opt-region" data-dsh-po-opt-region="">
-                <div className="dsh-po-region-head">
-                  <span className="dsh-po-region-title" data-dsh-po-region-title="">
-                    {t('result.optimizeRegion')}
-                  </span>
-                  <div className="dsh-po-segs" role="tablist" aria-label={t('result.viewSwitch')}>
-                    <button
-                      type="button"
-                      role="tab"
-                      id="dsh-po-result-tab-edit"
-                      aria-controls="dsh-po-result-panel-edit"
-                      aria-selected={resultView === 'original'}
-                      className={
-                        resultView === 'original' ? 'dsh-po-seg dsh-po-seg--on' : 'dsh-po-seg'
-                      }
-                      onClick={() => setResultView('original')}
-                    >
-                      {t('result.tabOriginal')}
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      id="dsh-po-result-tab-result"
-                      aria-controls="dsh-po-result-panel-result"
-                      aria-selected={resultView === 'result'}
-                      className={
-                        resultView === 'result' ? 'dsh-po-seg dsh-po-seg--on' : 'dsh-po-seg'
-                      }
-                      onClick={() => setResultView('result')}
-                    >
-                      {t('result.tabResult')}
-                    </button>
+                {/* t31：优化工作区可折叠，默认展开；折叠只留区域头（标题+箭头）。 */}
+                <details
+                  className="dsh-po-details dsh-po-opt-details"
+                  open={optExpanded}
+                  data-dsh-po-opt-details=""
+                  onToggle={(event) => setOptExpanded(event.currentTarget.open)}
+                >
+                  <summary className="dsh-po-region-head">
+                    <span className="dsh-po-region-title" data-dsh-po-region-title="">
+                      {t('result.optimizeRegion')}
+                    </span>
+                  </summary>
+                  {/* 行1：当前优化组 N + 版本号紧贴右侧（始终显示、倒序 vn…v1）。 */}
+                  <div className="dsh-po-opt-head" data-dsh-po-opt-head="">
+                    <span className="dsh-po-opt-gname" data-dsh-po-opt-gname="">
+                      {t('result.currentGroup', { n: groupNumber })}
+                    </span>
+                    {group === undefined
+                      ? null
+                      : renderVersionChips({
+                          versions: group.versions,
+                          selectedId: group.selectedVersionId,
+                          inline: true,
+                        })}
                   </div>
-                </div>
-                {group !== undefined && group.versions.length > 1 ? (
-                  <div className="dsh-po-vrow">
-                    <span className="dsh-po-vtxt">{t('version.rowLabel')}</span>
-                    <div
-                      className="dsh-po-versions"
-                      role="group"
-                      aria-label={t('version.groupLabel')}
-                      data-dsh-po-versions=""
-                    >
-                      {group.versions.map((item) => {
-                        const base = versionBaseNumber(item.baseVersionId)
-                        const tooltip =
-                          item.kind === 'initial' || base === undefined
-                            ? t('version.tooltip.initial')
-                            : t('version.tooltip.iterate', { n: base })
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            className={
-                              item.id === group.selectedVersionId
-                                ? 'dsh-po-version dsh-po-version--active'
-                                : 'dsh-po-version'
-                            }
-                            aria-pressed={item.id === group.selectedVersionId}
-                            aria-label={tooltip}
-                            title={tooltip}
-                            onClick={() => dispatch({ type: 'version', versionId: item.id })}
-                          >
-                            {t('version.label', { n: item.version })}
-                          </button>
-                        )
-                      })}
+                  {/* 行2：「结果」「原文」分段胶囊独立成行，结果在前。 */}
+                  <div className="dsh-po-segrow">
+                    <div className="dsh-po-segs" role="tablist" aria-label={t('result.viewSwitch')}>
+                      <button
+                        type="button"
+                        role="tab"
+                        id="dsh-po-result-tab-result"
+                        aria-controls="dsh-po-result-panel-result"
+                        aria-selected={resultView === 'result'}
+                        className={
+                          resultView === 'result' ? 'dsh-po-seg dsh-po-seg--on' : 'dsh-po-seg'
+                        }
+                        onClick={() => setResultView('result')}
+                      >
+                        {t('result.tabResult')}
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        id="dsh-po-result-tab-edit"
+                        aria-controls="dsh-po-result-panel-edit"
+                        aria-selected={resultView === 'original'}
+                        className={
+                          resultView === 'original' ? 'dsh-po-seg dsh-po-seg--on' : 'dsh-po-seg'
+                        }
+                        onClick={() => setResultView('original')}
+                      >
+                        {t('result.tabOriginal')}
+                      </button>
                     </div>
                   </div>
-                ) : null}
-                {/* 结果区「编辑 / 结果」双视图：编辑为可编辑 textarea（.src-edit），结果为只读纯文本（.doc-md）；切换不改版本号、不重发（FR-48）。 */}
-                {resultView === 'result' ? (
-                  <div
-                    role="tabpanel"
-                    id="dsh-po-result-panel-result"
-                    aria-labelledby="dsh-po-result-tab-result"
-                  >
-                    <pre className="dsh-po-doc-md" data-dsh-po-result="">
-                      {version?.text ?? ''}
-                    </pre>
+                  {/* 行3：结果只读框（min-height 160、随内容撑高）/ 原文可编辑框。 */}
+                  {resultView === 'result' ? (
+                    <div
+                      role="tabpanel"
+                      id="dsh-po-result-panel-result"
+                      aria-labelledby="dsh-po-result-tab-result"
+                    >
+                      <pre className="dsh-po-doc-md" data-dsh-po-result="">
+                        {version?.text ?? ''}
+                      </pre>
+                    </div>
+                  ) : (
+                    <div
+                      role="tabpanel"
+                      id="dsh-po-result-panel-edit"
+                      aria-labelledby="dsh-po-result-tab-edit"
+                    >
+                      <textarea
+                        className="dsh-po-src-edit dsh-po-preview--result"
+                        aria-label={t('result.editLabel')}
+                        data-dsh-po-result=""
+                        value={version?.text ?? ''}
+                        onChange={(event) => dispatch({ type: 'edit', text: event.target.value })}
+                        onKeyDown={onResultKeyDown}
+                      />
+                    </div>
+                  )}
+                  {replaceNotice === null ? null : (
+                    <p className="dsh-po-card__hint" role="status">
+                      {t(REPLACE_NOTICE_KEY[replaceNotice])}
+                    </p>
+                  )}
+                  {canSetDraft ? null : (
+                    <p className="dsh-po-card__hint">{t('replace.manualPaste')}</p>
+                  )}
+                  {/* 结果三按钮（复制/替换/继续优化）成功后右下；历史区在优化区下方。 */}
+                  <div className="dsh-po-actions dsh-po-actions--result" data-dsh-po-actions="">
+                    <ResultActions actions={resultActions()} />
                   </div>
-                ) : (
-                  <div
-                    role="tabpanel"
-                    id="dsh-po-result-panel-edit"
-                    aria-labelledby="dsh-po-result-tab-edit"
-                  >
-                    <textarea
-                      className="dsh-po-src-edit dsh-po-preview--result"
-                      aria-label={t('result.editLabel')}
-                      data-dsh-po-result=""
-                      value={version?.text ?? ''}
-                      onChange={(event) => dispatch({ type: 'edit', text: event.target.value })}
-                      onKeyDown={onResultKeyDown}
-                    />
-                  </div>
-                )}
-                {replaceNotice === null ? null : (
-                  <p className="dsh-po-card__hint" role="status">
-                    {t(REPLACE_NOTICE_KEY[replaceNotice])}
-                  </p>
-                )}
-                {canSetDraft ? null : (
-                  <p className="dsh-po-card__hint">{t('replace.manualPaste')}</p>
-                )}
-                {/* 结果三按钮（复制/替换/继续优化）在优化区右下、两视图常显，历史区在其下方。 */}
-                <div className="dsh-po-actions dsh-po-actions--result" data-dsh-po-actions="">
-                  <ResultActions actions={resultActions()} />
-                </div>
+                </details>
               </div>
             </div>
           ) : null}
