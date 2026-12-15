@@ -59,13 +59,13 @@ after(() => {
   document.body.innerHTML = ''
 })
 
-test('宽视口按 480 定宽，并向上展开', () => {
+test('宽视口按 520 定宽，并向上展开', () => {
   setViewport(1200, 800)
   const layout = computeLayout(makeAnchor({ left: 100, top: 400, bottom: 440 }))
-  assert.equal(layout.width, 480)
+  assert.equal(layout.width, 520)
   assert.equal(layout.left, 100)
   assert.equal(layout.bottom, 408, 'bottom 应等于视口高减去锚点顶部再加间距')
-  assert.equal(layout.maxHeight, 384, '上方空间 384 小于 480 上限时应取 384')
+  assert.equal(layout.maxHeight, 384, '上方空间 384 小于 520 宽/680 高上限时应取 384')
 })
 
 test('窄视口收窄到视口减 32', () => {
@@ -77,7 +77,7 @@ test('窄视口收窄到视口减 32', () => {
 test('贴右边缘时向左夹取，右边留 8px', () => {
   setViewport(1200, 800)
   const layout = computeLayout(makeAnchor({ left: 1150, top: 400, bottom: 440 }))
-  assert.equal(layout.left, 712, '左边界上限是视口宽减卡片宽再减 8')
+  assert.equal(layout.left, 672, '左边界限是视口宽减卡片宽再减 8')
 })
 
 test('锚点在视口左侧外时夹到 8', () => {
@@ -91,7 +91,7 @@ test('上方不足 240px 时翻到输入区下方', () => {
   const layout = computeLayout(makeAnchor({ left: 100, top: 100, bottom: 140 }))
   assert.equal(layout.top, 148, 'top 应等于锚点底部加间距')
   assert.equal(layout.bottom, undefined)
-  assert.equal(layout.maxHeight, 480, '下方空间充足时取 480 上限')
+  assert.equal(layout.maxHeight, 644, '下方空间充足：取 680 上限，再受可用空间 800-148-8=644 约束')
 })
 
 test('下方也很窄时切到居中弹层，不再压成窄缝', () => {

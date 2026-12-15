@@ -16,12 +16,24 @@ function passEvidence(): OptimizeEvidence {
     countdownFooterButtons: ['停止'],
     doneText: '改写后的提示词全文',
     actions: ['复制', '替换', '继续优化'],
-    footerButtons: ['开始优化'],
+    footerButtons: ['优化'],
     originalCollapsed: true,
     originalReadonly: true,
     doneEditable: true,
+    doneDefaultView: true,
+    doneEditableText: '改写后的提示词全文',
+    actionsInOptRegion: true,
+    actionsBeforeHistory: true,
+    innerScrollers: 0,
+    templateLabelStyle: {
+      singleLine: true,
+      whiteSpace: 'nowrap',
+      flexGrow: '0',
+      letterSpacing: 0.5,
+    },
+    countdownCentered: { dx: 0, dy: 0 },
     editApplied: true,
-    resultBeforeOriginal: true,
+    originalBeforeResult: true,
     templateBarContainsTemplate: true,
     templateNotInRunbar: true,
     templateBarBeforeOriginal: true,
@@ -94,13 +106,13 @@ test('原始提示词未默认折叠 → 失败', () => {
   assert.ok(result.failures.some((one) => one.includes('默认折叠')))
 })
 
-test('结果未排在原始之前 → 失败', () => {
+test('原始提示词未排在结果之前 → 失败', () => {
   const result = evaluateOptimizeEvidence({
     ...passEvidence(),
-    resultBeforeOriginal: false,
+    originalBeforeResult: false,
   })
   assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('结果块应排在原始块之前')))
+  assert.ok(result.failures.some((one) => one.includes('原始提示词应排在结果块之前')))
 })
 
 test('模板下拉不在顶部模板条 → 失败', () => {
