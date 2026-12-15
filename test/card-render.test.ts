@@ -339,9 +339,13 @@ test('生成中标题带组号，来自真实中文文案', async () => {
   // 请求永不完成，卡片停在 RUNNING，用来校验 runningGroup 的 {n} 是否真的插值（06 §3：标题只含组号）。
   stubFetch(() => new Promise<Response>(() => undefined))
   await mount('把这句话改得更礼貌', { t: tZh })
-  await waitFor(() => document.querySelector('.dsh-po-group-title') !== null, '生成中标题')
-  const title = document.querySelector('.dsh-po-group-title')
-  assert.equal(title?.textContent?.trim(), '优化组 1', `实际标题：${title?.textContent ?? ''}`)
+  await waitFor(() => document.querySelector('[data-dsh-po-opt-gname]') !== null, '生成中标题')
+  const title = document.querySelector('[data-dsh-po-opt-gname]')
+  assert.equal(
+    title?.textContent?.trim(),
+    tZh('result.currentGroup', { n: 1 }),
+    `实际标题：${title?.textContent ?? ''}`,
+  )
   // 运行期状态文案只在结果区下方那一处状态位里，标题不再带「生成中」。
   const statuses = document.querySelectorAll('[data-dsh-po-status="running"]')
   assert.equal(statuses.length, 1, '运行期状态位只有一处')
@@ -659,9 +663,7 @@ test('DONE 结果区「原文 / 结果」双视图：默认只读结果，切原
 
 test('DONE 的复制/替换/继续优化在优化区右下角，替换为主按钮', async () => {
   await mountDone('把这句话改得更礼貌')
-  const resultRow = document.querySelector(
-    '[data-dsh-po-card] .dsh-po-opt-region > .dsh-po-actions',
-  )
+  const resultRow = document.querySelector('[data-dsh-po-opt-region] [data-dsh-po-actions]')
   assert.ok(resultRow !== null, '结果区应有右下角动作行')
   const copy = findButton('action.copy')
   const replace = findButton('action.replace')
@@ -739,9 +741,7 @@ test('本次结果与历史组共用结果操作组：动作种类与位置保�
   const footer = document.querySelector('.dsh-po-card__footer')
   assert.ok(footer !== null, '应有底部按钮区')
   assert.deepEqual(kinds(footer), [], '底部不再承载复制/替换')
-  const resultRow = document.querySelector(
-    '[data-dsh-po-card] .dsh-po-opt-region > .dsh-po-actions',
-  )
+  const resultRow = document.querySelector('[data-dsh-po-opt-region] [data-dsh-po-actions]')
   assert.ok(resultRow !== null, '结果区应有动作行')
   assert.deepEqual(
     kinds(resultRow),
@@ -1057,11 +1057,14 @@ test('点击即折叠：运行期旧组进历史禁用区，完成后折叠并�
     '完成后旧组应折进历史',
   )
 
-  // 06 §4：旧组只有 1 个版本，不渲染版本条（≥2 才显示）；恢复入口照旧在。
-  assert.equal(
-    document.querySelector('.dsh-po-history [role="group"]'),
-    null,
-    '单版本历史组不渲染版本条',
+  // 06 §4（t31）：版本条始终显示、倒序，单版本历史组也显示 v1。
+  const historyChips = [
+    ...document.querySelectorAll<HTMLButtonElement>('.dsh-po-history [role="group"] button'),
+  ]
+  assert.deepEqual(
+    historyChips.map((button) => button.textContent),
+    [t('version.label', { n: 1 })],
+    '单版本历史组显示 v1 版本条',
   )
   const restore = findButton('history.restore')
   assert.ok(restore !== undefined, '应有恢复为当前')
@@ -1241,9 +1244,13 @@ test('继续优化运行期标题使用当前组号', async () => {
   await act(async () => {
     findButton(tZh('iterate.submit'))?.click()
   })
-  await waitFor(() => document.querySelector('.dsh-po-group-title') !== null, '运行中标题')
-  const title = document.querySelector('.dsh-po-group-title')
-  assert.equal(title?.textContent?.trim(), '优化组 1', `实际标题：${title?.textContent ?? ''}`)
+  await waitFor(() => document.querySelector('[data-dsh-po-opt-gname]') !== null, '运行中标题')
+  const title = document.querySelector('[data-dsh-po-opt-gname]')
+  assert.equal(
+    title?.textContent?.trim(),
+    tZh('result.currentGroup', { n: 1 }),
+    `实际标题：${title?.textContent ?? ''}`,
+  )
 })
 
 test('继续优化运行中版本条保留但禁用，当前版本条有 aria-label', async () => {
@@ -1352,14 +1359,66 @@ test('历史区默认折叠，展开可见多组且顺序与标识正确', async
   assert.deepEqual(labels, ['优化组 2', '优化组 1'], '历史组按时间倒序，组号保持原编号')
   for (const entry of entries) {
     // 06 §4：版本条只在当前组版本数 ≥ 2 时渲染，单版本历史组不出现版本条。
-    assert.equal(entry.querySelectorAll('[role="group"] button').length, 0, '单版本组无版本条')
-    assert.equal(entry.querySelector('[data-dsh-po-versions]'), null, '单版本组不渲染版本条')
+    assert.equal(entry.querySelectorAll('[role="group"] button').length, 1, '单版本组显示 v1')
+    assert.notEqual(entry.querySelector('[data-dsh-po-versions]'), null, '单版本组也渲染版本条')
   }
 
   await act(async () => {
     details.querySelector('summary')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
   })
   assert.equal(details.open, false, '再次点摘要后收起')
+})
+
+test('t31 优化工作区三行结构与折叠：标题、行1组号+版本、行2结果在前、行3文档框', async () => {
+  await mountDone('把这句话改得更礼貌', { t: tZh })
+  const details = document.querySelector<HTMLDetailsElement>('details[data-dsh-po-opt-details]')
+  assert.ok(details !== null, '优化工作区应是可折叠 details')
+  assert.equal(details.open, true, '优化工作区默认展开')
+  assert.equal(
+    details.querySelector('[data-dsh-po-region-title]')?.textContent?.trim(),
+    tZh('result.optimizeRegion'),
+    '区域头标题为「优化工作区」',
+  )
+  // 行1：当前优化组 N + 紧邻版本号（单版本也显示 v1）
+  const head = details.querySelector('[data-dsh-po-opt-head]')
+  assert.ok(head !== null, '行1 容器应存在')
+  assert.equal(
+    head.querySelector('[data-dsh-po-opt-gname]')?.textContent?.trim(),
+    tZh('result.currentGroup', { n: 1 }),
+    '行1 显示「当前优化组 1」',
+  )
+  const chips = [...head.querySelectorAll<HTMLButtonElement>('[role="group"] button')]
+  assert.deepEqual(
+    chips.map((button) => button.textContent),
+    ['v1'],
+    '单版本也显示 v1',
+  )
+  // 行2：结果在前、原文在后
+  const segButtons = [...details.querySelectorAll<HTMLButtonElement>('.dsh-po-segrow [role="tab"]')]
+  assert.deepEqual(
+    segButtons.map((button) => button.id),
+    ['dsh-po-result-tab-result', 'dsh-po-result-tab-edit'],
+    '行2 分段钮结果在前、原文在后',
+  )
+  // 行3：结果只读框 min-height 160
+  const doc = details.querySelector<HTMLElement>('pre.dsh-po-doc-md')
+  assert.ok(doc !== null, '行3 结果只读框应存在')
+  assert.match(
+    STYLES,
+    /\.dsh-po-doc-md\s*\{[^}]*min-height:\s*160px/,
+    '结果只读框 min-height 160px',
+  )
+
+  // 折叠后仅留区域头（标题仍在），内容隐藏。
+  await act(async () => {
+    details.querySelector('summary')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })
+  assert.equal(details.open, false, '可折叠收起')
+  assert.equal(
+    details.querySelector('[data-dsh-po-region-title]')?.textContent?.trim(),
+    tZh('result.optimizeRegion'),
+    '折叠后仍保留区域头标题',
+  )
 })
 
 test('历史区展开后新建组，完成后重新挂载并默认折叠', async () => {
@@ -1456,7 +1515,8 @@ test('历史组只读：可查看并复制任意版本，右下角有替换但�
     )
 
     await act(async () => {
-      entry.querySelectorAll<HTMLButtonElement>('[role="group"] button')[0]?.click()
+      // 版本条倒序：[0]=v2、[1]=v1（t31）。
+      entry.querySelectorAll<HTMLButtonElement>('[role="group"] button')[1]?.click()
     })
     await act(async () => {
       findButtonIn(entry, tZh('action.copy'))?.click()
@@ -1464,7 +1524,7 @@ test('历史组只读：可查看并复制任意版本，右下角有替换但�
     assert.equal(clipboard.writes.at(-1), '结果 1', '可复制历史 v1 全文')
 
     await act(async () => {
-      entry.querySelectorAll<HTMLButtonElement>('[role="group"] button')[1]?.click()
+      entry.querySelectorAll<HTMLButtonElement>('[role="group"] button')[0]?.click()
     })
     await act(async () => {
       // v1 已回显「已复制」时按钮文案会变，改用动作锚点定位（t22）。
@@ -1770,15 +1830,17 @@ test('本次结果就地编辑：按版本保留，切换版本再切回不丢',
   assert.equal(resultValue(), '结果 2（改）', '编辑立即生效')
   // 切到 v1：显示它自己未经编辑的文本。
   await act(async () => {
+    // 版本条倒序：[1]=v1（t31）。
     document
-      .querySelectorAll<HTMLButtonElement>('.dsh-po-compare .dsh-po-versions button')[0]
+      .querySelectorAll<HTMLButtonElement>('.dsh-po-compare .dsh-po-versions button')[1]
       ?.click()
   })
   assert.equal(resultValue(), '结果 1', 'v1 未被编辑')
   // 切回 v2：编辑内容仍在。
   await act(async () => {
+    // 版本条倒序：[0]=v2（t31）。
     document
-      .querySelectorAll<HTMLButtonElement>('.dsh-po-compare .dsh-po-versions button')[1]
+      .querySelectorAll<HTMLButtonElement>('.dsh-po-compare .dsh-po-versions button')[0]
       ?.click()
   })
   assert.equal(resultValue(), '结果 2（改）', 'v2 编辑按版本保留')
@@ -1858,7 +1920,7 @@ test('继续优化生成中不出现新版本号，完成后一次性追加', as
   const runningChips = [
     ...document.querySelectorAll<HTMLButtonElement>('.dsh-po-versions button'),
   ].map((button) => button.textContent)
-  assert.deepEqual(runningChips, ['v1', 'v2'], '生成中仅显示已有 v1、v2')
+  assert.deepEqual(runningChips, ['v2', 'v1'], '生成中仅显示已有版本并倒序')
   assert.ok(release !== undefined, '应有可控的完成释放器')
   await act(async () => {
     release?.()
@@ -1871,7 +1933,7 @@ test('继续优化生成中不出现新版本号，完成后一次性追加', as
   const doneChips = [
     ...document.querySelectorAll<HTMLButtonElement>('.dsh-po-compare .dsh-po-versions button'),
   ].map((button) => button.textContent)
-  assert.deepEqual(doneChips, ['v1', 'v2', 'v3'], '完成后一次性追加 v3')
+  assert.deepEqual(doneChips, ['v3', 'v2', 'v1'], '完成后一次性追加 v3 并倒序')
   // 绑定结果区形态：默认只读「结果」视图展示 v3 文本；切「原文」后为可编辑 textarea 且文本一致。
   const resultText = document.querySelector<HTMLElement>(
     '.dsh-po-opt-region pre[data-dsh-po-result]',
