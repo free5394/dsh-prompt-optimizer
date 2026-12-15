@@ -163,6 +163,7 @@ function EntryButtonView({
     defaultTemplateId: CONFIG_DEFAULTS.defaultTemplateId,
     stream: CONFIG_DEFAULTS.stream,
     countdownSeconds: CONFIG_DEFAULTS.countdownSeconds,
+    modelOverride: CONFIG_DEFAULTS.modelOverride,
   }
 
   return (
@@ -229,6 +230,7 @@ function EntryButtonView({
             maxInputChars={runtime.maxInputChars}
             streaming={runtime.stream}
             countdownSeconds={runtime.countdownSeconds}
+            modelLabel={runtime.modelOverride ?? undefined}
             onClose={() => setSnapshot(null)}
           />
         </ErrorBoundary>

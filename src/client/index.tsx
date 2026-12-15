@@ -55,6 +55,7 @@ function readRuntimeConfig(ctx: ClientContext): RuntimeConfig {
     defaultTemplateId: CONFIG_DEFAULTS.defaultTemplateId,
     stream: CONFIG_DEFAULTS.stream,
     countdownSeconds: CONFIG_DEFAULTS.countdownSeconds,
+    modelOverride: CONFIG_DEFAULTS.modelOverride,
   }
   try {
     const handle = ctx.configForms?.get<Record<string, unknown>>('dsh-prompt-optimizer')
@@ -72,6 +73,8 @@ function readRuntimeConfig(ctx: ClientContext): RuntimeConfig {
         typeof value.countdownSeconds === 'number'
           ? value.countdownSeconds
           : fallback.countdownSeconds,
+      modelOverride:
+        typeof value.modelOverride === 'string' ? value.modelOverride : fallback.modelOverride,
     }
   } catch {
     return fallback

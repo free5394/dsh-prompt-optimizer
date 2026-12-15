@@ -51,6 +51,8 @@ export interface RuntimeConfig {
   readonly defaultTemplateId: string
   readonly stream: boolean
   readonly countdownSeconds: number
+  /** 指定模型（provider/model）；缺省表示会话默认模型。仅用于卡片底部展示。 */
+  readonly modelOverride?: string | null
 }
 
 /** 槽位注册选项；只声明本插件用到的字段。 */

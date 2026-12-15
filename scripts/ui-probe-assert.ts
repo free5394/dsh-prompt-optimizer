@@ -25,9 +25,28 @@ export interface OptimizeEvidence {
   originalCollapsed?: boolean
   originalReadonly?: boolean
   doneEditable?: boolean
+  /** DONE 默认视图是否为只读结果（`.doc-md`，06 §4）。 */
+  doneDefaultView?: boolean
+  /** 「原文」视图输入框文本，应与结果同一 version.text（06 §4）。 */
+  doneEditableText?: string
+  /** 结果动作行是否位于优化区内（06 §4）。 */
+  actionsInOptRegion?: boolean
+  /** 结果动作行是否在历史区之上（06 §4）。 */
+  actionsBeforeHistory?: boolean
+  /** 主卡片内层独立滚动容器数量（应为 0，06 §12 单层滚动）。 */
+  innerScrollers?: number
+  /** 模板条「模板」标签样式：nowrap / 不收缩 / 字间距（06 §2）。 */
+  templateLabelStyle?: {
+    readonly singleLine: boolean
+    readonly whiteSpace: string
+    readonly flexGrow: string
+    readonly letterSpacing: number
+  } | null
+  /** 倒计时块中心相对承载区的偏移（px，应 ≤1，06 §3）。 */
+  countdownCentered?: { readonly dx: number; readonly dy: number } | null
   editApplied?: boolean
-  /** 结果块是否排在原始块之前（#87 D2）。 */
-  resultBeforeOriginal?: boolean
+  /** 原始块是否排在结果块之前（v3 定稿：原始区位于优化区之上）。 */
+  originalBeforeResult?: boolean
   /** 模板下拉是否位于顶部模板条（R1）。 */
   templateBarContainsTemplate?: boolean
   /** 模板下拉是否已不在底部运行栏（R1，应为 true）。 */
@@ -75,6 +94,8 @@ const FOOTER_CLOSE = '关闭'
 
 /** 可开始优化与错误态复用的主按钮文案（06-ui.md §7）。 */
 const START_BUTTON = '开始优化'
+/** DONE 态底部主按钮文案（R-04：对齐原型 primary lg，由「开始优化」改为「优化」）。 */
+const DONE_MAIN_BUTTON = '优化'
 
 /** 继续优化界面底部唯一动作（06-ui.md §14）。 */
 const ITERATE_SUBMIT = '提交'
@@ -134,18 +155,18 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
         `DONE 底部不应出现「${FOOTER_CLOSE}」：关闭只走头部 X / Esc / 点卡片外 / 再点入口`,
       )
     }
-    // 同样查「恰好一项」，多出任何按钮都不能只靠「含开始优化」混过去。
-    if (evidence.footerButtons.length !== 1 || evidence.footerButtons[0] !== START_BUTTON) {
+    // 同样查「恰好一项」，多出任何按钮都不能只靠「含优化」混过去。
+    if (evidence.footerButtons.length !== 1 || evidence.footerButtons[0] !== DONE_MAIN_BUTTON) {
       failures.push(
-        `DONE 底部应只有「${START_BUTTON}」：实际 ${evidence.footerButtons.join('、') || '空'}`,
+        `DONE 底部应只有「${DONE_MAIN_BUTTON}」：实际 ${evidence.footerButtons.join('、') || '空'}`,
       )
     }
   }
   if (evidence.originalCollapsed !== true) {
     failures.push('原始提示词应默认折叠：details 初始为关闭态')
   }
-  if (evidence.resultBeforeOriginal !== true) {
-    failures.push('结果块应排在原始块之前：DONE 主区先给可编辑结果，原始折叠在其后')
+  if (evidence.originalBeforeResult !== true) {
+    failures.push('原始提示词应排在结果块之前：DONE 主区原始折叠区位于优化区之上')
   }
   if (evidence.templateBarContainsTemplate !== true) {
     failures.push('模板下拉应在顶部模板条内：未在 data-dsh-po-template-bar 中定位到下拉')
@@ -174,7 +195,48 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
     failures.push('原始提示词应只读：只渲染 pre，不提供可编辑控件')
   }
   if (evidence.doneEditable !== true) {
-    failures.push('DONE 结果应为可编辑 textarea：就地编辑入口缺失')
+    failures.push('DONE「原文」视图应为可编辑 textarea：就地编辑入口缺失')
+  }
+  if (evidence.doneDefaultView !== true) {
+    failures.push('DONE 默认视图应为只读结果（.dsh-po-doc-md）')
+  }
+  if (
+    evidence.doneEditableText !== undefined &&
+    typeof evidence.doneText === 'string' &&
+    evidence.doneEditableText.trim() !== evidence.doneText.trim()
+  ) {
+    failures.push('「原文」视图文本应与结果一致：切换不得改变 version.text')
+  }
+  if (evidence.actionsInOptRegion !== true) {
+    failures.push('结果动作行应位于优化区内（06 §4）')
+  }
+  if (evidence.actionsBeforeHistory === false) {
+    failures.push('结果动作行应位于历史区之上（06 §4）')
+  }
+  if (evidence.innerScrollers !== undefined && evidence.innerScrollers !== 0) {
+    failures.push(`主卡片应只有一层滚动：内层滚动容器 ${String(evidence.innerScrollers)} 个`)
+  }
+  if (evidence.templateLabelStyle !== undefined) {
+    const label = evidence.templateLabelStyle
+    if (
+      label === null ||
+      label.singleLine !== true ||
+      label.whiteSpace !== 'nowrap' ||
+      label.flexGrow !== '0' ||
+      label.letterSpacing < 0.4
+    ) {
+      failures.push('「模板」标签应单行不换行、不收缩且字间距 ≥0.4px（06 §2）')
+    }
+  }
+  if (evidence.countdownCentered !== undefined) {
+    const centered = evidence.countdownCentered
+    if (centered === null || centered.dx > 1 || centered.dy > 1) {
+      failures.push(
+        `倒计时应在内容区水平+垂直居中（误差 ≤1px）：实际 ${
+          centered === null ? '未测' : `dx=${centered.dx.toFixed(1)} dy=${centered.dy.toFixed(1)}`
+        }`,
+      )
+    }
   }
   if (evidence.editApplied !== true) {
     failures.push('结果就地编辑未生效：编辑后 textarea 值未保留标记')

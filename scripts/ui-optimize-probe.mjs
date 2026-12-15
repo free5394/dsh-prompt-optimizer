@@ -24,6 +24,7 @@ const TEXT = readTextTable({
   workspace: '选择工作区',
   pluginTitle: 'dsh-prompt-optimizer',
   start: '开始优化',
+  optimize: '优化',
   countdown: '即将开始优化…',
   close: '关闭',
   done: '已完成',
@@ -213,6 +214,18 @@ try {
   evidence.countdownFooterButtons = await page
     .locator('[data-dsh-po-footer] button')
     .allTextContents()
+  // COUNTDOWN 整块在内容区剩余高度内水平 + 垂直居中（06 §3）。
+  evidence.countdownCentered = await page.evaluate(() => {
+    const host = document.querySelector('[data-dsh-po-countdown-host]')
+    const block = document.querySelector('[data-dsh-po-countdown]')
+    if (host === null || block === null) return null
+    const h = host.getBoundingClientRect()
+    const b = block.getBoundingClientRect()
+    return {
+      dx: Math.abs((h.left + h.right) / 2 - (b.left + b.right) / 2),
+      dy: Math.abs((h.top + h.bottom) / 2 - (b.top + b.bottom) / 2),
+    }
+  })
   await page.screenshot({ path: resolve(outDir, 'card-countdown.png'), fullPage: true })
 
   // DONE 的结构标记：结果右下角动作行只在 DONE 渲染（06-ui.md §4 FR-19/FR-38/FR-43）。
@@ -235,13 +248,27 @@ try {
       details.querySelector('[data-dsh-po-original-text]') !== null
     )
   })
-  evidence.doneEditable = (await page.locator('textarea[data-dsh-po-result]').count()) > 0
-  const startInDone = page.getByRole('button', { name: TEXT.start, exact: true })
+  // 默认视图「结果」：只读 .doc-md；切「原文」可编辑且共用同一 version.text，切回不重发。
+  evidence.doneDefaultView = await page.evaluate(() => {
+    const pre = document.querySelector('pre[data-dsh-po-result]')
+    return pre !== null && pre.classList.contains('dsh-po-doc-md')
+  })
+  await page.locator('#dsh-po-result-tab-edit').click()
+  await page.waitForSelector('textarea[data-dsh-po-result]', { timeout: 5_000 })
+  evidence.doneEditable = await page.evaluate(() => {
+    const area = document.querySelector('textarea[data-dsh-po-result]')
+    return area instanceof HTMLTextAreaElement && area.classList.contains('dsh-po-src-edit')
+  })
+  evidence.doneEditableText = await page.locator('textarea[data-dsh-po-result]').inputValue()
+  await page.locator('#dsh-po-result-tab-result').click()
+  await page.waitForSelector('pre[data-dsh-po-result]', { timeout: 5_000 })
+  // R-04：DONE 底部主按钮文案为「优化」（onClick 仍为 start，行为不变）。
+  const optimizeInDone = page.getByRole('button', { name: TEXT.optimize, exact: true })
   evidence.startEnabled =
-    (await startInDone.count()) > 0 ? await startInDone.first().isEnabled() : false
+    (await optimizeInDone.count()) > 0 ? await optimizeInDone.first().isEnabled() : false
   evidence.optimizeResponse =
     responses.filter((item) => item.url.includes('/optimize')).at(-1) ?? null
-  // 布局信息层级（#87 D2/D3）：结果在前、原始在后；模板在底部运行栏；删除「当前选中版本」。
+  // 布局信息层级（#87 D2/D3）：原始在前、结果在后；模板在顶部模板条；删除「当前选中版本」。
   evidence.compare = await page.evaluate((currentLabel) => {
     const card = document.querySelector('[data-dsh-po-card]')
     if (card === null) return null
@@ -250,15 +277,17 @@ try {
     const resultText =
       result instanceof HTMLTextAreaElement ? result.value : (result?.textContent ?? null)
     const runbar = card.querySelector('[data-dsh-po-runbar]')
+    const actionsEl = card.querySelector('[data-dsh-po-actions]')
+    const historyEl = card.querySelector('[data-dsh-po-history]')
     const templateBar = card.querySelector('[data-dsh-po-template-bar]')
     const template = card.querySelector('[data-dsh-po-template]')
     return {
       originalText: original?.textContent?.slice(0, 80) ?? null,
       resultText: resultText === null ? null : resultText.slice(0, 80),
       hasDivider: card.querySelector('[data-dsh-po-compare-divider]') !== null,
-      resultBeforeOriginal:
+      originalBeforeResult:
         original !== null && result !== null
-          ? Boolean(result.compareDocumentPosition(original) & Node.DOCUMENT_POSITION_FOLLOWING)
+          ? Boolean(original.compareDocumentPosition(result) & Node.DOCUMENT_POSITION_FOLLOWING)
           : null,
       templateBarContainsTemplate:
         templateBar !== null && template !== null ? templateBar.contains(template) : null,
@@ -272,20 +301,58 @@ try {
       hasTemplateHint: card.querySelector('[data-dsh-po-template-hint]') !== null,
       currentLabelPresent: card.innerText.includes(currentLabel),
       hasMeta: card.querySelector('[data-dsh-po-meta]') !== null,
+      regionTitle: card.querySelector('[data-dsh-po-region-title]')?.textContent?.trim() ?? null,
+      hasGroupTitle: card.querySelector('[data-dsh-po-group-title]') !== null,
       footerButtons: [...card.querySelectorAll('[data-dsh-po-footer] button')].map((button) =>
         button.textContent?.trim(),
       ),
       resultActions: [...card.querySelectorAll('[data-dsh-po-actions] button')].map((button) =>
         button.textContent?.trim(),
       ),
+      actionsInOptRegion:
+        card.querySelector('[data-dsh-po-opt-region] [data-dsh-po-actions]') !== null,
+      actionsBeforeHistory:
+        actionsEl !== null && historyEl !== null
+          ? Boolean(actionsEl.compareDocumentPosition(historyEl) & Node.DOCUMENT_POSITION_FOLLOWING)
+          : null,
+      // 单层滚动（06 §12）：内层不得再有独立滚动条。
+      innerScrollers: [
+        ...card.querySelectorAll(
+          '[data-dsh-po-result], [data-dsh-po-history], [data-dsh-po-original]',
+        ),
+      ].filter((node) => {
+        const style = window.getComputedStyle(node)
+        return (
+          (style.overflowY === 'auto' || style.overflowY === 'scroll') &&
+          node.scrollHeight > node.clientHeight + 1
+        )
+      }).length,
+      // 「模板」标签不换行、不收缩、字间距生效（仅模板条）。
+      templateLabelStyle: (() => {
+        const label = card.querySelector('[data-dsh-po-template-label]')
+        if (!(label instanceof HTMLElement)) return null
+        const style = window.getComputedStyle(label)
+        return {
+          singleLine: label.scrollWidth <= label.clientWidth + 1,
+          whiteSpace: style.whiteSpace,
+          flexGrow: style.flexGrow,
+          letterSpacing: Number.parseFloat(style.letterSpacing) || 0,
+        }
+      })(),
     }
   }, TEXT.currentLabel)
-  evidence.resultBeforeOriginal = evidence.compare?.resultBeforeOriginal ?? null
+  evidence.originalBeforeResult = evidence.compare?.originalBeforeResult ?? null
   evidence.templateBarContainsTemplate = evidence.compare?.templateBarContainsTemplate ?? null
   evidence.templateNotInRunbar = evidence.compare?.templateNotInRunbar ?? null
   evidence.templateBarBeforeOriginal = evidence.compare?.templateBarBeforeOriginal ?? null
   evidence.hasTemplateHint = evidence.compare?.hasTemplateHint ?? null
   evidence.currentLabelPresent = evidence.compare?.currentLabelPresent ?? null
+  evidence.regionTitle = evidence.compare?.regionTitle ?? null
+  evidence.hasGroupTitle = evidence.compare?.hasGroupTitle ?? null
+  evidence.actionsInOptRegion = evidence.compare?.actionsInOptRegion ?? null
+  evidence.actionsBeforeHistory = evidence.compare?.actionsBeforeHistory ?? null
+  evidence.innerScrollers = evidence.compare?.innerScrollers ?? null
+  evidence.templateLabelStyle = evidence.compare?.templateLabelStyle ?? null
   // 焦点环（#87 D7）：先用键盘 Tab 建立键盘模态，再聚焦替换主按钮读 outline。
   // 宿主在 pointer 模态下会隐藏 :focus-visible，故必须先切到键盘模态，避免误判 0。
   await page.keyboard.press('Tab')
@@ -351,7 +418,9 @@ try {
     .allTextContents()
   await page.screenshot({ path: resolve(outDir, 'card-after-replace.png'), fullPage: true })
 
-  // 结果就地编辑（FR-48、06-ui.md §10）：编辑后复制应拿到编辑后的全文，且不重发请求。
+  // 结果就地编辑（FR-48、06-ui.md §10）：切「原文」视图编辑后复制应拿到编辑全文，且不重发。
+  await page.locator('#dsh-po-result-tab-edit').click()
+  await page.waitForSelector('textarea[data-dsh-po-result]', { timeout: 5_000 })
   const editable = page.locator('textarea[data-dsh-po-result]')
   if ((await editable.count()) > 0) {
     const editMarker = '【界面探针编辑】'
