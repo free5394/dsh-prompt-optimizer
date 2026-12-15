@@ -1203,7 +1203,9 @@ export function Card(props: CardProps) {
                         type="button"
                         role="tab"
                         id="dsh-po-result-tab-result"
-                        aria-controls="dsh-po-result-panel-result"
+                        aria-controls={
+                          resultView === 'result' ? 'dsh-po-result-panel-result' : undefined
+                        }
                         aria-selected={resultView === 'result'}
                         className={
                           resultView === 'result' ? 'dsh-po-seg dsh-po-seg--on' : 'dsh-po-seg'
@@ -1216,7 +1218,9 @@ export function Card(props: CardProps) {
                         type="button"
                         role="tab"
                         id="dsh-po-result-tab-edit"
-                        aria-controls="dsh-po-result-panel-edit"
+                        aria-controls={
+                          resultView === 'original' ? 'dsh-po-result-panel-edit' : undefined
+                        }
                         aria-selected={resultView === 'original'}
                         className={
                           resultView === 'original' ? 'dsh-po-seg dsh-po-seg--on' : 'dsh-po-seg'

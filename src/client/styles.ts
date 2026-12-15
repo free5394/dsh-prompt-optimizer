@@ -437,6 +437,11 @@ export const STYLES = `
   line-height: 1;
   color: var(--dsw-alias-label-tertiary);
 }
+#dsh-po-history > summary::before {
+  font-size: 11px;
+  line-height: 1;
+  color: var(--dsw-alias-label-tertiary);
+}
 .dsh-po-preview {
   margin: 0;
   padding: 8px 12px;
