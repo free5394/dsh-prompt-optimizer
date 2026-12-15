@@ -92,12 +92,14 @@ export interface OptimizeEvidence {
     readonly optimize: RegionSnapshot | null
     readonly history: RegionSnapshot | null
   }
-  /** DONE 三区快照：优化区展开/折叠两态箭头与解锁状态，用于验证箭头随开合。 */
+  /** DONE 三区快照：原始/优化/历史各采展开与折叠两态，用于验证箭头随开合。 */
   regions?: {
-    readonly original: RegionSnapshot | null
+    readonly originalExpanded: RegionSnapshot | null
+    readonly originalCollapsed: RegionSnapshot | null
     readonly optimizeExpanded: RegionSnapshot | null
     readonly optimizeCollapsed: RegionSnapshot | null
-    readonly history: RegionSnapshot | null
+    readonly historyExpanded: RegionSnapshot | null
+    readonly historyCollapsed: RegionSnapshot | null
   }
   responses?: ProbeResponse[]
 }
@@ -304,7 +306,10 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
     failures.push('错误态模板不应被锁：允许换模板后重新开始')
   }
   // 运行期三区锁定与优化区强制展开（06-ui.md §3 RUNNING / §4 优化工作区）。
-  if (evidence.running !== undefined) {
+  // 快照必填：缺证据即失败，防止新口径「没采集」被当成「已通过」。
+  if (evidence.running === undefined) {
+    failures.push('缺少运行期三区快照 evidence.running：运行期锁定口径未被验证')
+  } else {
     const running = evidence.running
     if (running.title !== '优化工作区') {
       failures.push(`运行期优化区应显示区域头「优化工作区」：实际 ${running.title ?? '未测'}`)
@@ -324,13 +329,23 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
     } else if (running.original.locked !== true) {
       failures.push('运行期原始提示词区应锁定：summary 应 aria-disabled="true"')
     }
-    if (running.history !== null && running.history.locked !== true) {
-      failures.push('运行期历史区存在时应锁定：summary 应 aria-disabled="true"')
+    if (running.history === null) {
+      failures.push('运行期未找到历史区 #dsh-po-history：应展示「展开但锁定」的历史区')
+    } else {
+      if (running.history.open !== true) {
+        failures.push('运行期历史区应保持展开：details#dsh-po-history 应 open')
+      }
+      if (running.history.locked !== true) {
+        failures.push('运行期历史区存在时应锁定：summary 应 aria-disabled="true"')
+      }
     }
   }
-  // DONE 三区解锁与优化区箭头随开合两态（06-ui.md §4 / §8）。
-  if (evidence.regions !== undefined) {
+  // DONE 三区解锁、解锁后箭头随开合两态（06-ui.md §4 / §8）。快照必填。
+  if (evidence.regions === undefined) {
+    failures.push('缺少 DONE 三区快照 evidence.regions：折叠箭头口径未被验证')
+  } else {
     const regions = evidence.regions
+    // 优化区：默认展开、解锁，折叠后收起，箭头两态不同。
     if (regions.optimizeExpanded === null) {
       failures.push('DONE 未找到优化工作区 details[data-dsh-po-opt-details]')
     } else {
@@ -343,19 +358,67 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
     }
     if (regions.optimizeCollapsed === null) {
       failures.push('DONE 优化区折叠态未测到')
+    } else {
+      if (regions.optimizeCollapsed.open !== false) {
+        failures.push('DONE 优化区折叠态应为收起：details 不应 open')
+      }
+      if (
+        regions.optimizeExpanded !== null &&
+        regions.optimizeExpanded.arrow === regions.optimizeCollapsed.arrow
+      ) {
+        failures.push(
+          `优化区折叠箭头应随开合两态不同：展开/折叠同为 ${regions.optimizeExpanded.arrow || '空'}`,
+        )
+      }
+    }
+    // 原始区：默认折叠（open=false，与 originalCollapsed 一致）、解锁，两态箭头不同。
+    if (regions.originalCollapsed === null) {
+      failures.push('DONE 原始区折叠态未测到')
+    } else {
+      if (regions.originalCollapsed.open !== false) {
+        failures.push('DONE 原始区应默认折叠：details 不应 open')
+      }
+      if (regions.originalCollapsed.locked !== false) {
+        failures.push('DONE 原始区应解锁')
+      }
+      if (
+        evidence.originalCollapsed !== undefined &&
+        evidence.originalCollapsed !== !regions.originalCollapsed.open
+      ) {
+        failures.push('DONE 原始区折叠快照与 evidence.originalCollapsed 不一致')
+      }
+    }
+    if (regions.originalExpanded === null) {
+      failures.push('DONE 原始区展开态未测到')
+    } else {
+      if (regions.originalExpanded.open !== true) {
+        failures.push('DONE 原始区展开态应展开：details 应 open')
+      }
+      if (
+        regions.originalCollapsed !== null &&
+        regions.originalExpanded.arrow === regions.originalCollapsed.arrow
+      ) {
+        failures.push('原始区折叠箭头应随开合两态不同')
+      }
+    }
+    // 历史区：默认折叠、解锁，两态箭头不同。
+    if (regions.historyCollapsed === null) {
+      failures.push('DONE 历史区折叠态未测到')
+    } else {
+      if (regions.historyCollapsed.open !== false) {
+        failures.push('DONE 历史区应默认折叠：details 不应 open')
+      }
+      if (regions.historyCollapsed.locked !== false) {
+        failures.push('DONE 历史区应解锁')
+      }
+    }
+    if (regions.historyExpanded === null) {
+      failures.push('DONE 历史区展开态未测到')
     } else if (
-      regions.optimizeExpanded !== null &&
-      regions.optimizeExpanded.arrow === regions.optimizeCollapsed.arrow
+      regions.historyCollapsed !== null &&
+      regions.historyExpanded.arrow === regions.historyCollapsed.arrow
     ) {
-      failures.push(
-        `优化区折叠箭头应随开合两态不同：展开/折叠同为 ${regions.optimizeExpanded.arrow || '空'}`,
-      )
-    }
-    if (regions.original !== null && regions.original.locked !== false) {
-      failures.push('DONE 原始提示词区应解锁')
-    }
-    if (regions.history !== null && regions.history.locked !== false) {
-      failures.push('DONE 历史区应解锁')
+      failures.push('历史区折叠箭头应随开合两态不同')
     }
   }
   const optimize = evidence.responses?.filter((item) => item.url.includes('/optimize')) ?? []

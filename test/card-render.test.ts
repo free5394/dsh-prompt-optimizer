@@ -1200,7 +1200,7 @@ test('运行期历史区显示但锁定：条目可见、chips 与恢复禁用�
       )
     return hangingFetch(init)
   })
-  await mount('把这句话改得更礼貌', { t: tZh })
+  await mount('把这句话改得更礼貌', { t: tZh, setDraft: undefined })
   await waitDone(tZh)
   await act(async () => {
     findButton(tZh('action.optimize'))?.click()
@@ -1236,6 +1236,12 @@ test('运行期历史区显示但锁定：条目可见、chips 与恢复禁用�
     document.body.textContent?.includes('生成中不可切换历史版本') === true,
     false,
     '运行期不再显示 history.disabled 文案',
+  )
+  // 宿主无写回能力时，手动粘贴提示也属于锁定内容：运行期历史区不得出现（06 §4）。
+  assert.equal(
+    document.body.textContent?.includes('当前宿主不支持写回输入框') === true,
+    false,
+    '运行期历史区不显示 replace.manualPaste 提示',
   )
   // 锁定态点击历史摘要不展开（jsdom 的 details toggle 是异步任务，等一拍再断言）。
   await act(async () => {
@@ -1510,6 +1516,56 @@ test('DONE 折叠优化区后点「优化」，运行期强制展开', async () 
     'true',
     '运行期优化区 summary 锁定',
   )
+})
+
+test('DONE 展开原始区后进入运行期锁定仍展开，完成后保持展开', async () => {
+  let call = 0
+  let release: (() => void) | undefined
+  stubFetch(() => {
+    call += 1
+    if (call === 1)
+      return Promise.resolve(jsonResponse({ requestId: 'r1', text: '结果 1', durationMs: 1 }))
+    // 第 2 次请求挂起，用 release 手动放行：先稳定停在运行期，再让本轮完成。
+    return new Promise<Response>((resolve) => {
+      release = () => resolve(jsonResponse({ requestId: 'r2', text: '结果 2', durationMs: 1 }))
+    })
+  })
+  await mount('把这句话改得更礼貌', { t: tZh })
+  await waitDone(tZh)
+
+  const before = document.querySelector<HTMLDetailsElement>('details[data-dsh-po-original]')
+  assert.ok(before !== null, '应存在原始区 details')
+  assert.equal(before.open, false, '原始区默认折叠')
+  await act(async () => {
+    before.querySelector('summary')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })
+  assert.equal(before.open, true, '手动展开原始区')
+
+  // 进入运行期：原始区锁定，但保留用户展开态，不被强制折叠（06 §4）。
+  await act(async () => {
+    findButton(tZh('action.optimize'))?.click()
+  })
+  await waitFor(
+    () => document.querySelector('[data-dsh-po-status="running"]') !== null,
+    '进入运行期',
+  )
+  const running = document.querySelector<HTMLDetailsElement>('details[data-dsh-po-original]')
+  assert.ok(running !== null, '运行期原始区 details 应存在')
+  assert.equal(running.open, true, '运行期原始区锁定但保持展开')
+  assert.equal(
+    running.querySelector('summary')?.getAttribute('aria-disabled'),
+    'true',
+    '运行期原始区 summary 锁定',
+  )
+
+  // 完成后仍保持展开：换相位不重置用户开合（06 §4）。
+  await act(async () => {
+    release?.()
+  })
+  await waitDone(tZh)
+  const after = document.querySelector<HTMLDetailsElement>('details[data-dsh-po-original]')
+  assert.ok(after !== null, '完成后仍有原始区')
+  assert.equal(after.open, true, '完成后原始区仍保持展开')
 })
 
 test('历史区展开后新建组，完成后保持展开（开合状态不重置）', async () => {

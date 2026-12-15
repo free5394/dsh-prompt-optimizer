@@ -55,8 +55,36 @@ function passEvidence(): OptimizeEvidence {
     cardAfterAbort: 0,
     emptyCardCount: 0,
     emptyToastText: '请在输入内容之后重试',
+    running: {
+      title: '优化工作区',
+      original: { open: false, locked: true, arrow: 'none' },
+      optimize: { open: true, locked: true, arrow: 'matrix(0, 1, -1, 0, 0, 0)' },
+      history: { open: true, locked: true, arrow: 'matrix(0, 1, -1, 0, 0, 0)' },
+    },
+    regions: {
+      originalExpanded: { open: true, locked: false, arrow: 'matrix(0, 1, -1, 0, 0, 0)' },
+      originalCollapsed: { open: false, locked: false, arrow: 'none' },
+      optimizeExpanded: { open: true, locked: false, arrow: 'matrix(0, 1, -1, 0, 0, 0)' },
+      optimizeCollapsed: { open: false, locked: false, arrow: 'none' },
+      historyExpanded: { open: true, locked: false, arrow: 'matrix(0, 1, -1, 0, 0, 0)' },
+      historyCollapsed: { open: false, locked: false, arrow: 'none' },
+    },
     responses: [{ url: 'http://127.0.0.1:3099/dsh-prompt-optimizer/optimize', status: 200 }],
   }
+}
+
+/** 只改运行期快照里的一项，其余沿用合法基线，用于逐项制造失败。 */
+function withRunning(patch: Partial<NonNullable<OptimizeEvidence['running']>>): OptimizeEvidence {
+  const base = passEvidence()
+  const running = base.running as NonNullable<OptimizeEvidence['running']>
+  return { ...base, running: { ...running, ...patch } }
+}
+
+/** 只改 DONE 三区快照里的一项，其余沿用合法基线。 */
+function withRegions(patch: Partial<NonNullable<OptimizeEvidence['regions']>>): OptimizeEvidence {
+  const base = passEvidence()
+  const regions = base.regions as NonNullable<OptimizeEvidence['regions']>
+  return { ...base, regions: { ...regions, ...patch } }
 }
 
 test('全部成立的证据判 PASS', () => {
@@ -304,4 +332,144 @@ test('继续优化界面底部多出按钮 → 失败', () => {
   })
   assert.equal(result.ok, false)
   assert.ok(result.failures.some((one) => one.includes('继续优化界面底部应只有')))
+})
+
+test('缺少运行期三区快照 running → 失败', () => {
+  const evidence = passEvidence()
+  delete evidence.running
+  const result = evaluateOptimizeEvidence(evidence)
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('evidence.running')))
+})
+
+test('缺少 DONE 三区快照 regions → 失败', () => {
+  const evidence = passEvidence()
+  delete evidence.regions
+  const result = evaluateOptimizeEvidence(evidence)
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('evidence.regions')))
+})
+
+test('运行期优化区标题不是「优化工作区」→ 失败', () => {
+  const result = evaluateOptimizeEvidence(withRunning({ title: '结果' }))
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('区域头「优化工作区」')))
+})
+
+test('运行期优化区未展开 → 失败', () => {
+  const result = evaluateOptimizeEvidence(
+    withRunning({ optimize: { open: false, locked: true, arrow: 'none' } }),
+  )
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('应强制展开')))
+})
+
+test('运行期优化区未锁定 → 失败', () => {
+  const result = evaluateOptimizeEvidence(
+    withRunning({ optimize: { open: true, locked: false, arrow: 'matrix(0, 1, -1, 0, 0, 0)' } }),
+  )
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('优化工作区应锁定')))
+})
+
+test('运行期原始区未锁定 → 失败', () => {
+  const result = evaluateOptimizeEvidence(
+    withRunning({ original: { open: false, locked: false, arrow: 'none' } }),
+  )
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('原始提示词区应锁定')))
+})
+
+test('运行期历史区未展开 → 失败', () => {
+  const result = evaluateOptimizeEvidence(
+    withRunning({ history: { open: false, locked: true, arrow: 'none' } }),
+  )
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('历史区应保持展开')))
+})
+
+test('运行期历史区未锁定 → 失败', () => {
+  const result = evaluateOptimizeEvidence(
+    withRunning({ history: { open: true, locked: false, arrow: 'matrix(0, 1, -1, 0, 0, 0)' } }),
+  )
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('历史区存在时应锁定')))
+})
+
+test('运行期缺少历史区 → 失败', () => {
+  const result = evaluateOptimizeEvidence(withRunning({ history: null }))
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('未找到历史区')))
+})
+
+test('DONE 优化区未解锁 → 失败', () => {
+  const result = evaluateOptimizeEvidence(
+    withRegions({
+      optimizeExpanded: { open: true, locked: true, arrow: 'matrix(0, 1, -1, 0, 0, 0)' },
+    }),
+  )
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('优化工作区应解锁')))
+})
+
+test('DONE 原始区未解锁 → 失败', () => {
+  const result = evaluateOptimizeEvidence(
+    withRegions({ originalCollapsed: { open: false, locked: true, arrow: 'none' } }),
+  )
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('原始区应解锁')))
+})
+
+test('DONE 历史区未解锁 → 失败', () => {
+  const result = evaluateOptimizeEvidence(
+    withRegions({ historyCollapsed: { open: false, locked: true, arrow: 'none' } }),
+  )
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('历史区应解锁')))
+})
+
+test('DONE 原始区未默认折叠 → 失败', () => {
+  const result = evaluateOptimizeEvidence(
+    withRegions({
+      originalCollapsed: { open: true, locked: false, arrow: 'matrix(0, 1, -1, 0, 0, 0)' },
+    }),
+  )
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('原始区应默认折叠')))
+})
+
+test('DONE 历史区未默认折叠 → 失败', () => {
+  const result = evaluateOptimizeEvidence(
+    withRegions({
+      historyCollapsed: { open: true, locked: false, arrow: 'matrix(0, 1, -1, 0, 0, 0)' },
+    }),
+  )
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('历史区应默认折叠')))
+})
+
+test('优化区两态箭头相同 → 失败', () => {
+  const result = evaluateOptimizeEvidence(
+    withRegions({
+      optimizeCollapsed: { open: false, locked: false, arrow: 'matrix(0, 1, -1, 0, 0, 0)' },
+    }),
+  )
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('优化区折叠箭头应随开合两态不同')))
+})
+
+test('原始区两态箭头相同 → 失败', () => {
+  const result = evaluateOptimizeEvidence(
+    withRegions({ originalExpanded: { open: true, locked: false, arrow: 'none' } }),
+  )
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('原始区折叠箭头应随开合两态不同')))
+})
+
+test('历史区两态箭头相同 → 失败', () => {
+  const result = evaluateOptimizeEvidence(
+    withRegions({ historyExpanded: { open: true, locked: false, arrow: 'none' } }),
+  )
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('历史区折叠箭头应随开合两态不同')))
 })

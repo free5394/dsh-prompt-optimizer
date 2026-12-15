@@ -489,9 +489,56 @@ try {
     }
   }
 
-  // 第二轮：从 DONE 再点「优化」生成第二组，验证运行期历史区存在且锁定、区域头与
-  // 强制展开；完成后三区解锁、优化区折叠箭头随开合两态不同（06-ui.md §3/§4/§8）。
+  // 第二轮：从 DONE 再点「优化」生成第二组，完成后历史区首次出现（默认折叠）。
+  // 在此 DONE 采三区「展开/折叠」两态，并把历史区留在展开态，供第三轮运行期验证
+  // 「展开但锁定」（06-ui.md §3/§4/§8）。
   const optimizeButton = page.getByRole('button', { name: TEXT.optimize, exact: true })
+  await optimizeButton.last().click()
+  await page.waitForSelector('[data-dsh-po-status="running"]', { timeout: 30_000 })
+  await page.waitForSelector('[data-dsh-po-status="running"]', {
+    state: 'detached',
+    timeout: 90_000,
+  })
+  await page.waitForSelector('[data-dsh-po-actions]', { timeout: 30_000 })
+  await page.waitForTimeout(300)
+
+  const optDetails = '[data-dsh-po-opt-region] details[data-dsh-po-opt-details]'
+  const originalDetails = 'details[data-dsh-po-original]'
+  const historyDetails = '#dsh-po-history'
+  const clickRegionSummary = async (selector) => {
+    const summary = page.locator(`${selector} > summary`).first()
+    if ((await summary.count()) > 0) {
+      await summary.click()
+      await page.waitForTimeout(250)
+      // jsdom 外的真实宿主里 toggle 同步生效；这里等一拍让 open 状态落定再读。
+      await page.waitForTimeout(150)
+    }
+  }
+
+  // 默认态：优化区展开、原始区折叠、历史区折叠。
+  const optimizeExpanded = await readRegion(optDetails)
+  const originalCollapsed = await readRegion(originalDetails)
+  const historyCollapsed = await readRegion(historyDetails)
+  // 展开原始区 → 采展开态。
+  await clickRegionSummary(originalDetails)
+  const originalExpanded = await readRegion(originalDetails)
+  // 折叠优化区 → 采折叠态。
+  await clickRegionSummary(optDetails)
+  const optimizeCollapsed = await readRegion(optDetails)
+  // 展开历史区并保持展开，作为第三轮运行期的前置状态。
+  await clickRegionSummary(historyDetails)
+  const historyExpanded = await readRegion(historyDetails)
+  evidence.regions = {
+    originalExpanded,
+    originalCollapsed,
+    optimizeExpanded,
+    optimizeCollapsed,
+    historyExpanded,
+    historyCollapsed,
+  }
+  await page.screenshot({ path: resolve(outDir, 'card-done-history.png'), fullPage: true })
+
+  // 第三轮：历史区已展开时点「优化」，运行期应保持历史区展开且锁定，优化区强制展开锁定。
   await optimizeButton.last().click()
   await page.waitForSelector('[data-dsh-po-status="running"]', { timeout: 30_000 })
   evidence.running = {
@@ -501,40 +548,17 @@ try {
           .querySelector('[data-dsh-po-opt-region] [data-dsh-po-region-title]')
           ?.textContent?.trim() ?? null,
     ),
-    original: await readRegion('details[data-dsh-po-original]'),
-    optimize: await readRegion('[data-dsh-po-opt-region] details[data-dsh-po-opt-details]'),
-    history: await readRegion('#dsh-po-history'),
+    original: await readRegion(originalDetails),
+    optimize: await readRegion(optDetails),
+    history: await readRegion(historyDetails),
   }
-  await page.screenshot({ path: resolve(outDir, 'card-running-history.png'), fullPage: true })
-  await page.waitForSelector('[data-dsh-po-status="running"]', {
-    state: 'detached',
-    timeout: 90_000,
+  // 历史区区域头可能落在卡片滚动容器外，截图前滚到视口中部。
+  await page.evaluate(() => {
+    const node = document.querySelector('#dsh-po-history')
+    if (node !== null) node.scrollIntoView({ block: 'center' })
   })
-  await page.waitForSelector('[data-dsh-po-actions]', { timeout: 30_000 })
-  const doneOptimizeDetails = page.locator(
-    '[data-dsh-po-opt-region] details[data-dsh-po-opt-details]',
-  )
-  const optimizeExpanded = await readRegion(
-    '[data-dsh-po-opt-region] details[data-dsh-po-opt-details]',
-  )
-  if ((await doneOptimizeDetails.count()) > 0) {
-    await doneOptimizeDetails.locator('summary').first().click()
-    await page.waitForTimeout(250)
-  }
-  const optimizeCollapsed = await readRegion(
-    '[data-dsh-po-opt-region] details[data-dsh-po-opt-details]',
-  )
-  if ((await doneOptimizeDetails.count()) > 0) {
-    await doneOptimizeDetails.locator('summary').first().click()
-    await page.waitForTimeout(250)
-  }
-  evidence.regions = {
-    original: await readRegion('details[data-dsh-po-original]'),
-    optimizeExpanded,
-    optimizeCollapsed,
-    history: await readRegion('#dsh-po-history'),
-  }
-  await page.screenshot({ path: resolve(outDir, 'card-done-history.png'), fullPage: true })
+  await page.waitForTimeout(250)
+  await page.screenshot({ path: resolve(outDir, 'card-running-history.png'), fullPage: true })
 
   // 关闭即中止：重新打开（进入倒计时）随即关闭，确认卡片消失且无残留。
   await page.getByRole('button', { name: TEXT.close, exact: true }).last().click()
