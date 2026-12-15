@@ -422,6 +422,17 @@ test('完成后可打开继续优化模态框，方向为空时确认禁用', as
 
   // 模态框与方向输入框出现。
   assert.ok(document.querySelector('.dsh-po-modal') !== null, '应渲染继续优化模态框')
+  // t27：正文只剩迭代模板 + 本次修改要求；四类被删文案/节点不再出现。
+  const modal = document.querySelector('.dsh-po-modal')
+  const modalText = modal?.textContent ?? ''
+  for (const key of ['iterate.base', 'iterate.preview', 'iterate.help', 'iterate.required']) {
+    assert.equal(modalText.includes(key), false, `弹层不应再渲染 ${key}`)
+  }
+  assert.equal(
+    document.querySelector('.dsh-po-iterate-preview'),
+    null,
+    '不应再渲染「查看基于的版本」预览块',
+  )
   // 迭代模板下拉是单项且不可改选：只有内置「通用迭代」来源，没有自定义分组。
   const selector = document.querySelector<HTMLSelectElement>('#dsh-po-iterate-template')
   assert.ok(selector !== null, '应有迭代模板选择器')
@@ -468,6 +479,15 @@ test('继续优化设置界面底部只有提交，关闭走标题旁 X（等同
 
   const panel = document.querySelector<HTMLElement>('.dsh-po-modal__panel')
   assert.ok(panel !== null, '应渲染继续优化设置界面')
+  // t27：占位提示为新文案；「基于 v{n}」「查看基于的版本」「帮助句」「空值错误行」不再出现。
+  const direction = panel.querySelector<HTMLTextAreaElement>('#dsh-po-iterate-direction')
+  assert.ok(direction !== null, '应保留本次修改要求 textarea')
+  assert.equal(direction.placeholder, zhText('iterate.placeholder'), '占位提示应为新文案')
+  assert.equal(panel.querySelector('.dsh-po-error-text'), null, '不再渲染空值错误行')
+  const panelText = panel.textContent ?? ''
+  assert.equal(panelText.includes('查看基于的版本'), false, '不再显示「查看基于的版本」')
+  assert.equal(panelText.includes('说明希望这一版怎么改'), false, '不再显示帮助句')
+  assert.equal(panelText.includes('基于 v'), false, '不再显示「基于 v{n}」')
   // 底部动作区只有一个按钮，且是【提交】；【取消】已退役（需求 §5.3.3）。
   const actions = panel.querySelector<HTMLElement>('.dsh-po-modal__actions')
   assert.ok(actions !== null, '应有底部动作区')
