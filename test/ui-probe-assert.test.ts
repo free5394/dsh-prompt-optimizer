@@ -8,9 +8,40 @@ import test from 'node:test'
 
 import {
   evaluateOptimizeEvidence,
+  type CrossPhaseFrame,
+  type CrossPhaseResultStyle,
   type OptimizeEvidence,
   type RegionHeads,
 } from '../scripts/ui-probe-assert.ts'
+
+/** 跨相位结果框计算样式合法基线：两态必须逐项相等。 */
+const CROSS_PHASE_RESULT_STYLE: CrossPhaseResultStyle = {
+  padding: '11px 12px',
+  margin: '6px 0px 0px',
+  borderTopWidth: '0.5px',
+  borderRadius: '8px',
+  fontFamily: 'Inter, system-ui, sans-serif',
+  fontSize: '12.5px',
+  lineHeight: '21.25px',
+}
+
+/** 单帧跨相位合法基线；可按需覆盖任一字段。 */
+function crossPhaseFrame(overrides: Partial<CrossPhaseFrame> = {}): CrossPhaseFrame {
+  return {
+    compare: { top: 100, left: 20, width: 480, height: 320 },
+    original: { top: 110, left: 32, width: 456, height: 28 },
+    optRegion: { top: 150, left: 32, width: 456, height: 240 },
+    optDetails: { top: 162, left: 32, width: 456, height: 228 },
+    regionHead: { top: 162, left: 32, width: 456, height: 20 },
+    optHead: { top: 188, left: 32, width: 456, height: 26 },
+    segRow: { top: 222, left: 32, width: 456, height: 28 },
+    result: { top: 258, left: 32, width: 456, height: 160 },
+    resultStyle: CROSS_PHASE_RESULT_STYLE,
+    resultStyleEdit: CROSS_PHASE_RESULT_STYLE,
+    foot: { top: 426, left: 32, width: 456, height: 20, minHeight: 20 },
+    ...overrides,
+  }
+}
 
 function passEvidence(): OptimizeEvidence {
   return {
@@ -62,7 +93,8 @@ function passEvidence(): OptimizeEvidence {
     running: {
       title: '优化工作区',
       original: { open: false, locked: true, arrow: 'none' },
-      optimize: { open: true, locked: true, arrow: 'matrix(0, 1, -1, 0, 0, 0)' },
+      // 第三轮运行期紧接 DONE 折叠优化区之后：不强制展开，open 与 optimizeCollapsed 一致。
+      optimize: { open: false, locked: true, arrow: 'none' },
       history: { open: true, locked: true, arrow: 'matrix(0, 1, -1, 0, 0, 0)' },
       heads: {
         optimize: { top: 99, bottom: 116 },
@@ -78,6 +110,10 @@ function passEvidence(): OptimizeEvidence {
       optimizeCollapsed: { open: false, locked: false, arrow: 'none' },
       historyExpanded: { open: true, locked: false, arrow: 'matrix(0, 1, -1, 0, 0, 0)' },
       historyCollapsed: { open: false, locked: false, arrow: 'none' },
+    },
+    crossPhase: {
+      running: crossPhaseFrame(),
+      done: crossPhaseFrame({ result: { top: 258, left: 32, width: 456, height: 170 } }),
     },
     responses: [{ url: 'http://127.0.0.1:3099/dsh-prompt-optimizer/optimize', status: 200 }],
   }
@@ -103,6 +139,22 @@ function withHeads(patch: Partial<RegionHeads>): OptimizeEvidence {
   const running = base.running as NonNullable<OptimizeEvidence['running']>
   const heads = running.heads as RegionHeads
   return { ...base, running: { ...running, heads: { ...heads, ...patch } } }
+}
+
+/** 只改跨相位双帧里的一帧（可覆盖任一节点/样式），其余沿用合法基线。 */
+function withCrossPhase(patch: {
+  readonly running?: Partial<CrossPhaseFrame>
+  readonly done?: Partial<CrossPhaseFrame>
+}): OptimizeEvidence {
+  const base = passEvidence()
+  const crossPhase = base.crossPhase as NonNullable<OptimizeEvidence['crossPhase']>
+  return {
+    ...base,
+    crossPhase: {
+      running: { ...(crossPhase.running as CrossPhaseFrame), ...(patch.running ?? {}) },
+      done: { ...(crossPhase.done as CrossPhaseFrame), ...(patch.done ?? {}) },
+    },
+  }
 }
 
 test('全部成立的证据判 PASS', () => {
@@ -374,17 +426,17 @@ test('运行期优化区标题不是「优化工作区」→ 失败', () => {
   assert.ok(result.failures.some((one) => one.includes('区域头「优化工作区」')))
 })
 
-test('运行期优化区未展开 → 失败', () => {
+test('运行期强制展开已折叠的优化区 → 失败', () => {
   const result = evaluateOptimizeEvidence(
-    withRunning({ optimize: { open: false, locked: true, arrow: 'none' } }),
+    withRunning({ optimize: { open: true, locked: true, arrow: 'matrix(0, 1, -1, 0, 0, 0)' } }),
   )
   assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('应强制展开')))
+  assert.ok(result.failures.some((one) => one.includes('不强制翻转折叠态')))
 })
 
 test('运行期优化区未锁定 → 失败', () => {
   const result = evaluateOptimizeEvidence(
-    withRunning({ optimize: { open: true, locked: false, arrow: 'matrix(0, 1, -1, 0, 0, 0)' } }),
+    withRunning({ optimize: { open: false, locked: false, arrow: 'none' } }),
   )
   assert.equal(result.ok, false)
   assert.ok(result.failures.some((one) => one.includes('优化工作区应锁定')))
@@ -510,4 +562,72 @@ test('历史区两态箭头相同 → 失败', () => {
   )
   assert.equal(result.ok, false)
   assert.ok(result.failures.some((one) => one.includes('历史区折叠箭头应随开合两态不同')))
+})
+
+test('缺少跨相位双帧证据 → 失败', () => {
+  const evidence = passEvidence()
+  delete evidence.crossPhase
+  const result = evaluateOptimizeEvidence(evidence)
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('缺少跨相位双帧证据')))
+})
+
+test('跨相位优化区 top 差 2px → 失败', () => {
+  const result = evaluateOptimizeEvidence(
+    withCrossPhase({ done: { optRegion: { top: 152, left: 32, width: 456, height: 240 } } }),
+  )
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('两态优化区 top')))
+})
+
+test('跨相位结果框字体族不同 → 失败', () => {
+  const result = evaluateOptimizeEvidence(
+    withCrossPhase({
+      done: { resultStyle: { ...CROSS_PHASE_RESULT_STYLE, fontFamily: 'monospace' } },
+    }),
+  )
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('fontFamily')))
+})
+
+test('跨相位 DONE「原文」textarea 样式缺失 → 失败', () => {
+  const result = evaluateOptimizeEvidence(withCrossPhase({ done: { resultStyleEdit: null } }))
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('resultStyleEdit')))
+})
+
+test('跨相位 DONE「原文」textarea 样式与结果框不同 → 失败', () => {
+  const result = evaluateOptimizeEvidence(
+    withCrossPhase({
+      done: { resultStyleEdit: { ...CROSS_PHASE_RESULT_STYLE, padding: '10px 12px' } },
+    }),
+  )
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('textarea padding')))
+})
+
+test('跨相位底部信息行 min-height < 20 → 失败', () => {
+  const result = evaluateOptimizeEvidence(
+    withCrossPhase({
+      done: { foot: { top: 436, left: 32, width: 456, height: 34, minHeight: 12 } },
+    }),
+  )
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('min-height')))
+})
+
+test('跨相位 DONE 结果框高度差 41px → 失败', () => {
+  const result = evaluateOptimizeEvidence(
+    withCrossPhase({ done: { result: { top: 258, left: 32, width: 456, height: 201 } } }),
+  )
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('高度差')))
+})
+
+test('跨相位优化区 left 差 0.5px → 失败', () => {
+  const result = evaluateOptimizeEvidence(
+    withCrossPhase({ done: { optRegion: { top: 150, left: 32.5, width: 456, height: 240 } } }),
+  )
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('left 应完全相等')))
 })

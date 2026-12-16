@@ -480,6 +480,7 @@ export const STYLES = `
   color: var(--dsw-alias-label-secondary);
 }
 .dsh-po-status {
+  margin: 0;
   font-size: 11px;
   font-weight: 400;
   color: var(--dsw-alias-label-tertiary);
@@ -530,6 +531,11 @@ export const STYLES = `
 }
 .dsh-po-actions--result {
   justify-content: flex-end;
+}
+/* 底部信息行内的动作行由 .dsh-po-opt-foot 的 gap 提供间距，避免叠加 8px；
+  历史条目里的 .dsh-po-actions 不受影响（历史区布局保持现状）。 */
+.dsh-po-opt-foot .dsh-po-actions {
+  margin-top: 0;
 }
 .dsh-po-link {
   display: inline-block;
@@ -702,6 +708,13 @@ export const STYLES = `
   margin-top: 10px;
   padding-top: 11px;
 }
+.dsh-po-opt-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 30px;
+  margin-top: 8px;
+}
 .dsh-po-region-head {
   display: flex;
   align-items: center;
@@ -724,6 +737,7 @@ export const STYLES = `
   align-items: center;
   flex-wrap: wrap;
   gap: 0;
+  min-height: 26px;
   margin: 6px 0 8px;
 }
 .dsh-po-opt-gname {
@@ -786,17 +800,20 @@ export const STYLES = `
   min-height: 160px;
   box-sizing: border-box;
   width: 100%;
-  padding: 10px 12px;
-  field-sizing: content;
-  resize: none;
-  border: 1px solid var(--dsw-alias-state-business-primary);
+  padding: 11px 12px;
+  border: 0.5px solid var(--dsw-alias-state-business-primary);
   border-radius: var(--dsw-radius-sm, 8px);
   background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-primary);
-  font-family: var(--dsw-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-family: var(--dsw-font-family);
   font-size: 12.5px;
-  line-height: 1.65;
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dsw-alias-state-business-primary) 25%, transparent);
+  line-height: 1.7;
+  resize: none;
+  field-sizing: content;
   outline: none;
+}
+.dsh-po-src-edit:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 1px;
 }
 `

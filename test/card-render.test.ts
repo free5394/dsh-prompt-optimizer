@@ -352,12 +352,12 @@ test('生成中标题带组号，来自真实中文文案', async () => {
   assert.equal(statuses[0]?.textContent?.trim(), tZh('state.waiting'), '尚无内容时显示等待响应')
   assert.equal(findButton(tZh('action.start')), undefined, '运行中不应出现开始优化')
   assert.ok(findButton(tZh('action.stop')) !== undefined, '运行中应只有停止')
-  // 运行期三区（06 §3/§4）：优化区有区域头「优化工作区」、强制展开且锁定。
+  // 运行期三区（06 §3/§4）：优化区有区域头「优化工作区」，默认展开并锁定（不改写折叠态，D1）。
   const optRegion = document.querySelector('[data-dsh-po-opt-region]')
   assert.ok(optRegion !== null, '运行期应渲染优化工作区')
   const optDetails = optRegion.querySelector<HTMLDetailsElement>('details[data-dsh-po-opt-details]')
   assert.ok(optDetails !== null, '运行期优化区应是 details 外壳')
-  assert.equal(optDetails.open, true, '运行期优化区强制展开')
+  assert.equal(optDetails.open, true, '运行期 open 与 DONE 一致（默认展开，不强制翻转）')
   assert.equal(
     optDetails.querySelector('[data-dsh-po-region-title]')?.textContent?.trim(),
     tZh('result.optimizeRegion'),
@@ -372,6 +372,44 @@ test('生成中标题带组号，来自真实中文文案', async () => {
     document.querySelector('details[data-dsh-po-original] summary')?.getAttribute('aria-disabled'),
     'true',
     '运行期原始区 summary 锁定',
+  )
+  // 跨相位同构（R2）：运行期同样落在外层 compare 容器里，原始块只渲染一份。
+  const compare = document.querySelector('[data-dsh-po-compare]')
+  assert.ok(compare !== null, '运行期应渲染跨相位共用的 compare 容器')
+  assert.equal(
+    compare.querySelectorAll('[data-dsh-po-original]').length,
+    1,
+    '运行期 compare 内只有一个原始块',
+  )
+  assert.equal(compare.contains(optRegion), true, '运行期优化区在 compare 容器内')
+  assert.equal(
+    optRegion.classList.contains('dsh-po-compare__result'),
+    true,
+    '运行期优化区带 dsh-po-compare__result 类名',
+  )
+  // 跨相位同构（R4/D5）：常驻底部信息行；运行期放状态位，不渲染动作行。
+  const foot = optRegion.querySelector('[data-dsh-po-opt-foot]')
+  assert.ok(foot !== null, '运行期应有常驻底部信息行 data-dsh-po-opt-foot')
+  assert.ok(
+    foot.querySelector('[data-dsh-po-status="running"]') !== null,
+    '运行期状态位在底部信息行内',
+  )
+  assert.equal(
+    foot.querySelector('[data-dsh-po-actions]'),
+    null,
+    '运行期底部信息行渲染状态位，不渲染动作行',
+  )
+  const optRegionButtons = [...optRegion.querySelectorAll('button')]
+  assert.ok(optRegionButtons.length > 0, '运行期优化区应有分段按钮（防真空通过）')
+  assert.equal(
+    optRegionButtons.every((button) => button.disabled),
+    true,
+    '运行期优化区内的分段按钮全部禁用',
+  )
+  assert.equal(
+    document.querySelectorAll('[data-dsh-po-opt-region] [data-dsh-po-action]').length,
+    0,
+    '运行期不渲染结果动作按钮',
   )
   // 锁定态点击摘要不改变展开态（jsdom 的 details toggle 是异步任务，等一拍再断言）。
   await act(async () => {
@@ -1064,7 +1102,7 @@ test('点击即折叠：运行期旧组进历史锁定区，完成后折叠并�
     '运行期旧组不应留在当前位',
   )
   assert.equal(
-    document.querySelector('pre.dsh-po-preview--result')?.textContent,
+    document.querySelector('[data-dsh-po-opt-region] pre[data-dsh-po-result]')?.textContent,
     '',
     '运行期结果区不重复状态文案',
   )
@@ -1485,13 +1523,16 @@ test('t31 优化工作区三行结构与折叠：标题、行1组号+版本、�
   )
 })
 
-test('DONE 折叠优化区后点「优化」，运行期强制展开', async () => {
+test('DONE 折叠优化区后点「优化」，运行期保持折叠不强制展开', async () => {
   let call = 0
-  stubFetch((init) => {
+  let release: (() => void) | undefined
+  stubFetch(() => {
     call += 1
     if (call === 1)
       return Promise.resolve(jsonResponse({ requestId: 'r1', text: '结果 1', durationMs: 1 }))
-    return hangingFetch(init)
+    return new Promise<Response>((resolve) => {
+      release = () => resolve(jsonResponse({ requestId: 'r2', text: '结果 2', durationMs: 1 }))
+    })
   })
   await mount('把这句话改得更礼貌', { t: tZh })
   await waitDone(tZh)
@@ -1502,7 +1543,7 @@ test('DONE 折叠优化区后点「优化」，运行期强制展开', async () 
   })
   assert.equal(before.open, false, '先折叠优化区')
 
-  // 进入运行期：优化区强制展开并锁定（06 §4）。
+  // 进入运行期：折叠态保持，不强制展开（跨相位同构 R1/D1）。
   await act(async () => {
     findButton(tZh('action.optimize'))?.click()
   })
@@ -1512,12 +1553,106 @@ test('DONE 折叠优化区后点「优化」，运行期强制展开', async () 
   )
   const running = document.querySelector<HTMLDetailsElement>('details[data-dsh-po-opt-details]')
   assert.ok(running !== null, '运行期优化区 details 应存在')
-  assert.equal(running.open, true, '运行期优化区强制展开')
+  assert.equal(running.open, false, '运行期不改写折叠态：DONE 折叠后进入运行期仍为 false')
   assert.equal(
     running.querySelector('summary')?.getAttribute('aria-disabled'),
     'true',
     '运行期优化区 summary 锁定',
   )
+
+  // 完成回到 DONE 后仍保持折叠（两态 open 一致）。
+  await act(async () => {
+    release?.()
+  })
+  await waitDone(tZh)
+  const after = document.querySelector<HTMLDetailsElement>('details[data-dsh-po-opt-details]')
+  assert.equal(after?.open, false, '完成后优化区仍保持折叠')
+})
+
+test('跨相位同构：DONE 与运行期共用 compare 容器、底部信息行与单一原始块', async () => {
+  let call = 0
+  let release: (() => void) | undefined
+  stubFetch(() => {
+    call += 1
+    if (call === 1)
+      return Promise.resolve(jsonResponse({ requestId: 'r1', text: '结果 1', durationMs: 1 }))
+    return new Promise<Response>((resolve) => {
+      release = () => resolve(jsonResponse({ requestId: 'r2', text: '结果 2', durationMs: 1 }))
+    })
+  })
+  await mount('把这句话改得更礼貌', { t: tZh })
+  await waitDone(tZh)
+
+  const doneCompare = document.querySelector('[data-dsh-po-compare]')
+  assert.ok(doneCompare !== null, 'DONE 应有 compare 容器')
+  assert.equal(
+    doneCompare.querySelectorAll('[data-dsh-po-original]').length,
+    1,
+    'DONE compare 内只有一个原始块',
+  )
+  const doneOptRegion = document.querySelector('[data-dsh-po-opt-region]')
+  assert.ok(doneOptRegion !== null, 'DONE 应有优化工作区')
+  assert.equal(doneCompare.contains(doneOptRegion), true, 'DONE 优化区在 compare 容器内')
+  assert.equal(
+    doneOptRegion.classList.contains('dsh-po-compare__result'),
+    true,
+    'DONE 优化区带 dsh-po-compare__result 类名',
+  )
+  const doneDetails = document.querySelector<HTMLDetailsElement>('details[data-dsh-po-opt-details]')
+  assert.equal(doneDetails?.open, true, 'DONE 优化区默认展开')
+  const doneFoot = document.querySelector('[data-dsh-po-opt-foot]')
+  assert.ok(doneFoot !== null, 'DONE 应有常驻底部信息行')
+  assert.ok(
+    doneFoot.querySelector('[data-dsh-po-actions]') !== null,
+    'DONE 底部信息行内是结果动作行',
+  )
+  const doneActions = [
+    ...doneFoot.querySelectorAll<HTMLButtonElement>('[data-dsh-po-actions] button'),
+  ]
+  assert.equal(doneActions.length, 3, 'DONE 结果动作行有三个按钮')
+  assert.ok(
+    doneActions.every((button) => !button.disabled),
+    'DONE 动作按钮全部可用',
+  )
+
+  await act(async () => {
+    findButton(tZh('action.optimize'))?.click()
+  })
+  await waitFor(
+    () => document.querySelector('[data-dsh-po-status="running"]') !== null,
+    '进入运行期',
+  )
+  const runningCompare = document.querySelector('[data-dsh-po-compare]')
+  assert.ok(runningCompare !== null, '运行期应有 compare 容器')
+  assert.equal(
+    runningCompare.querySelectorAll('[data-dsh-po-original]').length,
+    1,
+    '运行期 compare 内只有一个原始块',
+  )
+  const runningFoot = document.querySelector('[data-dsh-po-opt-foot]')
+  assert.ok(runningFoot !== null, '运行期应有常驻底部信息行')
+  assert.equal(
+    runningFoot.querySelector('[data-dsh-po-actions]'),
+    null,
+    '运行期底部信息行只放状态位',
+  )
+  assert.ok(
+    runningFoot.querySelector('[data-dsh-po-status="running"]') !== null,
+    '运行期状态位在底部信息行',
+  )
+  const runningDetails = document.querySelector<HTMLDetailsElement>(
+    'details[data-dsh-po-opt-details]',
+  )
+  assert.equal(runningDetails?.open, doneDetails?.open, '两态 opt details 的 open 属性相等')
+
+  await act(async () => {
+    release?.()
+  })
+  await waitDone(tZh)
+  const settledDetails = document.querySelector<HTMLDetailsElement>(
+    'details[data-dsh-po-opt-details]',
+  )
+  assert.equal(settledDetails?.open, doneDetails?.open, '完成后 open 仍与首次 DONE 一致')
 })
 
 test('DONE 展开原始区后进入运行期锁定仍展开，完成后保持展开', async () => {

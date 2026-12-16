@@ -18,6 +18,9 @@ import { launchBrowser, readTextTable, requireBaseUrl } from './browser.mjs'
 const baseUrl = requireBaseUrl()
 const outDir = resolve(process.argv[3] ?? '.scratch/ui-optimize')
 
+/** 分块 mock SSE 在「首 delta」与「尾 delta」之间的可观测窗口（毫秒），可用 UI_PROBE_RUNNING_HOLD_MS 覆盖。 */
+const RUNNING_HOLD_MS = Number.parseInt(process.env.UI_PROBE_RUNNING_HOLD_MS ?? '', 10) || 1500
+
 /** 宿主界面文案；宿主改文案时用 `--text=<键>=<值>` 覆盖。 */
 const TEXT = readTextTable({
   continue: '继续',
@@ -28,6 +31,7 @@ const TEXT = readTextTable({
   countdown: '即将开始优化…',
   close: '关闭',
   done: '已完成',
+  running: '仍在生成…',
   copy: '复制',
   copied: '已复制',
   replace: '替换',
@@ -84,36 +88,146 @@ async function readRegion(selector) {
     }
   }, selector)
 }
+/**
+ * 跨相位同构帧：RUNNING 与 DONE 同位置节点的矩形与结果框 computed style。
+ * 只用 data-* 锚点（check-probe-selectors 禁止 .dsh-po- 类选择器）。不采历史区矩形。
+ */
+async function readCrossPhaseFrame() {
+  return page.evaluate(() => {
+    const rect = (selector) => {
+      const node = document.querySelector(selector)
+      if (node === null) return null
+      const box = node.getBoundingClientRect()
+      return { top: box.top, left: box.left, width: box.width, height: box.height }
+    }
+    const style = (selector) => {
+      const node = document.querySelector(selector)
+      if (node === null) return null
+      const computed = window.getComputedStyle(node)
+      return {
+        padding: computed.padding,
+        margin: computed.margin,
+        borderTopWidth: computed.borderTopWidth,
+        borderRadius: computed.borderRadius,
+        fontFamily: computed.fontFamily,
+        fontSize: computed.fontSize,
+        lineHeight: computed.lineHeight,
+      }
+    }
+    const foot = document.querySelector('[data-dsh-po-opt-foot]')
+    const footBox = foot === null ? null : foot.getBoundingClientRect()
+    const compare = rect('[data-dsh-po-compare]')
+    const frame = {
+      compare,
+      original: rect('[data-dsh-po-original]'),
+      optRegion: rect('[data-dsh-po-opt-region]'),
+      optDetails: rect('[data-dsh-po-opt-details]'),
+      regionHead: rect('[data-dsh-po-region-head]'),
+      optHead: rect('[data-dsh-po-opt-head]'),
+      segRow: rect('[data-dsh-po-segrow]'),
+      result: rect('[data-dsh-po-opt-region] [data-dsh-po-result]'),
+      resultStyle: style('[data-dsh-po-opt-region] [data-dsh-po-result]'),
+      resultStyleEdit: null,
+      foot:
+        footBox === null
+          ? null
+          : {
+              top: footBox.top,
+              left: footBox.left,
+              width: footBox.width,
+              height: footBox.height,
+              minHeight: window.getComputedStyle(foot).minHeight,
+            },
+    }
+    // 两帧的纵向锚点会受页面滚动/容器偏移影响：统一折算成相对 compare 顶的偏移再比较。
+    if (compare !== null) {
+      const baseTop = compare.top
+      for (const key of [
+        'compare',
+        'original',
+        'optRegion',
+        'optDetails',
+        'regionHead',
+        'optHead',
+        'segRow',
+        'result',
+      ]) {
+        const box = frame[key]
+        if (box !== null) box.top -= baseTop
+      }
+      if (frame.foot !== null) frame.foot.top -= baseTop
+    }
+    return frame
+  })
+}
 const evidence = {}
+/** DONE「原文」可编辑 textarea 的 computed style（切到原文视图时采，写回 DONE 帧）。 */
+let crossPhaseEditableStyle = null
 const logs = []
 const responses = []
 page.on('console', (message) => logs.push(`${message.type()}: ${message.text()}`))
 page.on('pageerror', (error) => logs.push(`pageerror: ${error.message}`))
 
 if (process.env.UI_PROBE_REAL_MODEL !== '1') {
-  await page.route('**/dsh-prompt-optimizer/optimize', async (route) => {
-    const request = route.request()
-    let body = {}
-    try {
-      body = request.postDataJSON() ?? {}
-    } catch {
-      body = {}
+  // 分块 mock SSE：Playwright 的 route.fulfill 只能一次性回包，拿不到「首 delta 已到、
+  // 尚未 done」的运行期帧。这里包一层 window.fetch 返回 ReadableStream：start → 首 delta
+  // → 等 UI_PROBE_RUNNING_HOLD_MS（默认 1500ms）→ 尾 delta → done，由真实 SSE 解析器逐块消费。
+  // 错误态用例前把 window.__DSH_PO_PROBE_MOCK__.active 置 false，让请求回到 page.route。
+  await page.addInitScript((holdMs) => {
+    const originalFetch = window.fetch.bind(window)
+    window.__DSH_PO_PROBE_MOCK__ = { active: true, hits: 0 }
+    window.fetch = async (input, init) => {
+      let url = ''
+      if (typeof input === 'string') url = input
+      else if (input instanceof URL) url = input.href
+      else url = input.url
+      const mock = window.__DSH_PO_PROBE_MOCK__
+      if (mock?.active !== true || !url.includes('/dsh-prompt-optimizer/optimize')) {
+        return originalFetch(input, init)
+      }
+      mock.hits += 1
+      let body = {}
+      try {
+        body = JSON.parse(String(init?.body ?? '{}'))
+      } catch {
+        body = {}
+      }
+      const text = `优化后的提示词（界面探针模拟）：${String(body.prompt ?? '').slice(0, 40)}`
+      const cut = Math.max(1, Math.floor(text.length / 3))
+      const encoder = new TextEncoder()
+      let timer = null
+      const signal = init?.signal
+      const stream = new ReadableStream({
+        start(controller) {
+          const send = (event, data) => {
+            controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`))
+          }
+          send('start', {
+            requestId: 'probe_1',
+            templateId: body.templateId,
+            mode: body.mode,
+            model: { provider: 'probe', model: 'mock' },
+          })
+          send('delta', { requestId: 'probe_1', text: text.slice(0, cut) })
+          timer = setTimeout(() => {
+            send('delta', { requestId: 'probe_1', text: text.slice(cut) })
+            send('done', { requestId: 'probe_1', text, durationMs: 1 })
+            controller.close()
+          }, holdMs)
+        },
+        cancel() {
+          if (timer !== null) clearTimeout(timer)
+        },
+      })
+      signal?.addEventListener('abort', () => {
+        if (timer !== null) clearTimeout(timer)
+      })
+      return new Response(stream, {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream; charset=utf-8' },
+      })
     }
-    const text = `优化后的提示词（界面探针模拟）：${String(body.prompt ?? '').slice(0, 40)}`
-    const sse = [
-      `event: start\ndata: ${JSON.stringify({ requestId: 'probe_1', templateId: body.templateId, mode: body.mode, model: { provider: 'probe', model: 'mock' } })}\n\n`,
-      `event: delta\ndata: ${JSON.stringify({ requestId: 'probe_1', text })}\n\n`,
-      `event: done\ndata: ${JSON.stringify({ requestId: 'probe_1', text, durationMs: 1 })}\n\n`,
-    ].join('')
-    // 给运行期（RUNNING）留出 ~1200ms 可观测窗口：否则 mock SSE 立即回包，探针来不及
-    // 采集「优化工作区」区域头、三区锁定与箭头，运行期截图会拍成 DONE。
-    await new Promise((resolve) => setTimeout(resolve, 1200))
-    await route.fulfill({
-      status: 200,
-      contentType: 'text/event-stream; charset=utf-8',
-      body: sse,
-    })
-  })
+  }, RUNNING_HOLD_MS)
 }
 page.on('response', async (response) => {
   const url = response.url()
@@ -142,6 +256,25 @@ page.on('response', async (response) => {
     body,
   })
 })
+
+let mockResponseRecorded = false
+
+/**
+ * window.fetch 的本地 mock 不产生 Playwright network response，手工补一条 optimize 200
+ * 记录，供 assert 的「观察到 optimize 请求的 200 响应」判定使用（只记一次）。
+ */
+async function recordMockResponse() {
+  if (mockResponseRecorded || process.env.UI_PROBE_REAL_MODEL === '1') return
+  const hits = await page.evaluate(() => window.__DSH_PO_PROBE_MOCK__?.hits ?? 0)
+  if (hits === 0) return
+  mockResponseRecorded = true
+  responses.push({
+    url: new URL('/dsh-prompt-optimizer/optimize', baseUrl).href,
+    status: 200,
+    type: 'text/event-stream; charset=utf-8',
+    body: 'mock-sse-stream',
+  })
+}
 
 /**
  * 全新 profile 首跑会弹「预览版说明」，它把应用根节点置为 inert，卡片入口一律点不动。
@@ -247,13 +380,23 @@ try {
   })
   await page.screenshot({ path: resolve(outDir, 'card-countdown.png'), fullPage: true })
 
-  // 运行期（RUNNING）：优化工作区显示区域头、强制展开并锁定，原始/历史区锁定。
+  // 运行期（RUNNING）：优化工作区显示区域头、锁定；展开态与 DONE 同一状态，不强制翻转（跨相位同构）。
   await page.waitForSelector('[data-dsh-po-status="running"]', { timeout: 30_000 })
+  // 等首 delta 到达（状态文案从「等待模型响应…」变为「仍在生成…」）再采运行期帧。
+  await page.waitForFunction(
+    (text) =>
+      (document.querySelector('[data-dsh-po-status="running"]')?.textContent ?? '').includes(text),
+    TEXT.running,
+    { timeout: 15_000 },
+  )
+  evidence.crossPhase = { running: await readCrossPhaseFrame(), done: null }
   await page.screenshot({ path: resolve(outDir, 'card-running.png'), fullPage: true })
+  await page.screenshot({ path: resolve(outDir, 'card-running-full.png'), fullPage: true })
 
   // DONE 的结构标记：结果右下角动作行只在 DONE 渲染（06-ui.md §4 FR-19/FR-38/FR-43）。
   await page.waitForSelector('[data-dsh-po-actions]', { timeout: 90_000 })
   await page.waitForTimeout(300)
+  await recordMockResponse()
   evidence.doneText = await readResultText()
   evidence.doneStatus = (await page.locator('[data-dsh-po-status]').count())
     ? (await page.locator('[data-dsh-po-status]').last().innerText()).trim()
@@ -283,6 +426,7 @@ try {
     return area instanceof HTMLTextAreaElement && area.classList.contains('dsh-po-src-edit')
   })
   evidence.doneEditableText = await page.locator('textarea[data-dsh-po-result]').inputValue()
+  crossPhaseEditableStyle = (await readCrossPhaseFrame()).resultStyle
   await page.locator('#dsh-po-result-tab-result').click()
   await page.waitForSelector('pre[data-dsh-po-result]', { timeout: 5_000 })
   // R-04：DONE 底部主按钮文案为「优化」（onClick 仍为 start，行为不变）。
@@ -389,6 +533,11 @@ try {
     if (style.outlineStyle === 'none') return 0
     return Number.parseFloat(style.outlineWidth) || 0
   })
+  const doneCrossPhaseFrame = await readCrossPhaseFrame()
+  evidence.crossPhase = {
+    running: evidence.crossPhase?.running ?? null,
+    done: { ...doneCrossPhaseFrame, resultStyleEdit: crossPhaseEditableStyle },
+  }
   await page.screenshot({ path: resolve(outDir, 'card-done.png'), fullPage: true })
 
   // 矮视口居中弹层（#87 D5）：临时把视口压到 240 高，卡片应切到居中类。
@@ -538,9 +687,12 @@ try {
   }
   await page.screenshot({ path: resolve(outDir, 'card-done-history.png'), fullPage: true })
 
-  // 第三轮：历史区已展开时点「优化」，运行期应保持历史区展开且锁定，优化区强制展开锁定。
+  // 第三轮：历史区已展开时点「优化」，运行期应保持历史区展开且锁定，优化区保持折叠锁定（不强制翻转）。
   await optimizeButton.last().click()
-  await page.waitForSelector('[data-dsh-po-status="running"]', { timeout: 30_000 })
+  await page.waitForSelector('[data-dsh-po-status="running"]', {
+    state: 'attached',
+    timeout: 30_000,
+  })
   evidence.running = {
     title: await page.evaluate(
       () =>
@@ -610,7 +762,10 @@ try {
   await page.waitForTimeout(600)
   evidence.cardAfterAbort = await page.locator('[data-dsh-po-card]').count()
 
-  // 错误态（D8/D9）：拦下 optimize 返回 400，底部只有「开始优化」，模板仍可改选。
+  // 错误态（D8/D9）：关掉 fetch mock（让请求回到 page.route），拦下 optimize 返回 400，底部只有「开始优化」，模板仍可改选。
+  await page.evaluate(() => {
+    if (window.__DSH_PO_PROBE_MOCK__) window.__DSH_PO_PROBE_MOCK__.active = false
+  })
   await page.route('**/dsh-prompt-optimizer/optimize', (route) =>
     route.fulfill({
       status: 400,
