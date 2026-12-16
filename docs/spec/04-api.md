@@ -8,18 +8,18 @@
 
 ## 1. 通用约定
 
-| 项       | 约定                                                                                                                                                                                                            |
-| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 路由前缀 | `/dsh-prompt-optimizer`，客户端使用相对路径拼接，不写死 host 与端口                                                                                                                                             |
-| 传输     | HTTP/1.1，请求与响应均为 UTF-8                                                                                                                                                                                  |
-| 请求体   | `Content-Type: application/json`；整体 ≤ 256 KiB（防止超大自定义模板对象）                                                                                                                                      |
-| 响应缓存 | 所有响应带 `Cache-Control: no-store`                                                                                                                                                                            |
-| 鉴权     | 每个请求先调用 `ctx.get('connection').requestRejection(req)`；返回值非 `undefined` 时原样结束响应（宿主返回 401/403）                                                                                           |
-| 跨源     | 不实现 CORS 响应头；仅接受同源请求                                                                                                                                                                              |
-| Cookie   | 依赖宿主 `HttpOnly` 会话 cookie（`dsh-auth-<hash>`，`Path=/`、`SameSite=Strict`），同源 `fetch` 自动携带，插件不读取也不写入 cookie                                                                             |
-| 方法限制 | 仅允许表中列出的方法；其余方法返回 `405`，不做隐式兜底                                                                                                                                                          |
-| 字符口径 | 所有「字符数」按 Unicode 码点（`[...text].length`）计算，与前端预检一致                                                                                                                                         |
-| 语言协商 | 客户端在 `GET /templates` 与 `POST /optimize` 上携带 `Accept-Language`（如 `zh-CN`、`en`）；服务端据此选择模板正文与 `name` 的语言，无法匹配时回退 `en`。该头不影响错误文案——错误文案由客户端按 `code` 本地渲染 |
+| 项       | 约定                                                                                                                                                                                                                                                                                                                                |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 路由前缀 | `/dsh-prompt-optimizer`，客户端使用相对路径拼接，不写死 host 与端口                                                                                                                                                                                                                                                                 |
+| 传输     | HTTP/1.1，请求与响应均为 UTF-8                                                                                                                                                                                                                                                                                                      |
+| 请求体   | `Content-Type: application/json`；整体 ≤ 256 KiB（防止超大自定义模板对象）                                                                                                                                                                                                                                                          |
+| 响应缓存 | 所有响应带 `Cache-Control: no-store`                                                                                                                                                                                                                                                                                                |
+| 鉴权     | 每个请求先调用 `ctx.get('connection').requestRejection(req)`；宿主返回 401/403 时原样结束响应；宿主鉴权能力不可用（取不到 `requestRejection` 或调用抛错）时返回 `503` + `E_INTERNAL`（§6「码表之外的状态」）                                                                                                                        |
+| 跨源     | 不实现 CORS 响应头；仅接受同源请求                                                                                                                                                                                                                                                                                                  |
+| Cookie   | 依赖宿主 `HttpOnly` 会话 cookie（`dsh-auth-<hash>`，`Path=/`、`SameSite=Strict`），同源 `fetch` 自动携带，插件不读取也不写入 cookie                                                                                                                                                                                                 |
+| 方法限制 | 仅允许表中列出的方法；其余方法返回 `405`，不做隐式兜底                                                                                                                                                                                                                                                                              |
+| 字符口径 | 所有「字符数」按 Unicode 码点（`[...text].length`）计算，与前端预检一致                                                                                                                                                                                                                                                             |
+| 语言协商 | 客户端在 `GET /templates` 与 `POST /optimize` 上携带 `Accept-Language`（如 `zh-CN`、`en`）；服务端据此只选择**模板正文**的语言（`pickLanguage`：`zh` 开头取中文，其余与缺失一律回退 `en`）。`name` / `description` 在 `GET /templates` 始终双语返回，由客户端按界面语言选取。该头不影响错误文案——错误文案由客户端按 `code` 本地渲染 |
 
 **为什么不用 Typert Remote**：第三方插件无法生成 `./typert` 与 `./remote` 产物，自建 HTTP 路由 + 同源 cookie 是当前版本唯一稳定通道（`10-adr.md` ADR-003）。
 
@@ -108,7 +108,7 @@
 | `prompt`     | `string`                          | 是                       | `trim()` 后长度 1–`maxInputChars` | 待优化原文。新建组时为打开卡片时的草稿快照全文；继续优化时为当前显示版本的当前文本（含就地编辑）；服务端不区分来源，也不接收版本 id                                                          |
 | `mode`       | `'user' \| 'system' \| 'iterate'` | 是                       | 枚举                              | `iterate` 仅由「继续优化」使用；与 `templateId` 所属 `mode` 不一致时返回 `E_BAD_REQUEST`                                                                                                     |
 | `templateId` | `string`                          | 否                       | 已存在的模板 id                   | 显式提供时其 `mode` 必须与请求一致，否则 `E_BAD_REQUEST`；缺省取配置 `defaultTemplateId`，若该默认模板 `mode` 与请求不一致，回退到同 `mode` 的首个内置模板（`iterate` 即 `iterate-general`） |
-| `direction`  | `string`                          | 仅 `mode=iterate` 时必填 | ≤ 500 字符                        | 优化方向，只来自继续优化设置界面；新建组不发送该字段；`trim()` 后为空视为未提供，但 `mode=iterate` 时为空返回 `E_BAD_REQUEST`                                                                |
+| `direction`  | `string`                          | 仅 `mode=iterate` 时必填 | `trim()` 后 ≤ 500 字符（码点）    | 优化方向，只来自继续优化设置界面；新建组不发送该字段；`trim()` 后为空视为未提供，但 `mode=iterate` 时为空返回 `E_BAD_REQUEST`；`trim()` 后按码点计数，超 500 字符返回 `E_BAD_REQUEST`        |
 | `stream`     | `boolean`                         | 否                       | 默认 `true`                       | `false` 时返回一次性 JSON，用于客户端降级                                                                                                                                                    |
 
 **客户端版本概念不进入请求**：优化组、版本号、`baseVersionId`、历史组都只存在于客户端 `CardState`。服务端每次只看到 `prompt` / `mode` / `templateId` / `direction`；继续优化时由客户端把当前显示版本的当前文本（含就地编辑）放入 `prompt`，固定 `mode=iterate`，`templateId` 取「通用迭代模板」（`iterate-general`，本轮唯一迭代模板）。**新建优化组不发送 `direction`**（卡片已无常驻方向输入，需求 §5.1）；`direction` 只由继续优化设置界面的方向输入产生。
@@ -125,7 +125,7 @@ Connection: keep-alive
 X-Accel-Buffering: no
 ```
 
-**帧格式**：每条消息为 `event: <name>` + `data: <json>` + 空行；`data` 为单行 JSON（不换行、不缩进）。
+**帧格式**：每条消息为 `event: <name>` + `data: <json>` + 空行；`data` 为单行 JSON（不换行、不缩进）。单帧 `data` ≤ 64 KiB，超限不截断：终止流并下发 `error`（`E_MODEL_FAILED`，`retryable=true`），已收内容按失败处理丢弃（`07-security-nfr.md` §3）。
 
 | 事件    | 触发时机                     | `data` 结构                                                                |
 | ------- | ---------------------------- | -------------------------------------------------------------------------- |
@@ -139,9 +139,9 @@ X-Accel-Buffering: no
 1. `requestId` 在 `start` 中给出，同一流内所有帧一致；服务端生成，格式 `req_<26 位 base32>`。
 2. `done.text` 是**完整结果**，不是增量；客户端用它覆盖累积缓冲，避免丢帧导致内容缺失。客户端据 `pendingRun` 决定它成为新优化组的 v1，还是当前组的 vN+1；服务端不感知版本号。
 3. `delta` 允许合并发送（同一 tick 内多段文本可合并为一帧），不保证与模型 token 一一对应。
-4. 每 15 秒无数据时发送注释帧 `: keep-alive\n\n`，防止中间代理断流。
+4. 固定每 15 秒发送一次注释帧 `: keep-alive\n\n`（不判断期间是否有数据），防止中间代理断流。
 5. `done` 与 `error` 互斥且只出现一次；出现后服务端关闭流。
-6. 客户端 `AbortController.abort()` 触发 `req.on('close')`，服务端同步 `abort()` 上游 `ctx.llm.stream` 的 `signal`，不补发 `done`。
+6. 客户端 `AbortController.abort()` 触发 `res.on('close')`（监听响应而非请求：Node 在请求体读完时就触发 `req` 的 `close`，用它判断断开会把每个请求刚发出就中止），服务端同步 `abort()` 上游 `ctx.llm.stream` 的 `signal`，不补发 `done`。
 7. 客户端断开后服务端不得继续累积文本；已产生的 token 计费由宿主模型层决定，插件不做补偿。
 
 ### 4.3 一次性响应（`stream=false`）
@@ -153,22 +153,24 @@ X-Accel-Buffering: no
   "mode": "user",
   "text": "……优化后的完整提示词……",
   "durationMs": 3210,
-  "model": { "provider": "deepseek", "model": "deepseek-chat" }
+  "model": { "provider": "deepseek", "model": "deepseek-chat" },
+  "usage": { "inputTokens": 812, "outputTokens": 456 }
 }
 ```
 
-失败时返回对应 HTTP 状态码与统一错误体（§6），不返回 JSON 成功体。
+`usage` 为可选字段，仅在宿主模型层回报用量时出现；与 `done` 帧的 `usage` 同源（§4.2）。失败时返回对应 HTTP 状态码与统一错误体（§6），不返回 JSON 成功体。
 
 ### 4.4 服务端处理顺序
 
 1. `requestRejection(req)` 鉴权。
-2. 读取并解析 JSON；非法 JSON → `E_BAD_REQUEST`。
-3. 校验字段类型、枚举、长度；`prompt` 超限 → `E_TOO_LONG`。
-4. 解析模板：内置 → 用户目录；找不到 → `E_BAD_REQUEST`；显式 `templateId` 的 `mode` 不匹配 → `E_BAD_REQUEST`；默认模板不匹配 → 按 §4.1 回退。
-5. 解析模型：`modelOverride` 非空则按 `provider/model` 解析，否则用 `ctx.agentDefaultModel.currentSelection()`；无可用模型 → `E_NO_MODEL`。
-6. 渲染消息数组（`05-templates.md` §4），写入 SSE 头，发 `start`。
-7. `ctx.llm.stream(...)` 逐段发 `delta`；累计文本。
-8. 结束发 `done`；异常按 §6 映射后发 `error`。
+2. 校验 `Content-Type: application/json`；不匹配 → `E_BAD_REQUEST`（CSRF 约束之一，先于读体）。
+3. 读取并解析 JSON；非法 JSON → `E_BAD_REQUEST`。
+4. 校验字段类型、枚举、长度；`prompt` 超限 → `E_TOO_LONG`；`direction` 超限 → `E_BAD_REQUEST`。
+5. 解析模板：内置 → 用户目录；找不到 → `E_BAD_REQUEST`；显式 `templateId` 的 `mode` 不匹配 → `E_BAD_REQUEST`；默认模板不匹配 → 按 §4.1 回退。
+6. 解析模型：`modelOverride` 非空则按 `provider/model` 解析，否则用 `ctx.agentDefaultModel.currentSelection()`；`E_NO_MODEL` 有三种触发：「宿主没有可用的 llm 服务」（`ctx.llm` 缺失）、「未配置可用模型」（解析不出模型路由）、「配置的模型不可用」（`modelOverride` 指向的模型校验抛错）。
+7. 渲染消息数组（`05-templates.md` §4），写入 SSE 头，发 `start`。
+8. `ctx.llm.stream(...)` 逐段发 `delta`；累计文本。
+9. 结束发 `done`；异常按 §6 映射后发 `error`。
 
 ## 5. POST /reload
 
@@ -352,15 +354,15 @@ X-Accel-Buffering: no
 
 ## 10. 依赖的宿主接口清单
 
-| 宿主接口                                   | 用途                   | 稳定性                                 |
-| ------------------------------------------ | ---------------------- | -------------------------------------- |
-| `ctx.webServer.register`                   | 注册三条 HTTP 路由     | 假设 OQ-02（exact 路由匹配）           |
-| `ctx.get('connection').requestRejection`   | 鉴权                   | 假设 OQ-02                             |
-| `ctx.tools.register`                       | 注册 `optimize_prompt` | 稳定（0.2.2-rc.5 已导出 `defineTool`） |
-| `ctx.llm.stream`                           | 模型流式调用           | 稳定（`GenerateOptions` 含 `signal`）  |
-| `ctx.agentDefaultModel.currentSelection()` | 读取默认模型           | 稳定                                   |
-| `ctx.logger`                               | 结构化日志（不写正文） | 稳定                                   |
-| `ctx.storageDomain`                        | **本期不使用**         | 预留：若后续需持久化历史               |
+| 宿主接口                                   | 用途                                         | 稳定性                                 |
+| ------------------------------------------ | -------------------------------------------- | -------------------------------------- |
+| `ctx.webServer.register`                   | 注册 5 条路由（3 条对外业务 + 2 条只读探针） | 假设 OQ-02（exact 路由匹配）           |
+| `ctx.get('connection').requestRejection`   | 鉴权                                         | 假设 OQ-02                             |
+| `ctx.tools.register`                       | 注册 `optimize_prompt`                       | 稳定（0.2.2-rc.5 已导出 `defineTool`） |
+| `ctx.llm.stream`                           | 模型流式调用                                 | 稳定（`GenerateOptions` 含 `signal`）  |
+| `ctx.agentDefaultModel.currentSelection()` | 读取默认模型                                 | 稳定                                   |
+| `ctx.logger`                               | 结构化日志（不写正文）                       | 稳定                                   |
+| `ctx.storageDomain`                        | **本期不使用**                               | 预留：若后续需持久化历史               |
 
 ## 11. 客户端调用伪代码（仅用于说明，不用于实现）
 
@@ -386,7 +388,7 @@ async function optimize(req: OptimizeRequest, signal: AbortSignal, on: StreamHan
 }
 ```
 
-`toApiError` 读取统一错误体并映射为卡片错误：已有完整优化组时停留 `DONE` 并显示错误横幅，无任何完整组时才进入 `ERROR`；网络错误无响应体时按 `E_MODEL_FAILED` 处理。
+`toApiError` 读取统一错误体并映射为卡片错误：已有完整优化组时停留 `DONE` 并显示错误横幅，无任何完整组时才进入 `ERROR`。网络层异常（`fetch` 拒绝，无响应体）不经过 `toApiError`，直接冒泡到组件错误边界；`E_MODEL_FAILED` 只覆盖 HTTP 非 2xx 与 SSE 解析失败两类。
 
 ## 12. 与其他文档的关系
 
