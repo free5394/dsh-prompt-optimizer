@@ -43,6 +43,50 @@ export interface RegionHeads {
   readonly sameFrame: boolean
 }
 
+/** 跨相位双帧里一个节点的矩形（px，getBoundingClientRect 原值）。 */
+export interface CrossPhaseRect {
+  readonly top: number
+  readonly left: number
+  readonly width: number
+  readonly height: number
+}
+
+/** 底部信息行矩形 + 计算样式 min-height（px）。 */
+export interface CrossPhaseFoot extends CrossPhaseRect {
+  readonly minHeight: number
+}
+
+/** 结果框关键计算样式：运行期与 DONE 逐项必须相等（仅描边色与可编辑性允许不同）。 */
+export interface CrossPhaseResultStyle {
+  readonly padding: string
+  readonly margin: string
+  readonly borderTopWidth: string
+  readonly borderRadius: string
+  readonly fontFamily: string
+  readonly fontSize: string
+  readonly lineHeight: string
+}
+
+/** 单帧：优化区各层节点矩形 + 结果框样式 + 底部信息行（06 §4 跨相位同构）。 */
+export interface CrossPhaseFrame {
+  readonly compare: CrossPhaseRect | null
+  readonly original: CrossPhaseRect | null
+  readonly optRegion: CrossPhaseRect | null
+  readonly optDetails: CrossPhaseRect | null
+  readonly regionHead: CrossPhaseRect | null
+  readonly optHead: CrossPhaseRect | null
+  readonly segRow: CrossPhaseRect | null
+  readonly result: CrossPhaseRect | null
+  readonly resultStyle: CrossPhaseResultStyle | null
+  readonly foot: CrossPhaseFoot | null
+}
+
+/** 运行期（首 delta 后）与 DONE 两帧；缺任一即判失败。 */
+export interface CrossPhaseEvidence {
+  readonly running: CrossPhaseFrame | null
+  readonly done: CrossPhaseFrame | null
+}
+
 export interface OptimizeEvidence {
   countdownVisible?: boolean
   startVisibleInCountdown?: boolean
@@ -122,6 +166,8 @@ export interface OptimizeEvidence {
     readonly historyExpanded: RegionSnapshot | null
     readonly historyCollapsed: RegionSnapshot | null
   }
+  /** 跨相位双帧（运行期 / DONE）：逐区域矩形与结果框样式（计划 §4.6）。 */
+  crossPhase?: CrossPhaseEvidence | null
   responses?: ProbeResponse[]
 }
 
@@ -138,6 +184,23 @@ const EMPTY_TOAST = '请在输入内容之后重试'
 
 /** 底部关闭按钮文案；底部任何状态都不应出现（AC-51）。 */
 const FOOTER_CLOSE = '关闭'
+
+/** 跨相位几何容差（px）：top 允许的位移；left/width 要求完全相等。 */
+const CROSS_PHASE_TOP_TOLERANCE = 0.5
+/** DONE 相对运行期的结果框高度差上限（px）。 */
+const CROSS_PHASE_HEIGHT_DELTA_MAX = 40
+/** 底部信息行最小高度（px，06 §4 跨相位同构）。 */
+const CROSS_PHASE_FOOT_MIN_HEIGHT = 20
+/** 结果框必须两态逐项相等的计算样式字段。 */
+const CROSS_PHASE_STYLE_FIELDS = [
+  'padding',
+  'margin',
+  'borderTopWidth',
+  'borderRadius',
+  'fontFamily',
+  'fontSize',
+  'lineHeight',
+] as const
 
 /** 可开始优化与错误态复用的主按钮文案（06-ui.md §7）。 */
 const START_BUTTON = '开始优化'
@@ -326,7 +389,7 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
   if (evidence.errorTemplateDisabled === true) {
     failures.push('错误态模板不应被锁：允许换模板后重新开始')
   }
-  // 运行期三区锁定与优化区强制展开（06-ui.md §3 RUNNING / §4 优化工作区）。
+  // 运行期三区锁定与优化区开合口径（06-ui.md §3 RUNNING / §4 优化工作区）。
   // 快照必填：缺证据即失败，防止新口径「没采集」被当成「已通过」。
   if (evidence.running === undefined) {
     failures.push('缺少运行期三区快照 evidence.running：运行期锁定口径未被验证')
@@ -338,8 +401,10 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
     if (running.optimize === null) {
       failures.push('运行期未找到优化工作区 details[data-dsh-po-opt-details]')
     } else {
-      if (running.optimize.open !== true) {
-        failures.push('运行期优化工作区应强制展开：details[data-dsh-po-opt-details] 应 open')
+      // 跨相位同构（计划 D1）：运行期不改写折叠态，open 应与 DONE 折叠后的状态一致。
+      const optimizeCollapsedOpen = evidence.regions?.optimizeCollapsed?.open
+      if (optimizeCollapsedOpen !== undefined && running.optimize.open !== optimizeCollapsedOpen) {
+        failures.push('运行期优化工作区开合应与 DONE 一致：运行期不强制翻转折叠态')
       }
       if (running.optimize.locked !== true) {
         failures.push('运行期优化工作区应锁定：summary 应 aria-disabled="true"')
@@ -457,6 +522,108 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
       regions.historyExpanded.arrow === regions.historyCollapsed.arrow
     ) {
       failures.push('历史区折叠箭头应随开合两态不同')
+    }
+  }
+  // 跨相位双帧（计划 §4.6）：运行期（首 delta 后）与 DONE 的逐区域几何与结果框样式。
+  // 两态证据必填：缺 crossPhase 或任一帧、任一节点矩形，均显式判失败，不静默跳过。
+  const crossPhase = evidence.crossPhase
+  if (crossPhase === undefined || crossPhase === null) {
+    failures.push('缺少跨相位双帧证据 evidence.crossPhase：运行期与 DONE 的几何一致性未被验证')
+  } else {
+    const runningFrame = crossPhase.running
+    const doneFrame = crossPhase.done
+    if (runningFrame === undefined || runningFrame === null) {
+      failures.push('缺少跨相位运行期帧 evidence.crossPhase.running')
+    }
+    if (doneFrame === undefined || doneFrame === null) {
+      failures.push('缺少跨相位 DONE 帧 evidence.crossPhase.done')
+    }
+    if (
+      runningFrame !== undefined &&
+      runningFrame !== null &&
+      doneFrame !== undefined &&
+      doneFrame !== null
+    ) {
+      const incomplete: string[] = []
+      const isComplete = (frame: CrossPhaseFrame): boolean =>
+        frame.compare !== null &&
+        frame.original !== null &&
+        frame.optRegion !== null &&
+        frame.optDetails !== null &&
+        frame.regionHead !== null &&
+        frame.optHead !== null &&
+        frame.segRow !== null &&
+        frame.result !== null &&
+        frame.resultStyle !== null &&
+        frame.foot !== null
+      if (!isComplete(runningFrame)) incomplete.push('运行期')
+      if (!isComplete(doneFrame)) incomplete.push('DONE')
+      if (incomplete.length > 0) {
+        failures.push(
+          `跨相位帧缺少节点矩形或样式：${incomplete.join('、')}（compare/original/optRegion/optDetails/regionHead/optHead/segRow/result/resultStyle/foot 应齐全）`,
+        )
+      } else {
+        const rRegion = runningFrame.optRegion as CrossPhaseRect
+        const dRegion = doneFrame.optRegion as CrossPhaseRect
+        if (rRegion.left !== dRegion.left) {
+          failures.push(`两态优化区 left 应完全相等：运行期 ${rRegion.left}、DONE ${dRegion.left}`)
+        }
+        if (rRegion.width !== dRegion.width) {
+          failures.push(
+            `两态优化区 width 应完全相等：运行期 ${rRegion.width}、DONE ${dRegion.width}`,
+          )
+        }
+        if (Math.abs(rRegion.top - dRegion.top) > CROSS_PHASE_TOP_TOLERANCE) {
+          failures.push(
+            `两态优化区 top 应相差 ≤${CROSS_PHASE_TOP_TOLERANCE}px：运行期 ${rRegion.top}、DONE ${dRegion.top}`,
+          )
+        }
+        const topPairs: ReadonlyArray<
+          readonly [string, CrossPhaseRect | null, CrossPhaseRect | null]
+        > = [
+          ['区域头', runningFrame.regionHead, doneFrame.regionHead],
+          ['行1', runningFrame.optHead, doneFrame.optHead],
+          ['行2', runningFrame.segRow, doneFrame.segRow],
+          ['行3', runningFrame.result, doneFrame.result],
+        ]
+        for (const [name, r, d] of topPairs) {
+          if (r === null || d === null) continue
+          if (Math.abs(r.top - d.top) > CROSS_PHASE_TOP_TOLERANCE) {
+            failures.push(
+              `两态${name} top 应相差 ≤${CROSS_PHASE_TOP_TOLERANCE}px：运行期 ${r.top}、DONE ${d.top}`,
+            )
+          }
+        }
+        const rStyle = runningFrame.resultStyle as CrossPhaseResultStyle
+        const dStyle = doneFrame.resultStyle as CrossPhaseResultStyle
+        for (const field of CROSS_PHASE_STYLE_FIELDS) {
+          if (rStyle[field] !== dStyle[field]) {
+            failures.push(
+              `两态结果框 ${field} 应相等：运行期 ${rStyle[field]}、DONE ${dStyle[field]}`,
+            )
+          }
+        }
+        for (const [name, foot] of [
+          ['运行期', runningFrame.foot],
+          ['DONE', doneFrame.foot],
+        ] as const) {
+          if (foot !== null && foot.minHeight < CROSS_PHASE_FOOT_MIN_HEIGHT) {
+            failures.push(
+              `${name}底部信息行 min-height 应 ≥${CROSS_PHASE_FOOT_MIN_HEIGHT}px：实际 ${foot.minHeight}`,
+            )
+          }
+        }
+        if (runningFrame.result !== null && doneFrame.result !== null) {
+          const delta = doneFrame.result.height - runningFrame.result.height
+          if (delta < 0) {
+            failures.push(
+              `DONE 结果框高度不应小于运行期：运行期 ${runningFrame.result.height}、DONE ${doneFrame.result.height}`,
+            )
+          } else if (delta > CROSS_PHASE_HEIGHT_DELTA_MAX) {
+            failures.push(`DONE 结果框高度差应 ≤${CROSS_PHASE_HEIGHT_DELTA_MAX}px：实际 ${delta}`)
+          }
+        }
+      }
     }
   }
   const optimize = evidence.responses?.filter((item) => item.url.includes('/optimize')) ?? []

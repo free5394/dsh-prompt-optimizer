@@ -51,7 +51,6 @@ const RECORD_ONLY = new Map([
       'replacedLabel',
       'optimizeResponse',
       'cardParent',
-      'compare',
       'regionTitle',
       'hasGroupTitle',
       'doneStatus',
