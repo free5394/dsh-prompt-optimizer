@@ -81,7 +81,9 @@ if (process.env.DSH_UI_URL === undefined || process.env.DSH_UI_URL.length === 0)
   console.error(
     [
       '[pre-push:ui] 改过前端或探针但没有宿主地址，拒绝推送。',
-      '起宿主后带上 ?token= 重推：',
+      '一条命令（准备 profile → 起宿主 → 取 token → verify:ui → 停并 remove）：',
+      '  node scripts/verify-ui-host.mjs --profile po-<worktree 后缀> --port 3099',
+      '或手工起宿主后带上 ?token= 重推：',
       '  pnpm run build',
       '  dsh plugin --profile po-<worktree 后缀> add .',
       '  dsh --profile po-<worktree 后缀> --port 3099 --no-open',
