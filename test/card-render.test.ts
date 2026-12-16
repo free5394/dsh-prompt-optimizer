@@ -357,7 +357,7 @@ test('生成中标题带组号，来自真实中文文案', async () => {
   assert.ok(optRegion !== null, '运行期应渲染优化工作区')
   const optDetails = optRegion.querySelector<HTMLDetailsElement>('details[data-dsh-po-opt-details]')
   assert.ok(optDetails !== null, '运行期优化区应是 details 外壳')
-  assert.equal(optDetails.open, true, '运行期保持默认展开（不强制翻转）')
+  assert.equal(optDetails.open, true, '运行期 open 与 DONE 一致（默认展开，不强制翻转）')
   assert.equal(
     optDetails.querySelector('[data-dsh-po-region-title]')?.textContent?.trim(),
     tZh('result.optimizeRegion'),
@@ -382,6 +382,11 @@ test('生成中标题带组号，来自真实中文文案', async () => {
     '运行期 compare 内只有一个原始块',
   )
   assert.equal(compare.contains(optRegion), true, '运行期优化区在 compare 容器内')
+  assert.equal(
+    optRegion.classList.contains('dsh-po-compare__result'),
+    true,
+    '运行期优化区带 dsh-po-compare__result 类名',
+  )
   // 跨相位同构（R4/D5）：常驻底部信息行；运行期放状态位，不渲染动作行。
   const foot = optRegion.querySelector('[data-dsh-po-opt-foot]')
   assert.ok(foot !== null, '运行期应有常驻底部信息行 data-dsh-po-opt-foot')
@@ -394,8 +399,10 @@ test('生成中标题带组号，来自真实中文文案', async () => {
     null,
     '运行期底部信息行渲染状态位，不渲染动作行',
   )
+  const optRegionButtons = [...optRegion.querySelectorAll('button')]
+  assert.ok(optRegionButtons.length > 0, '运行期优化区应有分段按钮（防真空通过）')
   assert.equal(
-    [...optRegion.querySelectorAll('button')].every((button) => button.disabled),
+    optRegionButtons.every((button) => button.disabled),
     true,
     '运行期优化区内的分段按钮全部禁用',
   )
@@ -1582,6 +1589,14 @@ test('跨相位同构：DONE 与运行期共用 compare 容器、底部信息行
     doneCompare.querySelectorAll('[data-dsh-po-original]').length,
     1,
     'DONE compare 内只有一个原始块',
+  )
+  const doneOptRegion = document.querySelector('[data-dsh-po-opt-region]')
+  assert.ok(doneOptRegion !== null, 'DONE 应有优化工作区')
+  assert.equal(doneCompare.contains(doneOptRegion), true, 'DONE 优化区在 compare 容器内')
+  assert.equal(
+    doneOptRegion.classList.contains('dsh-po-compare__result'),
+    true,
+    'DONE 优化区带 dsh-po-compare__result 类名',
   )
   const doneDetails = document.querySelector<HTMLDetailsElement>('details[data-dsh-po-opt-details]')
   assert.equal(doneDetails?.open, true, 'DONE 优化区默认展开')
