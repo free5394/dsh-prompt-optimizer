@@ -10,14 +10,14 @@
 
 配置通过宿主 `schemastery` 的 `export const Config` 声明；每个字段必须带 `.volatile()` 才会进入宿主 `settings` 服务的可变表单，设置页由插件通过客户端 `plugins.bundle.config` 槽位注册的配置组件渲染（DSH 0.2.2-rc.5 实测契约，见 `docs/spikes/host-contract-probes.md`）。全部为全局配置，不区分会话。
 
-| 键                  | 类型             | 默认值                                | 取值约束                                                                                    | 生效时机                     | 对应需求 |
-| ------------------- | ---------------- | ------------------------------------- | ------------------------------------------------------------------------------------------- | ---------------------------- | -------- |
-| `defaultTemplateId` | `string`         | `"user-basic"`                        | 必须是 `user` / `system` 模板 id；不存在或指向 `iterate` 模板时回退 `user-basic` 并告警一次 | 打开卡片时                   | FR-06    |
-| `templateDir`       | `string`         | `"~/.dsh/prompt-optimizer/templates"` | 合法路径；不存在时视为空目录，不报错                                                        | 每次列模板 / 重扫时          | FR-07    |
-| `maxInputChars`     | `number`         | `20000`                               | `1000–200000` 的整数                                                                        | 每次请求前                   | NFR-03   |
-| `stream`            | `boolean`        | `true`                                | —                                                                                           | 每次请求时                   | FR-14    |
-| `modelOverride`     | `string \| null` | `null`                                | 形如 `provider/model`；`null` 表示使用会话默认模型                                          | 每次请求时                   | FR-24    |
-| `countdownSeconds`  | `number`         | `5`                                   | `0–60` 的整数；`0` = 立即开始                                                               | 打开卡片时读取一次，不热更新 | FR-33    |
+| 键                  | 类型             | 默认值                                | 取值约束                                                                                                                                                                                                                                         | 生效时机                     | 对应需求 |
+| ------------------- | ---------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------- | -------- |
+| `defaultTemplateId` | `string`         | `"user-basic"`                        | 必须是 `user` / `system` 模板 id；不存在或指向 `iterate` 模板时回退到**同 mode 的首个内置模板**（user → `user-basic`、system → `system` 首个、iterate → `iterate-general`），不告警；`user-basic` 兜底 + 告警属客户端 `pickDefaultTemplate` 行为 | 打开卡片时                   | FR-06    |
+| `templateDir`       | `string`         | `"~/.dsh/prompt-optimizer/templates"` | 合法路径；不存在时视为空目录，不报错                                                                                                                                                                                                             | 每次列模板 / 重扫时          | FR-07    |
+| `maxInputChars`     | `number`         | `20000`                               | `1000–200000` 的整数                                                                                                                                                                                                                             | 每次请求前                   | NFR-03   |
+| `stream`            | `boolean`        | `true`                                | —                                                                                                                                                                                                                                                | 每次请求时                   | FR-14    |
+| `modelOverride`     | `string \| null` | `null`                                | 形如 `provider/model`；`null` 表示使用会话默认模型                                                                                                                                                                                               | 每次请求时                   | FR-24    |
+| `countdownSeconds`  | `number`         | `5`                                   | `0–60` 的整数；`0` = 立即开始                                                                                                                                                                                                                    | 打开卡片时读取一次，不热更新 | FR-33    |
 
 **校验规则**：
 
@@ -162,7 +162,7 @@ data: <json>
 - `delta` 的 `text` 是增量，不是全量；客户端按 `requestId` 累积。
 - `done.text` 是完整结果，客户端以它为准覆盖累积值，避免丢帧导致的不一致；版本链的 `ResultVersion.text` 只取 `done.text`，不取累积缓冲。
 - 服务端每 15 秒发送一次 SSE 注释行 `: keep-alive`，防止中间层断连；客户端忽略注释行。
-- `stream=false` 时改为一次性 `application/json`：成功为 `{ requestId, text, templateId, mode, durationMs, model, usage? }`，失败为 `{ code, message, retryable }`；字段定义见 `04-api.md` §4.3。
+- `stream=false` 时改为一次性 `application/json`：成功为 `{ requestId, text, templateId, mode, durationMs, model, usage? }`，失败为 `{ code, message, requestId? }`；字段定义见 `04-api.md` §4.3。`retryable` 仅存在于 SSE error 帧（`SseError`），非流式失败体不含该字段。
 
 ## 5. 错误码
 
