@@ -480,6 +480,7 @@ export const STYLES = `
   color: var(--dsw-alias-label-secondary);
 }
 .dsh-po-status {
+  margin: 0;
   font-size: 11px;
   font-weight: 400;
   color: var(--dsw-alias-label-tertiary);
@@ -532,7 +533,7 @@ export const STYLES = `
   justify-content: flex-end;
 }
 /* 底部信息行内的动作行由 .dsh-po-opt-foot 的 gap 提供间距，避免叠加 8px；
-   历史条目里的 .dsh-po-actions 不受影响（历史区布局保持现状）。 */
+  历史条目里的 .dsh-po-actions 不受影响（历史区布局保持现状）。 */
 .dsh-po-opt-foot .dsh-po-actions {
   margin-top: 0;
 }
@@ -711,7 +712,7 @@ export const STYLES = `
   display: flex;
   flex-direction: column;
   gap: 8px;
-  min-height: 20px;
+  min-height: 30px;
   margin-top: 8px;
 }
 .dsh-po-region-head {
@@ -736,6 +737,7 @@ export const STYLES = `
   align-items: center;
   flex-wrap: wrap;
   gap: 0;
+  min-height: 26px;
   margin: 6px 0 8px;
 }
 .dsh-po-opt-gname {
