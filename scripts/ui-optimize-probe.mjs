@@ -127,6 +127,7 @@ async function readCrossPhaseFrame() {
       segRow: rect('[data-dsh-po-segrow]'),
       result: rect('[data-dsh-po-opt-region] [data-dsh-po-result]'),
       resultStyle: style('[data-dsh-po-opt-region] [data-dsh-po-result]'),
+      resultStyleEdit: null,
       foot:
         footBox === null
           ? null
@@ -160,6 +161,8 @@ async function readCrossPhaseFrame() {
   })
 }
 const evidence = {}
+/** DONE「原文」可编辑 textarea 的 computed style（切到原文视图时采，写回 DONE 帧）。 */
+let crossPhaseEditableStyle = null
 const logs = []
 const responses = []
 page.on('console', (message) => logs.push(`${message.type()}: ${message.text()}`))
@@ -423,6 +426,7 @@ try {
     return area instanceof HTMLTextAreaElement && area.classList.contains('dsh-po-src-edit')
   })
   evidence.doneEditableText = await page.locator('textarea[data-dsh-po-result]').inputValue()
+  crossPhaseEditableStyle = (await readCrossPhaseFrame()).resultStyle
   await page.locator('#dsh-po-result-tab-result').click()
   await page.waitForSelector('pre[data-dsh-po-result]', { timeout: 5_000 })
   // R-04：DONE 底部主按钮文案为「优化」（onClick 仍为 start，行为不变）。
@@ -529,9 +533,10 @@ try {
     if (style.outlineStyle === 'none') return 0
     return Number.parseFloat(style.outlineWidth) || 0
   })
+  const doneCrossPhaseFrame = await readCrossPhaseFrame()
   evidence.crossPhase = {
     running: evidence.crossPhase?.running ?? null,
-    done: await readCrossPhaseFrame(),
+    done: { ...doneCrossPhaseFrame, resultStyleEdit: crossPhaseEditableStyle },
   }
   await page.screenshot({ path: resolve(outDir, 'card-done.png'), fullPage: true })
 

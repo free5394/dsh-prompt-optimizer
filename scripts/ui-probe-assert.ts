@@ -78,6 +78,8 @@ export interface CrossPhaseFrame {
   readonly segRow: CrossPhaseRect | null
   readonly result: CrossPhaseRect | null
   readonly resultStyle: CrossPhaseResultStyle | null
+  /** DONE「原文」可编辑 textarea 的 7 项 computed style（D4：应与结果框逐项相等）；运行期为 null。 */
+  readonly resultStyleEdit: CrossPhaseResultStyle | null
   readonly foot: CrossPhaseFoot | null
 }
 
@@ -601,6 +603,20 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
             failures.push(
               `两态结果框 ${field} 应相等：运行期 ${rStyle[field]}、DONE ${dStyle[field]}`,
             )
+          }
+        }
+        const dEditStyle = doneFrame.resultStyleEdit
+        if (dEditStyle === null || dEditStyle === undefined) {
+          failures.push(
+            '缺少 DONE「原文」textarea 的计算样式 evidence.crossPhase.done.resultStyleEdit：D4 的 textarea 样式对齐未被验证',
+          )
+        } else {
+          for (const field of CROSS_PHASE_STYLE_FIELDS) {
+            if (dEditStyle[field] !== dStyle[field]) {
+              failures.push(
+                `DONE「原文」textarea ${field} 应与结果框相等：textarea ${dEditStyle[field]}、结果框 ${dStyle[field]}`,
+              )
+            }
           }
         }
         for (const [name, foot] of [

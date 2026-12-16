@@ -37,6 +37,7 @@ function crossPhaseFrame(overrides: Partial<CrossPhaseFrame> = {}): CrossPhaseFr
     segRow: { top: 222, left: 32, width: 456, height: 28 },
     result: { top: 258, left: 32, width: 456, height: 160 },
     resultStyle: CROSS_PHASE_RESULT_STYLE,
+    resultStyleEdit: CROSS_PHASE_RESULT_STYLE,
     foot: { top: 426, left: 32, width: 456, height: 20, minHeight: 20 },
     ...overrides,
   }
@@ -587,6 +588,22 @@ test('跨相位结果框字体族不同 → 失败', () => {
   )
   assert.equal(result.ok, false)
   assert.ok(result.failures.some((one) => one.includes('fontFamily')))
+})
+
+test('跨相位 DONE「原文」textarea 样式缺失 → 失败', () => {
+  const result = evaluateOptimizeEvidence(withCrossPhase({ done: { resultStyleEdit: null } }))
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('resultStyleEdit')))
+})
+
+test('跨相位 DONE「原文」textarea 样式与结果框不同 → 失败', () => {
+  const result = evaluateOptimizeEvidence(
+    withCrossPhase({
+      done: { resultStyleEdit: { ...CROSS_PHASE_RESULT_STYLE, padding: '10px 12px' } },
+    }),
+  )
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('textarea padding')))
 })
 
 test('跨相位底部信息行 min-height < 20 → 失败', () => {
