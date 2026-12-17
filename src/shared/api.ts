@@ -38,11 +38,11 @@ export type ErrorCode =
   | 'E_MODEL_FAILED'
   | 'E_INTERNAL'
 
-/** 优化模式。 */
-export type OptimizeMode = 'user' | 'system' | 'iterate'
-
 /** 全部模式，顺序即界面分组顺序。 */
-export const OPTIMIZE_MODES: readonly OptimizeMode[] = ['user', 'system', 'iterate']
+export const OPTIMIZE_MODES = ['user', 'system', 'iterate'] as const
+
+/** 优化模式。 */
+export type OptimizeMode = (typeof OPTIMIZE_MODES)[number]
 
 /** 模板语言。 */
 export type TemplateLanguage = 'zh' | 'en'
@@ -120,24 +120,13 @@ export interface ApiErrorBody {
 }
 
 /** 流式帧 `start`。 */
-export interface SseStart {
-  readonly requestId: string
-  readonly templateId: string
-  readonly mode: OptimizeMode
-  readonly model: ModelRoute
-}
+export type SseStart = Pick<OptimizeResultBody, 'requestId' | 'templateId' | 'mode' | 'model'>
 
 /** 流式帧 `delta`。 */
-export interface SseDelta {
-  readonly requestId: string
-  readonly text: string
-}
+export type SseDelta = Pick<OptimizeResultBody, 'requestId' | 'text'>
 
 /** 流式帧 `done`；`text` 是完整结果。 */
-export interface SseDone {
-  readonly requestId: string
-  readonly text: string
-  readonly durationMs: number
+export type SseDone = Pick<OptimizeResultBody, 'requestId' | 'text' | 'durationMs'> & {
   readonly usage?: { readonly inputTokens?: number; readonly outputTokens?: number }
 }
 

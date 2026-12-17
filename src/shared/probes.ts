@@ -53,17 +53,6 @@ export const PROBE_TITLES: Record<ProbeId, string> = {
   'sse.stream': 'SSE 在宿主开发服务器下的分块到达',
 }
 
-/** 服务端探针编号；客户端拉取失败时按此列表逐项标记 unknown。 */
-export const SERVER_PROBE_IDS = [
-  'webServer.register',
-  'connection.requestRejection',
-  'llm.stream',
-  'llmModels',
-  'agentDefaultModel.currentSelection',
-  'tools.register',
-  'schemastery.Config',
-] as const satisfies readonly ProbeId[]
-
 /** 构造一条探针记录；标题缺省取 {@link PROBE_TITLES}。 */
 export function probeResult(
   id: ProbeId,
