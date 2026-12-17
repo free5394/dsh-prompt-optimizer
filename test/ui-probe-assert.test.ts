@@ -157,15 +157,19 @@ function withCrossPhase(patch: {
   }
 }
 
+function expectFail(evidence: OptimizeEvidence, ...needles: string[]): void {
+  const result = evaluateOptimizeEvidence(evidence)
+  assert.equal(result.ok, false)
+  for (const needle of needles) assert.ok(result.failures.some((one) => one.includes(needle)))
+}
+
 test('全部成立的证据判 PASS', () => {
   const result = evaluateOptimizeEvidence(passEvidence())
   assert.deepEqual(result, { ok: true, failures: [] })
 })
 
 test('首次打开没有倒计时 → 失败', () => {
-  const result = evaluateOptimizeEvidence({ ...passEvidence(), countdownVisible: false })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('倒计时')))
+  expectFail({ ...passEvidence(), countdownVisible: false }, '倒计时')
 })
 
 test('倒计时里出现「开始优化」→ 失败', () => {
@@ -312,9 +316,7 @@ test('错误态底部不是唯一「开始优化」或模板被锁 → 失败', 
 })
 
 test('DONE 结果为空 → 失败', () => {
-  const result = evaluateOptimizeEvidence({ ...passEvidence(), doneText: '   ' })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('结果为空')))
+  expectFail({ ...passEvidence(), doneText: '   ' }, '结果为空')
 })
 
 test('结果动作行缺「继续优化」→ 失败', () => {
@@ -345,27 +347,19 @@ test('替换写回内容与结果不一致 → 失败', () => {
 })
 
 test('关闭后卡片仍在 → 失败', () => {
-  const result = evaluateOptimizeEvidence({ ...passEvidence(), cardAfterClose: 1 })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('关闭后卡片仍在')))
+  expectFail({ ...passEvidence(), cardAfterClose: 1 }, '关闭后卡片仍在')
 })
 
 test('中止后卡片仍在 → 失败', () => {
-  const result = evaluateOptimizeEvidence({ ...passEvidence(), cardAfterAbort: 1 })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('中止后卡片仍在')))
+  expectFail({ ...passEvidence(), cardAfterAbort: 1 }, '中止后卡片仍在')
 })
 
 test('空草稿仍打开卡片 → 失败', () => {
-  const result = evaluateOptimizeEvidence({ ...passEvidence(), emptyCardCount: 1 })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('空草稿仍打开卡片')))
+  expectFail({ ...passEvidence(), emptyCardCount: 1 }, '空草稿仍打开卡片')
 })
 
 test('空草稿没有弹提示语 → 失败', () => {
-  const result = evaluateOptimizeEvidence({ ...passEvidence(), emptyToastText: '别的提示' })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('请在输入内容之后重试')))
+  expectFail({ ...passEvidence(), emptyToastText: '别的提示' }, '请在输入内容之后重试')
 })
 
 test('没有 optimize 的 200 响应 → 失败', () => {
@@ -467,15 +461,11 @@ test('运行期历史区未锁定 → 失败', () => {
 })
 
 test('运行期缺少历史区 → 失败', () => {
-  const result = evaluateOptimizeEvidence(withRunning({ history: null }))
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('未找到历史区')))
+  expectFail(withRunning({ history: null }), '未找到历史区')
 })
 
 test('缺少运行期区头同帧证据 → 失败', () => {
-  const result = evaluateOptimizeEvidence(withRunning({ heads: null }))
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('缺少运行期区头同帧证据')))
+  expectFail(withRunning({ heads: null }), '缺少运行期区头同帧证据')
 })
 
 test('运行期两个区头不同帧 → 失败', () => {
@@ -487,9 +477,7 @@ test('运行期两个区头不同帧 → 失败', () => {
 })
 
 test('运行期区头矩形缺失 → 失败', () => {
-  const result = evaluateOptimizeEvidence(withHeads({ history: null, sameFrame: false }))
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('区头矩形缺失')))
+  expectFail(withHeads({ history: null, sameFrame: false }), '区头矩形缺失')
 })
 
 test('DONE 优化区未解锁 → 失败', () => {
@@ -591,9 +579,7 @@ test('跨相位结果框字体族不同 → 失败', () => {
 })
 
 test('跨相位 DONE「原文」textarea 样式缺失 → 失败', () => {
-  const result = evaluateOptimizeEvidence(withCrossPhase({ done: { resultStyleEdit: null } }))
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('resultStyleEdit')))
+  expectFail(withCrossPhase({ done: { resultStyleEdit: null } }), 'resultStyleEdit')
 })
 
 test('跨相位 DONE「原文」textarea 样式与结果框不同 → 失败', () => {
