@@ -13,7 +13,7 @@
 |---|---|
 | 显示名（中 / 英） | 专业优化 / Professional optimization |
 | 说明（中 / 英） | 按角色、任务、上下文、约束、输出、质量六个维度做专业级重写。 / Rewrite across six dimensions: role, task, context, constraints, output, quality. |
-| 模板形态 | 消息数组（1 条 system + 1 条 user） |
+| 模板形态 | 按语言分组对象 `{ zh: [...], en: [...] }`（每组 1 条 system + 1 条 user） |
 | 适用场景 | 准备投入生产、需要明确边界与验收标准的提示词 |
 | 输出形态 | 改写后的提示词纯文本，允许使用短标题与条目 |
 

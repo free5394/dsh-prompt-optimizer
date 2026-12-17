@@ -13,7 +13,7 @@
 |---|---|
 | 显示名（中 / 英） | 分析式结构优化 / Analytical structuring |
 | 说明（中 / 英） | 用 11 段结构做深度拆解，适合复杂系统提示词。 / Deep structuring across eleven sections for complex system prompts. |
-| 模板形态 | 消息数组（1 条 system + 1 条 user） |
+| 模板形态 | 按语言分组对象 `{ zh: [...], en: [...] }`（每组 1 条 system + 1 条 user） |
 | 适用场景 | 复杂 Agent、长流程助手、需要边界情况与自检的系统提示词 |
 | 输出形态 | 11 段 Markdown 纯文本 |
 

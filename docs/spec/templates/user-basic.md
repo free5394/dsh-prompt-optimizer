@@ -13,7 +13,7 @@
 |---|---|
 | 显示名（中 / 英） | 基础优化 / Basic optimization |
 | 说明（中 / 英） | 在保留原意的前提下让表达更清晰、具体、可执行。 / Make a prompt clearer and more actionable without changing intent. |
-| 模板形态 | 消息数组（1 条 system + 1 条 user） |
+| 模板形态 | 按语言分组对象 `{ zh: [...], en: [...] }`（每组 1 条 system + 1 条 user） |
 | 适用场景 | 任意用户提示词；默认模板，零配置首选 |
 | 输出形态 | 改写后的提示词纯文本 |
 
