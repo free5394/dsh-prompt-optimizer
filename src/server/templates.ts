@@ -16,7 +16,7 @@ import { extractVariables, renderText } from '../shared/render.ts'
 import { byteCount } from '../shared/text.ts'
 
 /** 模板消息的角色；`assistant` 用于需要预置示例对话的模板。 */
-export type TemplateRole = 'system' | 'user' | 'assistant'
+type TemplateRole = 'system' | 'user' | 'assistant'
 
 /** 模板中的一条消息；渲染时逐条替换变量。 */
 export interface TemplateMessage {
@@ -36,7 +36,7 @@ export interface TemplateDescriptor {
 }
 
 /** 变量名到取值的映射；缺失变量按空串渲染。 */
-export type TemplateVariables = Record<string, string>
+type TemplateVariables = Record<string, string>
 
 /** 发给模型的单条消息；`assistant` 用于多轮示例，不改写角色。 */
 export interface LlmMessage {
@@ -45,7 +45,7 @@ export interface LlmMessage {
 }
 
 /** 渲染结果：system 指令、user 消息与 UTF-8 字节数。 */
-export interface RenderedPrompt {
+interface RenderedPrompt {
   system: string
   messages: LlmMessage[]
   bytes: number

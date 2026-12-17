@@ -61,7 +61,7 @@ export const OPTIMIZE_OUTPUT_SCHEMA = {
 } as const satisfies ObjectValueSchemaSpec
 
 /** 工具输出值。 */
-export interface OptimizeToolValue {
+interface OptimizeToolValue {
   readonly text: string
   readonly templateId: string
   readonly mode: OptimizeMode

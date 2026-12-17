@@ -7,7 +7,8 @@
  */
 
 import { CONFIG_KEYS, type PromptOptimizerConfig } from '../shared/config.ts'
-import { probeResult, type ProbeResult } from '../shared/probes.ts'
+import { messageOf } from '../shared/errors.ts'
+import { probeResult, type ProbeId, type ProbeResult } from '../shared/probes.ts'
 
 /**
  * 探针期望的默认值快照：独立于 `CONFIG_DEFAULTS` 手写一份。
@@ -41,6 +42,21 @@ function methodOf(value: unknown, key: string): ((...args: never[]) => unknown) 
   return typeof candidate === 'function' ? (candidate as (...args: never[]) => unknown) : undefined
 }
 
+/** 对宿主对象上的方法存在性做一条探针。 */
+function methodProbe(
+  results: ProbeResult[],
+  name: ProbeId,
+  subject: string,
+  value: unknown,
+  key: string,
+): void {
+  results.push(
+    methodOf(value, key)
+      ? probeResult(name, 'pass', `ctx.${subject}.${key} 为函数`)
+      : probeResult(name, 'fail', `ctx.${subject} 或 ${key} 不存在`),
+  )
+}
+
 /** 把配置对象压成稳定的一行 JSON，便于逐项比对。 */
 export function configEvidence(config: PromptOptimizerConfig): string {
   const picked: Record<string, unknown> = {}
@@ -56,28 +72,15 @@ export function configEvidence(config: PromptOptimizerConfig): string {
 export function runServerProbes(input: ServerProbeInput): ProbeResult[] {
   const results: ProbeResult[] = []
 
-  results.push(
-    methodOf(input.webServer, 'register')
-      ? probeResult('webServer.register', 'pass', 'ctx.webServer.register 为函数')
-      : probeResult('webServer.register', 'fail', 'ctx.webServer 或 register 不存在'),
+  methodProbe(results, 'webServer.register', 'webServer', input.webServer, 'register')
+  methodProbe(
+    results,
+    'connection.requestRejection',
+    'connection',
+    input.connection,
+    'requestRejection',
   )
-
-  results.push(
-    methodOf(input.connection, 'requestRejection')
-      ? probeResult('connection.requestRejection', 'pass', 'ctx.connection.requestRejection 为函数')
-      : probeResult(
-          'connection.requestRejection',
-          'fail',
-          'ctx.connection 或 requestRejection 不存在',
-        ),
-  )
-
-  const stream = methodOf(input.llm, 'stream')
-  results.push(
-    stream
-      ? probeResult('llm.stream', 'pass', 'ctx.llm.stream 为函数')
-      : probeResult('llm.stream', 'fail', 'ctx.llm 或 stream 不存在'),
-  )
+  methodProbe(results, 'llm.stream', 'llm', input.llm, 'stream')
 
   results.push(
     input.llmModels === undefined
@@ -109,20 +112,12 @@ export function runServerProbes(input: ServerProbeInput): ProbeResult[] {
       )
     } catch (error) {
       results.push(
-        probeResult(
-          'agentDefaultModel.currentSelection',
-          'fail',
-          `调用抛错：${error instanceof Error ? error.message : String(error)}`,
-        ),
+        probeResult('agentDefaultModel.currentSelection', 'fail', `调用抛错：${messageOf(error)}`),
       )
     }
   }
 
-  results.push(
-    methodOf(input.tools, 'register')
-      ? probeResult('tools.register', 'pass', 'ctx.tools.register 为函数')
-      : probeResult('tools.register', 'fail', 'ctx.tools 或 register 不存在'),
-  )
+  methodProbe(results, 'tools.register', 'tools', input.tools, 'register')
 
   const expected = configEvidence(EXPECTED_DEFAULTS)
   const actual = configEvidence(input.configDefaults)

@@ -20,9 +20,8 @@ import type {
 } from '../shared/api.ts'
 import { MAX_BODY_BYTES } from '../shared/api.ts'
 import { byteCount } from '../shared/text.ts'
-import type { PromptOptimizerConfig } from '../shared/config.ts'
 import { ERROR_RETRYABLE, ERROR_STATUS, messageOf } from '../shared/errors.ts'
-import type { AgentDefaultModelLike, LlmLike, LlmStreamChunk } from './host.ts'
+import type { LlmStreamChunk } from './host.ts'
 import { canRespond, sendJson } from './http.ts'
 import { checkOptimizeBody, createRequestId } from './optimize.ts'
 import {
@@ -30,21 +29,15 @@ import {
   collectCompletion,
   isTextDelta,
   prepareOptimize,
+  type OptimizeDeps,
   type CompletionState,
 } from './pipeline.ts'
-import type { TemplateLibrary } from './template-library.ts'
 import { pickLanguage } from './templates.ts'
 
 /** 路由依赖；由插件入口注入。 */
-export interface RouteDeps {
+export interface RouteDeps extends OptimizeDeps {
   /** 插件版本，`GET /templates` 的 `version` 字段。 */
   version: string
-  /** 每次请求现取配置快照。 */
-  config(): PromptOptimizerConfig
-  /** 模板库；内置模板 + 用户模板目录的合并视图。 */
-  templates(): TemplateLibrary
-  llm(): LlmLike | undefined
-  defaultModel(): AgentDefaultModelLike | undefined
   /** 同源鉴权；返回 401/403 时直接结束响应，503 表示鉴权能力不可用。 */
   reject(req: IncomingMessage): 401 | 403 | 503 | undefined
 }
@@ -83,12 +76,6 @@ function sendError(
   sendJson(res, extra.status ?? ERROR_STATUS[code], body, extra.headers ?? {})
 }
 
-/** 宿主同源鉴权失败时按其状态码原样结束，不写响应体。 */
-function rejectAuth(res: ServerResponse, rejection: 401 | 403): void {
-  res.writeHead(rejection, { 'cache-control': 'no-store' })
-  res.end()
-}
-
 /** 鉴权拒绝或鉴权能力缺失；返回 true 表示响应已结束。 */
 function rejectIfNeeded(res: ServerResponse, rejection: 401 | 403 | 503 | undefined): boolean {
   if (rejection === undefined) return false
@@ -96,7 +83,8 @@ function rejectIfNeeded(res: ServerResponse, rejection: 401 | 403 | 503 | undefi
     sendError(res, 'E_INTERNAL', '鉴权能力不可用', { status: 503 })
     return true
   }
-  rejectAuth(res, rejection)
+  res.writeHead(rejection, { 'cache-control': 'no-store' })
+  res.end()
   return true
 }
 
@@ -121,6 +109,11 @@ function preflight(
 /** 一条 SSE 帧。 */
 function frame(event: string, data: unknown): string {
   return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
+}
+
+/** 一帧 `error` 事件的载荷。 */
+function sseError(requestId: string, code: ErrorCode, message: string): SseError {
+  return { requestId, code, message, retryable: ERROR_RETRYABLE[code] }
 }
 
 /** 读请求体；超过上限时返回 `undefined`。 */
@@ -197,39 +190,38 @@ async function handleOptimize(
 
   // 先定一个请求 id：参数与 JSON 阶段的失败也能带上它，便于和日志对齐。
   let requestId = createRequestId()
+  const fail = (code: ErrorCode, message: string): void => {
+    sendError(res, code, message, { requestId })
+  }
+
   if (!JSON_CONTENT_TYPE.test(req.headers['content-type'] ?? '')) {
-    sendError(res, 'E_BAD_REQUEST', '只接受 Content-Type: application/json', { requestId })
-    return
+    return fail('E_BAD_REQUEST', '只接受 Content-Type: application/json')
   }
 
   let raw: Buffer | undefined
   try {
     raw = await readBody(req)
   } catch {
-    sendError(res, 'E_BAD_REQUEST', '读取请求体失败', { requestId })
-    return
+    return fail('E_BAD_REQUEST', '读取请求体失败')
   }
   if (raw === undefined) {
     // 先挂 destroy 再结束响应：客户端能收到 400，服务端随即停止收包。
     res.once('finish', () => req.destroy())
-    sendError(res, 'E_BAD_REQUEST', `请求体超过 ${MAX_BODY_BYTES / 1024} KiB`, { requestId })
-    return
+    return fail('E_BAD_REQUEST', `请求体超过 ${MAX_BODY_BYTES / 1024} KiB`)
   }
 
   let parsed: unknown
   try {
     parsed = JSON.parse(raw.toString('utf8'))
   } catch {
-    sendError(res, 'E_BAD_REQUEST', '请求体不是合法 JSON', { requestId })
-    return
+    return fail('E_BAD_REQUEST', '请求体不是合法 JSON')
   }
 
   // 一次请求固定一份配置快照：长度判定与模板解析不能落在两次读取上。
   const config = deps.config()
   const checked = checkOptimizeBody(parsed, config.maxInputChars)
   if (!checked.ok) {
-    sendError(res, checked.code, checked.message, { requestId })
-    return
+    return fail(checked.code, checked.message)
   }
   const request = checked.value
 
@@ -241,8 +233,7 @@ async function handleOptimize(
     pickLanguage(req.headers['accept-language']),
   )
   if (!prepared.ok) {
-    sendError(res, prepared.code, prepared.message, { requestId })
-    return
+    return fail(prepared.code, prepared.message)
   }
   requestId = prepared.requestId
   const { templateId, route, llm } = prepared
@@ -266,8 +257,7 @@ async function handleOptimize(
       signal: controller.signal,
     })
   } catch (error) {
-    sendError(res, 'E_MODEL_FAILED', messageOf(error), { requestId })
-    return
+    return fail('E_MODEL_FAILED', messageOf(error))
   }
 
   if (request.stream) {
@@ -291,8 +281,7 @@ async function handleOptimize(
   finished = true
   if (collected.failure !== undefined) {
     if (controller.signal.aborted) return
-    sendError(res, collected.failure.code, collected.failure.message, { requestId })
-    return
+    return fail(collected.failure.code, collected.failure.message)
   }
   const body = {
     requestId,
@@ -327,11 +316,6 @@ function onceDrain(res: ServerResponse): Promise<void> {
 async function writeChunk(res: ServerResponse, chunk: string): Promise<void> {
   if (res.write(chunk)) return
   await onceDrain(res)
-}
-
-/** 写一帧 SSE 并处理背压。 */
-async function writeFrame(res: ServerResponse, payload: string): Promise<void> {
-  await writeChunk(res, payload)
 }
 
 /** 把宿主流写成 SSE；`done` 与 `error` 互斥且只发一次。 */
@@ -371,7 +355,7 @@ function streamResponse(input: {
     // 累积走共用的 applyChunk；这里只额外负责「text-delta 写帧」。
     const state: CompletionState = { text: '' }
     try {
-      await writeFrame(res, frame('start', start))
+      await writeChunk(res, frame('start', start))
       try {
         for await (const chunk of chunks) {
           if (controller.signal.aborted || res.writableEnded) break
@@ -385,7 +369,7 @@ function streamResponse(input: {
               }
               break
             }
-            await writeFrame(res, payload)
+            await writeChunk(res, payload)
           }
         }
       } catch (error) {
@@ -393,14 +377,8 @@ function streamResponse(input: {
       }
       if (controller.signal.aborted) return
       if (state.failure !== undefined) {
-        const code: ErrorCode = state.failure.code
-        const error: SseError = {
-          requestId,
-          code,
-          message: state.failure.message,
-          retryable: ERROR_RETRYABLE[code],
-        }
-        await writeFrame(res, frame('error', error))
+        const error = sseError(requestId, state.failure.code, state.failure.message)
+        await writeChunk(res, frame('error', error))
         return
       }
       const done: SseDone = {
@@ -409,19 +387,12 @@ function streamResponse(input: {
         durationMs: Date.now() - startedAt,
         ...(state.usage === undefined ? {} : { usage: state.usage }),
       }
-      await writeFrame(res, frame('done', done))
+      await writeChunk(res, frame('done', done))
     } catch (error) {
       // 写侧异常（含 start/done 帧）不能把 Promise 悬空：能写就补一帧错误。
       if (!controller.signal.aborted && canRespond(res)) {
-        const code: ErrorCode = 'E_INTERNAL'
-        const errorFrame: SseError = {
-          requestId,
-          code,
-          message: messageOf(error),
-          retryable: ERROR_RETRYABLE[code],
-        }
         try {
-          await writeFrame(res, frame('error', errorFrame))
+          await writeChunk(res, frame('error', sseError(requestId, 'E_INTERNAL', messageOf(error))))
         } catch {
           // 连接已断，交给 finally 收尾。
         }

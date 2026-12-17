@@ -23,7 +23,7 @@ export interface CheckedRequest {
 }
 
 /** 校验结果。 */
-export type RequestCheck =
+type RequestCheck =
   | { readonly ok: true; readonly value: CheckedRequest }
   | { readonly ok: false; readonly code: ErrorCode; readonly message: string }
 
@@ -100,7 +100,7 @@ export function resolveModelRoute(
 }
 
 /** 渲染结果或长度检查失败。 */
-export type RenderOutcome =
+type RenderOutcome =
   | {
       readonly ok: true
       readonly system: string
@@ -120,11 +120,7 @@ export function buildPrompt(
   const template = templates.resolve(request.templateId, request.mode, config.defaultTemplateId)
   if (template === undefined) {
     const requested = request.templateId ?? config.defaultTemplateId
-    return {
-      ok: false,
-      code: 'E_BAD_REQUEST',
-      message: `模板不存在或与模式不匹配：${requested}`,
-    }
+    return { ok: false, code: 'E_BAD_REQUEST', message: `模板不存在或与模式不匹配：${requested}` }
   }
   const rendered = renderPrompt(
     template,
