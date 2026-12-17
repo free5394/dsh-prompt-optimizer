@@ -7,9 +7,6 @@
 
 import type { TemplateSummary } from '../shared/api.ts'
 
-/** 卡片与设置页下拉都只展示这两类模板；`iterate` 不进主下拉。 */
-export type TemplateGroupMode = 'user' | 'system'
-
 /** 一组模板：`labelKey` 是组标题文案键，由调用方翻译。 */
 export interface TemplateGroup {
   readonly labelKey: 'template.group.user' | 'template.group.system'

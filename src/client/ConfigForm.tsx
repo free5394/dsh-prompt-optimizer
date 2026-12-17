@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import type { ReactNode } from 'react'
 
 import type { TemplateSummary } from '../shared/api.ts'
 import type { PromptOptimizerConfig } from '../shared/config.ts'
@@ -47,6 +48,35 @@ export interface ConfigFormProps extends LocalizedSlotProps {
   readonly form?: ConfigFormHandle<PromptOptimizerConfig>
   /** 模板清单来源；缺省走真实请求。 */
   readonly templates?: TemplateListProvider
+}
+
+interface FieldShellProps {
+  readonly field: string
+  readonly id: string
+  readonly label: string
+  readonly hintId: string
+  readonly hint: string
+  /** `toggle` 是复选框行：标签排在控件之后。 */
+  readonly toggle?: boolean
+  readonly children: ReactNode
+}
+
+/** 字段外框：标签 + 控件 + 说明文案；五类字段共用同一套 DOM 结构。 */
+function FieldShell({ field, id, label, hintId, hint, toggle, children }: FieldShellProps) {
+  const className = toggle
+    ? 'dsh-po-config__field dsh-po-config__field--toggle'
+    : 'dsh-po-config__field'
+  const labelNode = <label htmlFor={id}>{label}</label>
+  return (
+    <div className={className} key={field}>
+      {toggle !== true && labelNode}
+      {children}
+      {toggle === true && labelNode}
+      <p className="dsh-po-config__hint" id={hintId}>
+        {hint}
+      </p>
+    </div>
+  )
 }
 
 export function ConfigForm({ form, t, templates }: ConfigFormProps) {
@@ -245,10 +275,10 @@ export function ConfigForm({ form, t, templates }: ConfigFormProps) {
           const hintId = `${id}-hint`
           const label = translate(`config.field.${field.key}`)
           const hint = translate(`config.hint.${field.key}`)
+          const shell = { field: field.key, id, label, hintId }
           if (field.kind === 'text') {
             return (
-              <div className="dsh-po-config__field" key={field.key}>
-                <label htmlFor={id}>{label}</label>
+              <FieldShell key={field.key} {...shell} hint={hint}>
                 <input
                   id={id}
                   type="text"
@@ -257,15 +287,12 @@ export function ConfigForm({ form, t, templates }: ConfigFormProps) {
                   aria-describedby={hintId}
                   onChange={(event) => update(field.key, event.target.value)}
                 />
-                <p className="dsh-po-config__hint" id={hintId}>
-                  {hint}
-                </p>
-              </div>
+              </FieldShell>
             )
           }
           if (field.kind === 'toggle') {
             return (
-              <div className="dsh-po-config__field dsh-po-config__field--toggle" key={field.key}>
+              <FieldShell key={field.key} {...shell} hint={hint} toggle>
                 <input
                   id={id}
                   type="checkbox"
@@ -274,11 +301,7 @@ export function ConfigForm({ form, t, templates }: ConfigFormProps) {
                   aria-describedby={hintId}
                   onChange={(event) => update(field.key, event.target.checked)}
                 />
-                <label htmlFor={id}>{label}</label>
-                <p className="dsh-po-config__hint" id={hintId}>
-                  {hint}
-                </p>
-              </div>
+              </FieldShell>
             )
           }
           if (field.kind === 'template') {
@@ -291,8 +314,7 @@ export function ConfigForm({ form, t, templates }: ConfigFormProps) {
               !templateGroups.some((group) => group.items.some((item) => item.id === current))
             if (templateSelectable) {
               return (
-                <div className="dsh-po-config__field" key={field.key}>
-                  <label htmlFor={id}>{label}</label>
+                <FieldShell key={field.key} {...shell} hint={hint}>
                   <select
                     className="dsh-po-select"
                     id={id}
@@ -312,16 +334,15 @@ export function ConfigForm({ form, t, templates }: ConfigFormProps) {
                       </optgroup>
                     ))}
                   </select>
-                  <p className="dsh-po-config__hint" id={hintId}>
-                    {hint}
-                  </p>
-                </div>
+                </FieldShell>
               )
             }
             // 降级：清单加载中/失败/为空时退回文本输入，降级状态在字段说明里可见。
+            const unavailableHint = translate(
+              templateState === 'loading' ? 'config.templateLoading' : 'config.templateUnavailable',
+            )
             return (
-              <div className="dsh-po-config__field" key={field.key}>
-                <label htmlFor={id}>{label}</label>
+              <FieldShell key={field.key} {...shell} hint={unavailableHint}>
                 <input
                   id={id}
                   type="text"
@@ -330,14 +351,7 @@ export function ConfigForm({ form, t, templates }: ConfigFormProps) {
                   aria-describedby={hintId}
                   onChange={(event) => update(field.key, event.target.value)}
                 />
-                <p className="dsh-po-config__hint" id={hintId}>
-                  {translate(
-                    templateState === 'loading'
-                      ? 'config.templateLoading'
-                      : 'config.templateUnavailable',
-                  )}
-                </p>
-              </div>
+              </FieldShell>
             )
           }
           if (field.kind === 'number') {
@@ -345,8 +359,7 @@ export function ConfigForm({ form, t, templates }: ConfigFormProps) {
             const max = field.max ?? 0
             const raw = String(draft[field.key] ?? '')
             return (
-              <div className="dsh-po-config__field" key={field.key}>
-                <label htmlFor={id}>{label}</label>
+              <FieldShell key={field.key} {...shell} hint={hint}>
                 <input
                   id={id}
                   className="dsh-po-config__number-input"
@@ -359,10 +372,7 @@ export function ConfigForm({ form, t, templates }: ConfigFormProps) {
                   aria-describedby={hintId}
                   onChange={(event) => update(field.key, event.target.value)}
                 />
-                <p className="dsh-po-config__hint" id={hintId}>
-                  {hint}
-                </p>
-              </div>
+              </FieldShell>
             )
           }
         })}

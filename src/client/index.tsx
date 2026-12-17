@@ -7,6 +7,7 @@
 
 import { ConfigForm } from './ConfigForm.tsx'
 import { fetchTemplates } from './api.ts'
+import { configFromValues } from './config-ops.ts'
 import { EntryButton } from './EntryButton.tsx'
 import { EN, NS, translator, ZH } from './locale.ts'
 import { STYLES, STYLE_ELEMENT_ID } from './styles.ts'
@@ -50,29 +51,27 @@ function installStyles(): () => void {
 
 /** 读取宿主设置页里的配置快照；不可用时回落默认值。 */
 function readRuntimeConfig(ctx: ClientContext): RuntimeConfig {
-  const fallback: RuntimeConfig = {
-    maxInputChars: CONFIG_DEFAULTS.maxInputChars,
-    defaultTemplateId: CONFIG_DEFAULTS.defaultTemplateId,
-    stream: CONFIG_DEFAULTS.stream,
-    countdownSeconds: CONFIG_DEFAULTS.countdownSeconds,
-    modelOverride: CONFIG_DEFAULTS.modelOverride,
-  }
+  const fallback = CONFIG_DEFAULTS
   try {
     const handle = ctx.configForms?.get<Record<string, unknown>>('dsh-prompt-optimizer')
     const value = handle?.getSnapshot().value
     if (value === undefined) return fallback
+    // 只取 RuntimeConfig 的五个字段，并保留末端的 typeof 语义：宿主快照里
+    // 数字即使是 NaN/Infinity 也照原样透传（与设置页保存路径的 Number.isFinite
+    // 归一不同），modelOverride 只接受字符串，其余一律回落默认值。
+    const picked = configFromValues(fallback, value)
     return {
       maxInputChars:
-        typeof value.maxInputChars === 'number' ? value.maxInputChars : fallback.maxInputChars,
+        typeof value.maxInputChars === 'number' ? value.maxInputChars : picked.maxInputChars,
       defaultTemplateId:
         typeof value.defaultTemplateId === 'string'
           ? value.defaultTemplateId
-          : fallback.defaultTemplateId,
-      stream: typeof value.stream === 'boolean' ? value.stream : fallback.stream,
+          : picked.defaultTemplateId,
+      stream: typeof value.stream === 'boolean' ? value.stream : picked.stream,
       countdownSeconds:
         typeof value.countdownSeconds === 'number'
           ? value.countdownSeconds
-          : fallback.countdownSeconds,
+          : picked.countdownSeconds,
       modelOverride:
         typeof value.modelOverride === 'string' ? value.modelOverride : fallback.modelOverride,
     }

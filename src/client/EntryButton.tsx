@@ -158,13 +158,7 @@ function EntryButtonView({
   }
 
   const open = snapshot !== null
-  const runtime: RuntimeConfig = config?.() ?? {
-    maxInputChars: CONFIG_DEFAULTS.maxInputChars,
-    defaultTemplateId: CONFIG_DEFAULTS.defaultTemplateId,
-    stream: CONFIG_DEFAULTS.stream,
-    countdownSeconds: CONFIG_DEFAULTS.countdownSeconds,
-    modelOverride: CONFIG_DEFAULTS.modelOverride,
-  }
+  const runtime: RuntimeConfig = config?.() ?? CONFIG_DEFAULTS
 
   return (
     <>
