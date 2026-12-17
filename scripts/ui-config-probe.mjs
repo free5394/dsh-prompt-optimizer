@@ -12,7 +12,7 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
-import { launchBrowser, readTextTable, requireBaseUrl } from './browser.mjs'
+import { openProbePage, probeDir, readTextTable, requireBaseUrl } from './browser.mjs'
 
 /** 模板清单接口；降级路径靠拦截它返回空清单来触发。 */
 const TEMPLATES_ROUTE = '**/dsh-prompt-optimizer/templates'
@@ -21,7 +21,7 @@ const TEMPLATES_ROUTE = '**/dsh-prompt-optimizer/templates'
 const NUMBER_FIELDS = ['maxInputChars', 'countdownSeconds']
 
 const baseUrl = requireBaseUrl()
-const outDir = resolve(process.argv[3] ?? '.scratch/ui-probe')
+const outDir = probeDir('.scratch/ui-probe')
 
 /** 宿主界面文案；宿主改文案时用 `--text=<键>=<值>` 覆盖。 */
 const TEXT = readTextTable({
@@ -31,12 +31,10 @@ const TEXT = readTextTable({
 })
 
 await mkdir(outDir, { recursive: true })
-const browser = await launchBrowser()
-const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
+const { browser, page, logs } = await openProbePage({
+  pageOptions: { viewport: { width: 1280, height: 900 } },
+})
 const evidence = {}
-const logs = []
-page.on('console', (message) => logs.push(`${message.type()}: ${message.text()}`))
-page.on('pageerror', (error) => logs.push(`pageerror: ${error.message}`))
 
 /** 关掉引导弹窗、进「插件」页并打开本插件详情，返回配置区 locator。 */
 async function openConfig() {

@@ -13,32 +13,10 @@
  * `--root <dir>` 覆盖仓库根，便于 `probe:quality` 造夹具。
  */
 
-import { readFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
+import { readOrNull, repoRootFromHere, rootFromArgv, runMain, section } from './check-lib.mjs'
 
-const rootArgIndex = process.argv.indexOf('--root')
-const repoRoot =
-  rootArgIndex > -1 && process.argv[rootArgIndex + 1]
-    ? resolve(process.cwd(), process.argv[rootArgIndex + 1])
-    : resolve(dirname(fileURLToPath(import.meta.url)), '..')
-
-function readOrNull(path) {
-  try {
-    return readFileSync(path, 'utf8')
-  } catch {
-    return null
-  }
-}
-
-/** 取某个 `## ...` 小节正文（到下一个二级标题为止）。 */
-function section(text, heading) {
-  const start = text.indexOf(heading)
-  if (start < 0) return null
-  const rest = text.slice(start + heading.length)
-  const next = rest.search(/\n##\s/)
-  return next < 0 ? rest : rest.slice(0, next)
-}
+const repoRoot = rootFromArgv(repoRootFromHere())
 
 /** 取 ```ts 代码块正文（第一个）。 */
 function codeBlock(block) {
@@ -128,9 +106,4 @@ function main() {
   )
 }
 
-try {
-  main()
-} catch (error) {
-  console.error(`[check-spec-card-state] 未预期的失败：${error.stack ?? error.message}`)
-  process.exit(1)
-}
+runMain(main, 'check-spec-card-state')

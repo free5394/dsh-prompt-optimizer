@@ -9,10 +9,10 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
-import { launchBrowser, readTextTable, requireBaseUrl } from './browser.mjs'
+import { openProbePage, probeDir, readTextTable, requireBaseUrl } from './browser.mjs'
 
 const baseUrl = requireBaseUrl()
-const outDir = resolve(process.argv[3] ?? '.scratch/ui-probe')
+const outDir = probeDir('.scratch/ui-probe')
 
 /** 宿主界面文案；宿主改文案时用 `--text=<键>=<值>` 覆盖。 */
 const TEXT = readTextTable({
@@ -33,12 +33,10 @@ const OPTIMIZE_PATH = '**/dsh-prompt-optimizer/optimize'
 
 await mkdir(outDir, { recursive: true })
 
-const browser = await launchBrowser()
-const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
+const { browser, page, logs } = await openProbePage({
+  pageOptions: { viewport: { width: 1280, height: 900 } },
+})
 const evidence = {}
-const logs = []
-page.on('console', (message) => logs.push(`${message.type()}: ${message.text()}`))
-page.on('pageerror', (error) => logs.push(`pageerror: ${error.message}`))
 
 /**
  * 卡片可能因宿主 autoStart 立即开跑（countdownSeconds=0）：只有「开始优化」按钮存在且可用时才点，

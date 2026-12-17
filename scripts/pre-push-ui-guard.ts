@@ -13,20 +13,14 @@
  * `main`，两者都没有则跳过并说明。
  */
 
-import { execFileSync, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 
-function git(args: string[]): string | null {
-  try {
-    return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
-  } catch {
-    return null
-  }
-}
+import { gitQuiet } from './check-lib.mjs'
 
 function baseRef(): string | null {
-  const mergeBase = git(['merge-base', 'HEAD', 'origin/main'])
+  const mergeBase = gitQuiet(['merge-base', 'HEAD', 'origin/main'])
   if (mergeBase !== null) return mergeBase.trim()
-  const local = git(['rev-parse', '--verify', 'main'])
+  const local = gitQuiet(['rev-parse', '--verify', 'main'])
   return local === null ? null : local.trim()
 }
 
@@ -36,7 +30,7 @@ if (base === null) {
   process.exit(0)
 }
 
-const diff = git(['diff', '--name-only', `${base}...HEAD`])
+const diff = gitQuiet(['diff', '--name-only', `${base}...HEAD`])
 if (diff === null) {
   console.log('[pre-push:ui] git diff 失败，跳过前端验收')
   process.exit(0)

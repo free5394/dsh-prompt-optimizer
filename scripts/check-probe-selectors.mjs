@@ -11,10 +11,10 @@
  */
 
 import { readdir, readFile } from 'node:fs/promises'
-import { join, relative, resolve } from 'node:path'
+import { join, relative } from 'node:path'
+import { rootFromArgv } from './check-lib.mjs'
 
-const rootArg = process.argv.indexOf('--root')
-const root = resolve(rootArg === -1 ? '.' : (process.argv[rootArg + 1] ?? '.'))
+const root = rootFromArgv('.')
 
 /** 会取选择器的调用；正则只抓第一个字符串实参。 */
 const CALL =

@@ -25,16 +25,10 @@
  */
 
 import { readFileSync, readdirSync } from 'node:fs'
-import { dirname, extname, join, relative, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { extname, join, relative } from 'node:path'
+import { repoRootFromHere, rootFromArgv, runMain } from './check-lib.mjs'
 
-const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-
-const rootArgIndex = process.argv.indexOf('--root')
-const root =
-  rootArgIndex > -1 && process.argv[rootArgIndex + 1]
-    ? resolve(process.cwd(), process.argv[rootArgIndex + 1])
-    : repoRoot
+const root = rootFromArgv(repoRootFromHere())
 
 const SCOPES = ['src', 'test', 'scripts']
 const EXTENSIONS = new Set(['.ts', '.tsx', '.mjs', '.cjs'])
@@ -171,9 +165,4 @@ function main() {
   console.log(`[check-commented-code] ${scanned} 个源码文件的 ${comments} 处块注释里没有代码碎屑`)
 }
 
-try {
-  main()
-} catch (error) {
-  console.error(`[check-commented-code] 未预期的失败：${error.stack ?? error.message}`)
-  process.exit(1)
-}
+runMain(main, 'check-commented-code')

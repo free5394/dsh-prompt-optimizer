@@ -24,15 +24,10 @@
  */
 
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
+import { repoRootFromHere, rootFromArgv, runMain } from './check-lib.mjs'
 
-const scriptDir = dirname(fileURLToPath(import.meta.url))
-const rootArgIndex = process.argv.indexOf('--root')
-const repoRoot =
-  rootArgIndex > -1 && process.argv[rootArgIndex + 1]
-    ? resolve(process.cwd(), process.argv[rootArgIndex + 1])
-    : resolve(scriptDir, '..')
+const repoRoot = rootFromArgv(repoRootFromHere())
 
 /** 只有这三棵树在检查范围内：`docs/` 里的自引用会互相递归，`locale/`、`icon/` 由构建校验。 */
 const CHECKED_PREFIXES = ['src/', 'test/', 'scripts/']
@@ -112,9 +107,4 @@ function main() {
   )
 }
 
-try {
-  main()
-} catch (error) {
-  console.error(`[check-spec-paths] 未预期的失败：${error.stack ?? error.message}`)
-  process.exit(1)
-}
+runMain(main, 'check-spec-paths')

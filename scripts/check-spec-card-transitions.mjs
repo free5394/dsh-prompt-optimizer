@@ -14,10 +14,10 @@
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { rootFromArgv } from './check-lib.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const argRoot = process.argv.indexOf('--root')
-const root = argRoot === -1 ? ROOT : resolve(process.argv[argRoot + 1])
+const root = rootFromArgv(ROOT)
 
 const SPEC_FILE = 'docs/spec/02-flows.md'
 const SOURCE_FILE = 'src/shared/card.ts'

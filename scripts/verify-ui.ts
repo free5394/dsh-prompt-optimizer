@@ -18,6 +18,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 
+import { argValue } from './check-lib.mjs'
 import { evaluateConfigEvidence, type ConfigEvidence } from './ui-config-assert.ts'
 import {
   evaluateOptimizeEvidence,
@@ -39,12 +40,6 @@ class Veto extends Error {
 
 function fail(message: string, code = 2): never {
   throw new Veto(code, message)
-}
-
-function argValue(name: string): string | undefined {
-  const prefix = `--${name}=`
-  const hit = process.argv.slice(2).find((one) => one.startsWith(prefix))
-  return hit === undefined ? undefined : hit.slice(prefix.length)
 }
 
 /** 取 HEAD 短 sha 作为证据目录名，方便把证据对回提交。 */

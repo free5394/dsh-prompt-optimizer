@@ -17,14 +17,10 @@
  */
 
 import { readFileSync, readdirSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
+import { repoRootFromHere, rootFromArgv, runMain } from './check-lib.mjs'
 
-const rootArgIndex = process.argv.indexOf('--root')
-const root =
-  rootArgIndex > -1 && process.argv[rootArgIndex + 1]
-    ? resolve(process.cwd(), process.argv[rootArgIndex + 1])
-    : resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const root = rootFromArgv(repoRootFromHere())
 
 function readOrFail(path, label) {
   try {
@@ -134,10 +130,20 @@ function main() {
     join(root, 'scripts', 'quality-probe.mjs'),
     'scripts/quality-probe.mjs',
   )
-  // 只数 `main()` 体内两空格缩进的调用；分支里嵌套的 check 缩进更深，不算一层。
-  const probeCount = [...probeSource.matchAll(/^ {2}check\(/gm)].length
+  // 数「一个检查项」而不是「一行 check(」：quality-probe 里既可能直接调 `check(...)`，
+  // 也可能走 `gate(bin, args, name, verdict)`（内部跑完 bin 再 check）。
+  // 只数 main() 体内两空格缩进的调用：门禁助手自己的 `check` 写在函数体里，
+  // 分支里嵌套的调用缩进更深，两者都不算一层。
+  const mainStart = probeSource.search(/^function main\(\) \{/m)
+  if (mainStart === -1) {
+    console.error('[check-docs-counts] scripts/quality-probe.mjs 里找不到 main() 函数')
+    process.exit(1)
+  }
+  const probeCount = [...probeSource.slice(mainStart).matchAll(/^ {2}(?:check|gate)\(/gm)].length
   if (probeCount === 0) {
-    console.error('[check-docs-counts] scripts/quality-probe.mjs 里找不到任何顶层 check( 调用')
+    console.error(
+      '[check-docs-counts] scripts/quality-probe.mjs 的 main() 里找不到任何顶层 check( / gate( 调用',
+    )
     process.exit(1)
   }
 
@@ -197,9 +203,4 @@ function main() {
   )
 }
 
-try {
-  main()
-} catch (error) {
-  console.error(`[check-docs-counts] 未预期的失败：${error.stack ?? error.message}`)
-  process.exit(1)
-}
+runMain(main, 'check-docs-counts')

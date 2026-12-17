@@ -21,6 +21,7 @@
 import { readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { runMain } from './check-lib.mjs'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const configArgIndex = process.argv.indexOf('--config')
@@ -175,9 +176,4 @@ function main() {
   )
 }
 
-try {
-  main()
-} catch (error) {
-  console.error(`[check-lint-rules] 未预期的失败：${error.stack ?? error.message}`)
-  process.exit(1)
-}
+runMain(main, 'check-lint-rules')

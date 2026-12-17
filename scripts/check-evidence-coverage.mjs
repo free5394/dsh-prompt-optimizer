@@ -16,7 +16,8 @@
  */
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
+import { rootFromArgv } from './check-lib.mjs'
 
 /** 只认成对的探针：`ui-<中段>-probe` 对应同中段的 `-assert` 模块。 */
 const PROBE_PATTERN = /^ui-.+-probe\.mjs$/
@@ -83,8 +84,7 @@ function isJudged(assertSource, leaf) {
 }
 
 function main() {
-  const rootArg = process.argv.indexOf('--root')
-  const root = resolve(rootArg === -1 ? '.' : (process.argv[rootArg + 1] ?? '.'))
+  const root = rootFromArgv('.')
   const scriptsDir = join(root, 'scripts')
   if (!existsSync(scriptsDir)) {
     console.error(`[check-evidence-coverage] 找不到 ${scriptsDir}：检查器自己失效了`)

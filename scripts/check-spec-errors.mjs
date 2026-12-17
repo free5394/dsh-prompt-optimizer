@@ -14,31 +14,10 @@
  * `--root <dir>` 覆盖仓库根，便于 `probe:quality`。
  */
 
-import { readFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
+import { readOrNull, repoRootFromHere, rootFromArgv, runMain, section } from './check-lib.mjs'
 
-const rootArgIndex = process.argv.indexOf('--root')
-const repoRoot =
-  rootArgIndex > -1 && process.argv[rootArgIndex + 1]
-    ? resolve(process.cwd(), process.argv[rootArgIndex + 1])
-    : resolve(dirname(fileURLToPath(import.meta.url)), '..')
-
-function readOrNull(path) {
-  try {
-    return readFileSync(path, 'utf8')
-  } catch {
-    return null
-  }
-}
-
-function section(text, heading) {
-  const start = text.indexOf(heading)
-  if (start < 0) return null
-  const rest = text.slice(start + heading.length)
-  const next = rest.search(/\n##\s/)
-  return next < 0 ? rest : rest.slice(0, next)
-}
+const repoRoot = rootFromArgv(repoRootFromHere())
 
 /** `ERROR_CODES` 的项数。 */
 function errorCodeCount(text) {
@@ -134,9 +113,4 @@ function main() {
   )
 }
 
-try {
-  main()
-} catch (error) {
-  console.error(`[check-spec-errors] 未预期的失败：${error.stack ?? error.message}`)
-  process.exit(1)
-}
+runMain(main, 'check-spec-errors')

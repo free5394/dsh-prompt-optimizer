@@ -25,14 +25,10 @@
  */
 
 import { readdirSync, readFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
+import { rootFromArgv, repoRootFromHere } from './check-lib.mjs'
 
-const rootArgIndex = process.argv.indexOf('--root')
-const repoRoot =
-  rootArgIndex > -1 && process.argv[rootArgIndex + 1]
-    ? resolve(process.cwd(), process.argv[rootArgIndex + 1])
-    : resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const repoRoot = rootFromArgv(repoRootFromHere())
 
 const specDir = join(repoRoot, 'docs', 'spec')
 

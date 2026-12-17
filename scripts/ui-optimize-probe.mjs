@@ -13,10 +13,10 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
 import { normalizeDraftText } from '../src/shared/text.ts'
-import { launchBrowser, readTextTable, requireBaseUrl } from './browser.mjs'
+import { openProbePage, probeDir, readTextTable, requireBaseUrl } from './browser.mjs'
 
 const baseUrl = requireBaseUrl()
-const outDir = resolve(process.argv[3] ?? '.scratch/ui-optimize')
+const outDir = probeDir('.scratch/ui-optimize')
 
 /** 分块 mock SSE 在「首 delta」与「尾 delta」之间的可观测窗口（毫秒），可用 UI_PROBE_RUNNING_HOLD_MS 覆盖。 */
 const RUNNING_HOLD_MS = Number.parseInt(process.env.UI_PROBE_RUNNING_HOLD_MS ?? '', 10) || 1500
@@ -54,13 +54,13 @@ function collapseWhitespace(text) {
   return text.replace(/\s+/g, ' ').trim()
 }
 
-const browser = await launchBrowser()
 // 复制按钮走 navigator.clipboard，需要显式授予读写权限才能回读校验。
-const context = await browser.newContext({
-  viewport: { width: 1280, height: 900 },
-  permissions: ['clipboard-read', 'clipboard-write'],
+const { browser, page, logs } = await openProbePage({
+  contextOptions: {
+    viewport: { width: 1280, height: 900 },
+    permissions: ['clipboard-read', 'clipboard-write'],
+  },
 })
-const page = await context.newPage()
 /**
  * 结果区在流式中是 `pre`、DONE 后是可编辑 `textarea`；`innerText` 读不到 React 写到
  * `value` 属性上的文本，会让「结果为空」伪装成「复制/替换不一致」。统一按可见文本读。
@@ -163,10 +163,7 @@ async function readCrossPhaseFrame() {
 const evidence = {}
 /** DONE「原文」可编辑 textarea 的 computed style（切到原文视图时采，写回 DONE 帧）。 */
 let crossPhaseEditableStyle = null
-const logs = []
 const responses = []
-page.on('console', (message) => logs.push(`${message.type()}: ${message.text()}`))
-page.on('pageerror', (error) => logs.push(`pageerror: ${error.message}`))
 
 if (process.env.UI_PROBE_REAL_MODEL !== '1') {
   // 分块 mock SSE：Playwright 的 route.fulfill 只能一次性回包，拿不到「首 delta 已到、

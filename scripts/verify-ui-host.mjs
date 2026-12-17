@@ -16,6 +16,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { argValue } from './check-lib.mjs'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const logDir = join(repoRoot, '.scratch')
@@ -24,21 +25,13 @@ const hostErrLog = join(logDir, 'verify-ui-host.err.log')
 const dsh = process.env.DSH_CLI ?? 'dsh'
 const WINDOWS = process.platform === 'win32'
 
-function arg(name) {
-  const prefix = `--${name}=`
-  const equal = process.argv.slice(2).find((one) => one.startsWith(prefix))
-  if (equal !== undefined) return equal.slice(prefix.length)
-  const index = process.argv.indexOf(`--${name}`)
-  return index === -1 ? undefined : process.argv[index + 1]
-}
-
 function defaultProfile() {
   const name = basename(repoRoot)
   return name.startsWith('dsh-') ? `po-${name.slice(4)}` : `po-${name}`
 }
 
-const profile = arg('profile') ?? defaultProfile()
-const portArg = arg('port') ?? '3099'
+const profile = argValue('profile') ?? defaultProfile()
+const portArg = argValue('port') ?? '3099'
 const port = Number.parseInt(portArg, 10)
 if (!Number.isInteger(port) || port <= 0 || port > 65535) {
   console.error(`[verify-ui-host] 非法端口：${portArg}`)
