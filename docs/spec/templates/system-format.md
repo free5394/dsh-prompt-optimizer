@@ -13,7 +13,7 @@
 |---|---|
 | 显示名（中 / 英） | 通用优化（带输出格式要求） / Optimization with output format |
 | 说明（中 / 英） | 在基础结构上强制定义输出格式、字段、长度与缺省处理。 / Add a mandatory output format with fields, length, and fallback rules. |
-| 模板形态 | 消息数组（1 条 system + 1 条 user） |
+| 模板形态 | 按语言分组对象 `{ zh: [...], en: [...] }`（每组 1 条 system + 1 条 user） |
 | 适用场景 | 需要稳定机器可读输出、固定字段或固定章节的助手 |
 | 输出形态 | 改写后的系统提示词纯文本，含「输出格式」段 |
 

@@ -13,7 +13,7 @@
 |---|---|
 | 显示名（中 / 英） | 通用迭代 / General iteration |
 | 说明（中 / 英） | 在上一版提示词上按修改要求做增量更新，输出完整新版。 / Apply incremental changes to the previous prompt and return the full new version. |
-| 模板形态 | 消息数组（1 条 system + 1 条 user） |
+| 模板形态 | 按语言分组对象 `{ zh: [...], en: [...] }`（每组 1 条 system + 1 条 user） |
 | 适用场景 | 已有优化结果，需要按意见继续打磨 |
 | 输出形态 | 完整新版提示词纯文本（不是 diff） |
 

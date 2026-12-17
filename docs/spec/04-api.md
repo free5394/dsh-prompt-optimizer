@@ -1,7 +1,7 @@
 # 04 接口契约
 
 > 状态：draft
-> 最后更新：2026-12-04
+> 最后更新：2026-12-17
 > 上游依赖：`02-flows.md`、`03-data-model.md`
 
 本文件定义插件对 Client 暴露的 HTTP 接口、对模型暴露的工具契约、宿主配置结构，以及与宿主版本绑定的包清单契约。字段名、错误码以本文件为准；`03-data-model.md` 只定义数据结构，不重复路由语义。
@@ -84,10 +84,10 @@
 
 ### 3.3 失败
 
-| 场景       | HTTP     | 响应体                                                    |
-| ---------- | -------- | --------------------------------------------------------- |
-| 鉴权失败   | 宿主决定 | 宿主原生响应                                              |
-| 未预期异常 | `500`    | `{ "code": "E_INTERNAL", "message": "模板列表读取失败" }` |
+| 场景       | HTTP     | 响应体                                                          |
+| ---------- | -------- | --------------------------------------------------------------- |
+| 鉴权失败   | 宿主决定 | 宿主原生响应                                                    |
+| 未预期异常 | 宿主决定 | 异常冒泡宿主（`templatesHandler` 不捕获异常，不返回统一错误体） |
 
 ## 4. POST /optimize
 
@@ -125,7 +125,7 @@ Connection: keep-alive
 X-Accel-Buffering: no
 ```
 
-**帧格式**：每条消息为 `event: <name>` + `data: <json>` + 空行；`data` 为单行 JSON（不换行、不缩进）。单帧 `data` ≤ 64 KiB，超限不截断：终止流并下发 `error`（`E_MODEL_FAILED`，`retryable=true`），已收内容按失败处理丢弃（`07-security-nfr.md` §3）。
+**帧格式**：每条消息为 `event: <name>` + `data: <json>` + 空行；`data` 为单行 JSON（不换行、不缩进）。单帧**整帧**（`event:` 行 + `data` 行 + 尾空行）≤ 64 KiB，超限不截断：终止流并下发 `error`（`E_MODEL_FAILED`，`retryable=true`），已收内容按失败处理丢弃（`07-security-nfr.md` §3）。
 
 | 事件    | 触发时机                     | `data` 结构                                                                |
 | ------- | ---------------------------- | -------------------------------------------------------------------------- |
@@ -163,12 +163,12 @@ X-Accel-Buffering: no
 ### 4.4 服务端处理顺序
 
 1. `requestRejection(req)` 鉴权。
-2. 校验 `Content-Type: application/json`；不匹配 → `E_BAD_REQUEST`（CSRF 约束之一，先于读体）。
-3. 读取并解析 JSON；非法 JSON → `E_BAD_REQUEST`。
-4. 校验字段类型、枚举、长度；`prompt` 超限 → `E_TOO_LONG`；`direction` 超限 → `E_BAD_REQUEST`。
-5. 解析模板：内置 → 用户目录；找不到 → `E_BAD_REQUEST`；显式 `templateId` 的 `mode` 不匹配 → `E_BAD_REQUEST`；默认模板不匹配 → 按 §4.1 回退。
-6. 解析模型：`modelOverride` 非空则按 `provider/model` 解析，否则用 `ctx.agentDefaultModel.currentSelection()`；`E_NO_MODEL` 有三种触发：「宿主没有可用的 llm 服务」（`ctx.llm` 缺失）、「未配置可用模型」（解析不出模型路由）、「配置的模型不可用」（`modelOverride` 指向的模型校验抛错）。
-7. 渲染消息数组（`05-templates.md` §4），写入 SSE 头，发 `start`。
+2. 校验 `Content-Type: application/json`；不匹配 → `E_BAD_REQUEST`（CSRF 约束之一，先于读体；**仅 `POST /optimize` 有此校验**，`GET /templates` 与 `POST /reload` 不带请求体）。
+3. 读取并解析 JSON；请求体超过 256 KiB → `E_BAD_REQUEST`；非法 JSON → `E_BAD_REQUEST`。
+4. 校验字段类型、枚举、长度；`prompt` 按 `trim()` 后的**码点数**超过 `maxInputChars` → `E_TOO_LONG`；`direction` 按 `trim()` 后的**码点数**超过 500 → `E_BAD_REQUEST`。
+5. 解析模板并渲染消息（内置 → 用户目录）：找不到或 `mode` 不匹配 → `E_BAD_REQUEST`；默认模板不匹配 → 按 §4.1 回退。渲染后消息总字节超过 128 KiB → `E_TOO_LONG`。
+6. 解析模型：`modelOverride` 非空则按 `provider/model` 解析，否则用 `ctx.agentDefaultModel.currentSelection()`；`E_NO_MODEL` 有三种触发：「宿主没有可用的 llm 服务」（`ctx.llm` 缺失）、「未配置可用模型」（解析不出模型路由）、「配置的模型不可用」（`modelOverride` 指向的模型校验抛错——**仅当宿主暴露 `llm.resolveModelInfo` 时才做这项校验**，否则跳过）。
+7. 写入 SSE 头，发 `start`。
 8. `ctx.llm.stream(...)` 逐段发 `delta`；累计文本。
 9. 结束发 `done`；异常按 §6 映射后发 `error`。
 
@@ -202,7 +202,7 @@ X-Accel-Buffering: no
 统一错误体：
 
 ```jsonc
-{ "code": "E_TOO_LONG", "message": "内容超出 20000 字符上限", "requestId": "req_..." }
+{ "code": "E_TOO_LONG", "message": "内容超出 20000 字符上限", "requestId": "req_..." }  // `requestId` 可选
 ```
 
 | 错误码           | HTTP  | 触发条件                                                                                       | 可原样重发                  | 客户端文案键          |
@@ -210,12 +210,12 @@ X-Accel-Buffering: no
 | `E_BAD_REQUEST`  | `400` | JSON 非法、字段缺失/类型错误、枚举越界、模板不存在                                             | 否                          | `error.badRequest`    |
 | `E_AUTH`         | `403` | 宿主 `requestRejection` 判定会话无效（原样返回宿主状态码，不带统一错误体；客户端按状态码映射） | 否（刷新页面）              | `error.auth`          |
 | `E_NO_MODEL`     | `409` | 无可用模型，或 `modelOverride` 指向不可用模型                                                  | 否（去设置）                | `error.noModel`       |
-| `E_TOO_LONG`     | `413` | `prompt` 字符数超过 `maxInputChars`                                                            | 否                          | `error.tooLong`       |
+| `E_TOO_LONG`     | `413` | `prompt` 按 `trim()` 后的码点数超过 `maxInputChars`，或渲染后消息总字节超过 128 KiB            | 否                          | `error.tooLong`       |
 | `E_ABORTED`      | `499` | 客户端主动停止或断开                                                                           | —（非错误，用户可重新开始） | —（静默丢弃，不展示） |
 | `E_MODEL_FAILED` | `502` | 模型调用失败、流中断、上游 4xx/5xx                                                             | 是（原样重发）              | `error.modelFailed`   |
 | `E_INTERNAL`     | `500` | 插件内部未预期异常（兜底，不属于六类用户错误）                                                 | 是                          | `error.internal`      |
 
-**错误优先级**：鉴权 > 参数 > 长度 > 模板/模型解析 > 模型调用。一次请求只返回第一个命中的错误。
+**错误优先级**：鉴权 > 参数 > 长度 > 模板解析与渲染 > 模型解析 > 模型调用。一次请求只返回第一个命中的错误。
 
 **码表之外的状态**：`405`（方法不允许）与 `503`（宿主鉴权能力不可用）仍返回统一错误体，但状态码取协议语义、不套用上表——前者用 `E_BAD_REQUEST` 表示请求本身不可处理，后者用 `E_INTERNAL` 表示插件依赖缺失。
 
@@ -371,7 +371,7 @@ const base = '/dsh-prompt-optimizer'
 
 async function listTemplates(): Promise<TemplateList> {
   const res = await fetch(`${base}/templates`, { credentials: 'same-origin' })
-  if (!res.ok) throw await toApiError(res)
+  if (!res.ok) throw await toFailure(res)
   return res.json()
 }
 
@@ -382,13 +382,13 @@ async function optimize(req: OptimizeRequest, signal: AbortSignal, on: StreamHan
     body: JSON.stringify(req),
     signal,
   })
-  if (!res.ok) throw await toApiError(res)
+  if (!res.ok) throw await toFailure(res)
   if (!req.stream) { const body = await res.json(); on.done(body); return }
   await readSse(res.body!, on)   // 按 §4.2 解析 event/data
 }
 ```
 
-`toApiError` 读取统一错误体并映射为卡片错误：已有完整优化组时停留 `DONE` 并显示错误横幅，无任何完整组时才进入 `ERROR`。网络层异常（`fetch` 拒绝，无响应体）不经过 `toApiError`，直接冒泡到组件错误边界；`E_MODEL_FAILED` 只覆盖 HTTP 非 2xx 与 SSE 解析失败两类。
+`toFailure` 读取统一错误体并映射为卡片错误：已有完整优化组时停留 `DONE` 并显示错误横幅，无任何完整组时才进入 `ERROR`。网络层异常（`fetch` 拒绝，无响应体）不经过 `toApiError`，直接冒泡到组件错误边界；`E_MODEL_FAILED` 只覆盖 HTTP 非 2xx 与 SSE 解析失败两类。
 
 ## 12. 与其他文档的关系
 

@@ -13,7 +13,7 @@
 |---|---|
 | 显示名（中 / 英） | 基础结构优化 / Basic system prompt |
 | 说明（中 / 英） | 把原文改写为「角色 / 能力 / 规则 / 工作流程 / 初始化」五段式系统提示词。 / Rewrite into a five-part system prompt: role, capabilities, rules, workflow, initialization. |
-| 模板形态 | 消息数组（1 条 system + 1 条 user） |
+| 模板形态 | 按语言分组对象 `{ zh: [...], en: [...] }`（每组 1 条 system + 1 条 user） |
 | 适用场景 | 为对话助手、Agent 编写基础 system prompt |
 | 输出形态 | 改写后的系统提示词纯文本 |
 

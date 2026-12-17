@@ -13,7 +13,7 @@
 |---|---|
 | 显示名（中 / 英） | 步骤化规划 / Step-by-step planning |
 | 说明（中 / 英） | 把模糊需求改写为含前置条件、步骤、验收与回退的执行说明。 / Turn a vague request into an executable plan with prerequisites, steps, acceptance, and rollback. |
-| 模板形态 | 消息数组（1 条 system + 1 条 user） |
+| 模板形态 | 按语言分组对象 `{ zh: [...], en: [...] }`（每组 1 条 system + 1 条 user） |
 | 适用场景 | 多步骤任务、需要明确交付物与验收口径的提示词 |
 | 输出形态 | 固定五段 Markdown |
 

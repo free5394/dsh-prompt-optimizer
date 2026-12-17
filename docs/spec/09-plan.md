@@ -1,7 +1,7 @@
 # 09 实施计划
 
 > 状态：draft
-> 最后更新：2026-12-05
+> 最后更新：2026-12-17
 > 上游依赖：`04-api.md`、`05-templates.md`、`06-ui.md`、`07-security-nfr.md`、`08-acceptance.md`
 
 本文件把规格拆成可执行任务，给出里程碑、依赖、预估、风险与编码启动条件。编码已在 `src/` 落地；本文件用于任务与里程碑追溯，不再作为启动闸门。
@@ -73,26 +73,26 @@
 
 ### M5 客户端
 
-> 实现落位说明：状态机（含优化组、版本链、继续优化、历史恢复、`armCountdown`）并入 `src/shared/card.ts`；倒计时展示与卡片界面（模板选择、原始提示词折叠、结果编辑、上下对照、版本条、继续优化设置界面、历史优化区）并入 `src/client/Card.tsx`；组件级错误边界在 `src/client/ErrorBoundary.tsx`；i18n 在 `src/client/locale.ts`；SSE 解析在 `src/shared/sse.ts`。T-28/T-43/T-44 的产出未单独拆文件、内联在 `src/client/Card.tsx`；T-34 的 ErrorBoundary 已建，非流式回退在 `src/client/api.ts` 按 content-type 判断，自动重试未做（失败只标 `retryable`，由界面的「重试」按钮发起）。
+> 实现落位说明：状态机（含优化组、版本链、继续优化、历史恢复、`armCountdown`）并入 `src/shared/card.ts`；倒计时展示与卡片界面（模板选择、原始提示词折叠、结果编辑、上下对照、版本条、继续优化设置界面、历史优化区）并入 `src/client/Card.tsx`；组件级错误边界在 `src/client/ErrorBoundary.tsx`；i18n 在 `src/client/locale.ts`；SSE 解析在 `src/shared/sse.ts`。T-28/T-43/T-44 的产出未单独拆文件、内联在 `src/client/Card.tsx`；T-34 的 ErrorBoundary 已建，非流式回退在 `src/client/api.ts` 按 content-type 判断，自动重试未做（失败只标 `retryable`，界面没有「重试」按钮，由用户自行再次点「开始优化」）。
 
-| 编号 | 任务                                                                                                                | 依赖                 | 产出                                                                       | 预估 |
-| ---- | ------------------------------------------------------------------------------------------------------------------- | -------------------- | -------------------------------------------------------------------------- | ---- |
-| T-24 | Client 入口：注册 `conversation.input.left` 槽位组件，确认 bundle 由宿主注入                                        | T-05                 | `src/client/index.tsx`                                                     | 0.5  |
-| T-25 | 入口按钮：图标、`aria-label`、Tooltip、`phase !== 'plain'` 禁用                                                     | T-24                 | `src/client/EntryButton.tsx`                                               | 0.25 |
-| T-26 | 卡片容器：portal、定位、遮罩、焦点管理                                                                              | T-25                 | `src/client/Card.tsx`                                                      | 0.5  |
-| T-27 | 状态机：8 态迁移、`draftRev` 快照、优化组/版本链/`pendingRun` 不变量、清理副作用                                    | T-26                 | `src/shared/card.ts`                                                       | 0.75 |
-| T-28 | 倒计时：时间戳计算、停止、后台节流                                                                                  | T-27                 | `src/client/Card.tsx`（倒计时内联）                                        | 0.25 |
-| T-29 | SSE 客户端：`fetch` + `ReadableStream` 解析、AbortController                                                        | T-27                 | `src/shared/sse.ts`、`src/client/api.ts`                                   | 0.5  |
-| T-30 | 上下结果区（原文只读可折叠默认折叠 + 当前显示版本可编辑）+ 版本条（≥2 才显示）+ 右下角动作行 + 复制                 | T-29                 | `src/client/Card.tsx`                                                      | 0.75 |
-| T-31 | 替换：`setDraft`、`draftRev` 校验、已替换回显                                                                       | T-30                 | `src/client/Card.tsx`                                                      | 0.25 |
-| T-32 | 模板选择器 + 空输入 toast（常驻方向输入已移除，2026-12-07）                                                         | T-26                 | `src/client/Card.tsx`                                                      | 0.5  |
-| T-33 | i18n：locale 加载、键校验、语言切换                                                                                 | T-24                 | `src/client/locale.ts`                                                     | 0.25 |
-| T-34 | 错误边界与降级：组件级 ErrorBoundary、HTTP 失败重试、非流式回退                                                     | T-29                 | `src/client/ErrorBoundary.tsx`                                             | 0.25 |
-| T-35 | 客户端测试：状态机、倒计时、SSE 解析、替换确认、版本/历史/继续优化                                                  | T-27–T-31、T-42–T-44 | `test/card.test.ts`、`test/card-render.test.ts`、`test/client-api.test.ts` | 1    |
-| T-42 | 优化组与版本链：新建组、组内追加版本、版本切换、关闭清理                                                            | T-27                 | `src/shared/card.ts`                                                       | 0.5  |
-| T-43 | 继续优化设置界面：portal、基于版本预览、方向校验、单项迭代模板下拉、底部仅【提交】、【提交】与标题旁 X 的焦点与键盘 | T-26、T-42           | `src/client/Card.tsx`（继续优化模态框内联）                                | 0.5  |
-| T-44 | 历史优化区：默认折叠、时间倒序、历史组结果只读+右下角复制/替换+右侧恢复为当前（无继续优化）、当前组换入历史         | T-42                 | `src/client/Card.tsx`（历史区内联）                                        | 0.5  |
-| T-45 | 补充测试：继续优化、版本切换、历史恢复/只读、结果就地编辑、空输入 toast、DONE 控件只影响下次                        | T-42–T-44            | `test/card.test.ts`                                                        | 0.5  |
+| 编号 | 任务                                                                                                                              | 依赖                 | 产出                                                                       | 预估 |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------- | -------------------- | -------------------------------------------------------------------------- | ---- |
+| T-24 | Client 入口：注册 `conversation.input.left` 槽位组件，确认 bundle 由宿主注入                                                      | T-05                 | `src/client/index.tsx`                                                     | 0.5  |
+| T-25 | 入口按钮：图标、`aria-label`、Tooltip、`phase !== 'plain'` 禁用                                                                   | T-24                 | `src/client/EntryButton.tsx`                                               | 0.25 |
+| T-26 | 卡片容器：portal、定位、遮罩、焦点管理                                                                                            | T-25                 | `src/client/Card.tsx`                                                      | 0.5  |
+| T-27 | 状态机：7 相位迁移、`draftRev` 快照、优化组/版本链/`pendingRun` 不变量、清理副作用                                                | T-26                 | `src/shared/card.ts`                                                       | 0.75 |
+| T-28 | 倒计时：时间戳计算、停止、后台节流                                                                                                | T-27                 | `src/client/Card.tsx`（倒计时内联）                                        | 0.25 |
+| T-29 | SSE 客户端：`fetch` + `ReadableStream` 解析、AbortController                                                                      | T-27                 | `src/shared/sse.ts`、`src/client/api.ts`                                   | 0.5  |
+| T-30 | 上下结果区（原文只读可折叠默认折叠 + 当前显示版本可编辑）+ 版本条（始终显示）+ 右下角动作行 + 复制                                | T-29                 | `src/client/Card.tsx`                                                      | 0.75 |
+| T-31 | 替换：`setDraft`、`draftRev` 校验、已替换回显                                                                                     | T-30                 | `src/client/Card.tsx`                                                      | 0.25 |
+| T-32 | 模板选择器 + 空输入 toast（常驻方向输入已移除，2026-12-07）                                                                       | T-26                 | `src/client/Card.tsx`                                                      | 0.5  |
+| T-33 | i18n：locale 加载、键校验、语言切换                                                                                               | T-24                 | `src/client/locale.ts`                                                     | 0.25 |
+| T-34 | 错误边界与降级：组件级 ErrorBoundary、非流式回退（按 content-type 判定，无自动重试）                                              | T-29                 | `src/client/ErrorBoundary.tsx`                                             | 0.25 |
+| T-35 | 客户端测试：状态机、倒计时、SSE 解析、替换确认、版本/历史/继续优化                                                                | T-27–T-31、T-42–T-44 | `test/card.test.ts`、`test/card-render.test.ts`、`test/client-api.test.ts` | 1    |
+| T-42 | 优化组与版本链：新建组、组内追加版本、版本切换、关闭清理                                                                          | T-27                 | `src/shared/card.ts`                                                       | 0.5  |
+| T-43 | 继续优化设置界面：portal、基准版本（不提供只读预览）、方向校验、单项迭代模板下拉、底部仅【提交】、【提交】与标题旁 X 的焦点与键盘 | T-26、T-42           | `src/client/Card.tsx`（继续优化模态框内联）                                | 0.5  |
+| T-44 | 历史优化区：默认折叠、时间倒序、历史组结果只读+右下角复制/替换+右侧恢复为当前（无继续优化）、当前组换入历史                       | T-42                 | `src/client/Card.tsx`（历史区内联）                                        | 0.5  |
+| T-45 | 补充测试：继续优化、版本切换、历史恢复/只读、结果就地编辑、空输入 toast、DONE 控件只影响下次                                      | T-42–T-44            | `test/card.test.ts`                                                        | 0.5  |
 
 ### M6 集成验收
 
@@ -101,7 +101,7 @@
 | T-36 | 构建与体积：`pnpm run build`、统计 `dist/` ≤ 200 KB、检查 external  | T-35 | 构建报告 | 0.25 |
 | T-37 | 安装到测试 profile：`plugin_manager install_bundle`、重启、入口可见 | T-36 | 安装记录 | 0.5  |
 | T-38 | 兼容性矩阵：0.2.2-rc.5 必测；后续 rc 版本记录差异                   | T-37 | 兼容性表 | 0.25 |
-| T-39 | 手工验收：执行 `08-acceptance.md` §4 的 10 条冒烟                   | T-37 | 验收记录 | 0.5  |
+| T-39 | 手工验收：执行 `08-acceptance.md` §4 的 13 条冒烟                   | T-37 | 验收记录 | 0.5  |
 
 ### M7 文档发布
 
@@ -113,7 +113,7 @@
 ## 3. 关键路径
 
 ```
-T-01 → T-02 → T-04 → T-05 → T-08 → T-10 → T-11 → T-13 → T-17 → T-18 → T-22 → T-24 → T-26 → T-27 → T-29 → T-30 → T-35 → T-36 → T-37 → T-39 → T-41
+T-01 → T-02 → T-04 → T-05 → T-08 → T-10 → T-11 → T-13 → T-17 → T-18 → T-22 → T-24 → T-26 → T-27 → T-28 → T-29 → T-30 → T-31 → T-35 → T-36 → T-37 → T-39 → T-40 → T-41
 ```
 
 `T-42 → T-44 → T-35` 与 `T-42 → T-43 → T-35` 是 T-27 之后的并行分支，不改变最长链。最长链为 M2 模板层与 M5 客户端（版本链、继续优化、历史）；M3 可与 M2 后半段并行，M4 依赖 M3 完成。
@@ -127,7 +127,7 @@ T-01 → T-02 → T-04 → T-05 → T-08 → T-10 → T-11 → T-13 → T-17 →
 | R-03 | `webServer.register` 的 exact 路由行为与文档不符         | 中   | 路由 404        | T-03 阶段先做 spike；必要时改用前缀路由 + 自行匹配                                                                              |
 | R-04 | `conversation.input.left` 的 `inputActions` 未按预期注入 | 中   | 无法读草稿/替换 | 退化为「粘贴输入 + 只复制」，登记 OQ-04                                                                                         |
 | R-05 | `setDraft` 清空引用 chip 引发用户不满                    | 中   | 体验问题        | 替换前在确认框说明；必要时只保留复制                                                                                            |
-| R-06 | SSE 被反向代理缓冲                                       | 低   | 流式变一次性    | 设置 `X-Accel-Buffering: no`；失败自动退 `stream=false`                                                                         |
+| R-06 | SSE 被反向代理缓冲                                       | 低   | 流式变一次性    | 设置 `X-Accel-Buffering: no`；本期不实现「失败自动退 `stream=false`」（见 `07-security-nfr.md` §8）                             |
 | R-07 | 工具 JSON Schema 与宿主校验器不兼容                      | 中   | 工具不可用      | 参照 `defineTool` 样例类型；T-03 阶段验证                                                                                       |
 | R-08 | 体积超 200 KB                                            | 低   | 不满足 NFR-10   | 零依赖 + tree-shaking；图标内联；按需引入                                                                                       |
 | R-09 | 模型首字延迟波动大                                       | 中   | NFR-02 不达标   | 记录实测值；在文档说明为环境相关指标                                                                                            |
@@ -135,16 +135,16 @@ T-01 → T-02 → T-04 → T-05 → T-08 → T-10 → T-11 → T-13 → T-17 →
 
 ## 5. 编码启动条件
 
-以下条件为进入编码阶段的历史闸门，现已全部满足（编码已落地），保留用于追溯：
+以下条件为进入编码阶段的历史闸门，编码已落地，保留用于追溯。除第 2 条外均已满足：
 
 1. 用户明确下达「开始编写代码」或等价指令。
-2. `docs/spec/` 全部文档状态由 `draft` 改为 `approved`（用户逐份确认或一次性确认）。
+2. `docs/spec/` 全部文档状态由 `draft` 改为 `approved`（用户逐份确认或一次性确认）——**尚未满足**：`docs/spec/` 下 13 份规格与 `templates/` 下 7 份模板的页眉状态当前仍为 `draft`。
 3. `11-open-questions.md` 中 OQ-02、OQ-03、OQ-04 已完成运行时 spike 验证，结论写入文档。
 4. 沙箱权限方案确定（T-01 完成）。
 5. TypeScript 7 可用性确认（T-02 已完成，结论见 ADR-009），或用户同意回退 TypeScript 5。
 6. 7 个模板正文通过人工审阅（中英对照、无 AGPL 雷同）。
 
-以上条件已全部满足；后续变更按 §7 分支与提交纪律执行。
+以上条件除第 2 条外均已满足；后续变更按 §7 分支与提交纪律执行。
 
 ## 6. 完成定义（DoD）
 
@@ -163,6 +163,8 @@ T-01 → T-02 → T-04 → T-05 → T-08 → T-10 → T-11 → T-13 → T-17 →
 - `dist/` ≤ 200 KB，`pnpm pack` 内容符合 `files` 白名单。
 - `README.md` 含安装、配置、模板编写、卸载说明。
 - `CHANGELOG.md` 记录首版变更。
+
+> 发布产物尚未落地：根 `README.md` 目前只有 8 行、无上述章节，`CHANGELOG.md` 与发布清单也不存在。产出这些文件超出 `docs/spec/` 范围，需另行授权。
 
 ## 7. 版本与分支
 
