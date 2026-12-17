@@ -1,7 +1,7 @@
 # 11 未定项与假设台账
 
 > 状态：draft
-> 最后更新：2026-12-07
+> 最后更新：2026-12-17
 > 上游依赖：`00-overview.md`、`01-requirements.md`、`docs/requirements.md`（需求基准）
 
 ## 1. 未定项
