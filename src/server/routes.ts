@@ -34,12 +34,10 @@ import {
 } from './pipeline.ts'
 import { pickLanguage } from './templates.ts'
 
-/** 路由依赖；由插件入口注入。 */
+/** 路由依赖；由插件入口注入。鉴权由宿主 WebServer 在进入 handler 前完成。 */
 export interface RouteDeps extends OptimizeDeps {
   /** 插件版本，`GET /templates` 的 `version` 字段。 */
   version: string
-  /** 同源鉴权；返回 401/403 时直接结束响应，503 表示鉴权能力不可用。 */
-  reject(req: IncomingMessage): 401 | 403 | 503 | undefined
 }
 
 /** SSE `keep-alive` 注释间隔。 */
@@ -55,8 +53,7 @@ const MAX_SSE_FRAME_BYTES = 64 * 1024
 const JSON_CONTENT_TYPE = /^application\/json\b/i
 
 /**
- * 统一错误响应；状态码默认取自共享码表，鉴权等动态状态可由调用方覆盖。
- * 鉴权拒绝例外：按宿主约定原样 `writeHead(rejection)` 后结束，不写响应体。
+ * 统一错误响应；状态码默认取自共享码表。
  */
 function sendError(
   res: ServerResponse,
@@ -77,27 +74,11 @@ function sendError(
 }
 
 /**
- * 鉴权与方法检查；返回 true 表示响应已结束。三个 handler 共用同一段前置。
+ * 方法检查；返回 true 表示响应已结束。三个 handler 共用同一段前置。
  *
- * 鉴权拒绝按宿主约定原样 `writeHead(rejection)` 后结束，不写响应体；
- * 503 表示鉴权能力不可用，走统一错误体。
+ * 鉴权已由宿主 WebServer 在路由层（`auth: 'required'`）完成，这里不再自检。
  */
-function preflight(
-  deps: RouteDeps,
-  req: IncomingMessage,
-  res: ServerResponse,
-  method: 'GET' | 'POST',
-): boolean {
-  const rejection = deps.reject(req)
-  if (rejection === 503) {
-    sendError(res, 'E_INTERNAL', '鉴权能力不可用', { status: 503 })
-    return true
-  }
-  if (rejection !== undefined) {
-    res.writeHead(rejection, { 'cache-control': 'no-store' })
-    res.end()
-    return true
-  }
+function preflight(req: IncomingMessage, res: ServerResponse, method: 'GET' | 'POST'): boolean {
   if (req.method !== method) {
     sendError(res, 'E_BAD_REQUEST', `只接受 ${method}`, {
       status: 405,
@@ -147,7 +128,7 @@ function readBody(req: IncomingMessage): Promise<Buffer | undefined> {
 /** `GET /templates`：返回清单，不含正文。 */
 export function templatesHandler(deps: RouteDeps) {
   return (req: IncomingMessage, res: ServerResponse): void => {
-    if (preflight(deps, req, res, 'GET')) return
+    if (preflight(req, res, 'GET')) return
     const snapshot = deps.templates().snapshot()
     const body: TemplatesResponse = {
       version: deps.version,
@@ -162,7 +143,7 @@ export function templatesHandler(deps: RouteDeps) {
 /** `POST /reload`：强制重扫用户模板目录，幂等。 */
 export function reloadHandler(deps: RouteDeps) {
   return (req: IncomingMessage, res: ServerResponse): void => {
-    if (preflight(deps, req, res, 'POST')) return
+    if (preflight(req, res, 'POST')) return
     const { count, errors } = deps.templates().reload()
     const body: ReloadResponse = { reloaded: true, count, errors }
     sendJson(res, 200, body)
@@ -185,7 +166,7 @@ async function handleOptimize(
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<void> {
-  if (preflight(deps, req, res, 'POST')) return
+  if (preflight(req, res, 'POST')) return
 
   // 先定一个请求 id：参数与 JSON 阶段的失败也能带上它，便于和日志对齐。
   let requestId = createRequestId()

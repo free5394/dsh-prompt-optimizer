@@ -76,13 +76,7 @@ export function runServerProbes(input: ServerProbeInput): ProbeResult[] {
   const results: ProbeResult[] = []
 
   methodProbe(results, 'webServer.register', 'webServer', input.webServer, 'register')
-  methodProbe(
-    results,
-    'connection.requestRejection',
-    'connection',
-    input.connection,
-    'requestRejection',
-  )
+  methodProbe(results, 'connection.admit', 'connection', input.connection, 'admit')
   methodProbe(results, 'llm.stream', 'llm', input.llm, 'stream')
 
   results.push(

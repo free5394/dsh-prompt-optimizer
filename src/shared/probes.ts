@@ -14,7 +14,7 @@ export type ProbeStatus = 'pass' | 'fail' | 'unknown' | 'skipped'
  */
 export const PROBE_TITLES = {
   'webServer.register': 'webServer.register 路由注册',
-  'connection.requestRejection': 'connection.requestRejection 鉴权',
+  'connection.admit': 'connection.admit 鉴权准入',
   'llm.stream': 'llm.stream 流式调用',
   llmModels: 'llmModels 服务',
   'agentDefaultModel.currentSelection': 'agentDefaultModel.currentSelection',
