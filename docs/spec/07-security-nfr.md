@@ -28,7 +28,7 @@
 | CSRF     | 三重约束：`SameSite=Strict` cookie + **仅 `POST /optimize` 校验 `application/json` 请求体**（`GET /templates`、`POST /reload` 无请求体，不校验）+ 不返回 CORS 头；跨源表单无法构造 JSON 请求                                       |
 | 方法限制 | 对外：仅 `GET /dsh-prompt-optimizer/templates`、`POST /dsh-prompt-optimizer/optimize`、`POST /dsh-prompt-optimizer/reload`；探针：仅 `GET /dsh-prompt-optimizer/probe`、`GET /dsh-prompt-optimizer/probe/stream`；其余方法 405     |
 | 路径     | 5 条路由均为 `kind: 'exact'`（3 条对外 + 2 条只读探针），不接受通配或前缀匹配，避免误接管宿主其他路径                                                                                                                              |
-| 错误信息 | 鉴权失败不区分「无 cookie」与「cookie 失效」，统一文案，避免探测                                                                                                                                                                   |
+| 错误信息 | 鉴权失败由宿主 WebServer 在准入阶段返回原生响应（401/403/503 空体或宿主文本），插件不产出、也不控制其文案；插件自身的 405 仍用统一错误体                                                                                           |
 
 **假设 OQ-02（2026-12-19 修订）**：宿主 WebServer 的 `auth: 'required'` 准入在插件路由上可用，行为与官方插件一致（`dsh-host-open-in-app` 同样依赖该选项）。**插件按 fail-closed 依赖宿主**：宿主准入判定失败时请求在进入 handler 前即被拒绝，插件不降级到「校验同源 `Origin`/`Referer` 头 + 宿主 cookie 存在性」——该退化链本期未实现（理由见 §8）。`connection` 不再参与鉴权，只保留 `admit` 句柄供探针 `connection.admit` 核对存在性。假设本身的状态仍记在 `11-open-questions.md`。
 
