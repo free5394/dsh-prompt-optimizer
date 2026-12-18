@@ -80,42 +80,35 @@ export const PROBE_STREAM_PATH = '/dsh-prompt-optimizer/probe/stream'
 /** 配置类型与 {@link PromptOptimizerConfig} 同形；单独声明便于宿主生成表单。 */
 export type Config = PromptOptimizerConfig
 
+/** 给一项 schema 补齐默认值、描述与 volatile 包装。 */
+function describe<T>(schema: Schemastery<any, T, any>, defaultValue: T, description: string) {
+  return schema.default(defaultValue).description(description).volatile()
+}
+
 /** 六项配置的 schemastery 描述；默认值来自共享常量。 */
 export const Config = z.object({
-  defaultTemplateId: z
-    .string()
-    .default(CONFIG_DEFAULTS.defaultTemplateId)
-    .description('新建优化组时预选的模板 id')
-    .volatile(),
-  templateDir: z
-    .string()
-    .default(CONFIG_DEFAULTS.templateDir)
-    .description('用户模板目录；~ 在读取时展开')
-    .volatile(),
-  maxInputChars: z
-    .natural()
-    .min(1000)
-    .max(200_000)
-    .default(CONFIG_DEFAULTS.maxInputChars)
-    .description('单次优化的草稿长度上限（字符）')
-    .volatile(),
-  stream: z
-    .boolean()
-    .default(CONFIG_DEFAULTS.stream)
-    .description('是否默认使用 SSE 流式返回')
-    .volatile(),
-  modelOverride: z
-    .union([z.string(), z.const(null)])
-    .default(CONFIG_DEFAULTS.modelOverride)
-    .description('固定模型选择；null 表示跟随 agentDefaultModel')
-    .volatile(),
-  countdownSeconds: z
-    .natural()
-    .min(0)
-    .max(60)
-    .default(CONFIG_DEFAULTS.countdownSeconds)
-    .description('首次打开卡片时的倒计时秒数')
-    .volatile(),
+  defaultTemplateId: describe(
+    z.string(),
+    CONFIG_DEFAULTS.defaultTemplateId,
+    '新建优化组时预选的模板 id',
+  ),
+  templateDir: describe(z.string(), CONFIG_DEFAULTS.templateDir, '用户模板目录；~ 在读取时展开'),
+  maxInputChars: describe(
+    z.natural().min(1000).max(200_000),
+    CONFIG_DEFAULTS.maxInputChars,
+    '单次优化的草稿长度上限（字符）',
+  ),
+  stream: describe(z.boolean(), CONFIG_DEFAULTS.stream, '是否默认使用 SSE 流式返回'),
+  modelOverride: describe(
+    z.union([z.string(), z.const(null)]),
+    CONFIG_DEFAULTS.modelOverride,
+    '固定模型选择；null 表示跟随 agentDefaultModel',
+  ),
+  countdownSeconds: describe(
+    z.natural().min(0).max(60),
+    CONFIG_DEFAULTS.countdownSeconds,
+    '首次打开卡片时的倒计时秒数',
+  ),
 })
 
 /** 从 Context 读取服务；服务未加载时返回 undefined。 */

@@ -146,8 +146,7 @@ export function selectedVersion(state: CardState): ResultVersion | undefined {
 
 /** 当前组序号（1 起）；没有当前组时为 0。 */
 export function activeGroupNumber(state: CardState): number {
-  const index = state.groups.findIndex((item) => item.id === state.activeGroupId)
-  return index < 0 ? 0 : index + 1
+  return state.groups.findIndex((item) => item.id === state.activeGroupId) + 1 || 0
 }
 
 /**
@@ -276,12 +275,7 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
       if (current === undefined) return state
       if (!current.versions.some((item) => item.id === event.versionId)) return state
       if (current.selectedVersionId === event.versionId) return state
-      return {
-        ...state,
-        groups: state.groups.map((group) =>
-          group.id === current.id ? { ...group, selectedVersionId: event.versionId } : group,
-        ),
-      }
+      return selectVersion(state, current.id, event.versionId)
     }
     case 'edit': {
       // 仅 DONE：把当前组选中版本的文本就地覆盖并标记 edited；不重发请求、不改版本号/相位。
@@ -315,20 +309,11 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
       if (versionId !== undefined && !target.versions.some((item) => item.id === versionId)) {
         return state
       }
-      return {
-        ...state,
-        phase: 'done',
-        activeGroupId: target.id,
-        errorCode: undefined,
-        stopped: undefined,
-        streamBuffer: '',
-        groups:
-          versionId === undefined
-            ? state.groups
-            : state.groups.map((group) =>
-                group.id === target.id ? { ...group, selectedVersionId: versionId } : group,
-              ),
-      }
+      return selectVersion(
+        { ...state, errorCode: undefined, stopped: undefined, streamBuffer: '' },
+        target.id,
+        versionId,
+      )
     }
     case 'armCountdown':
       // 只在 READY 阶段布防；已进入其它相位时忽略，避免重复布防。
@@ -393,22 +378,26 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
 }
 
 /** 回到 DONE 并恢复指定组与选中版本。 */
+function selectVersion(base: CardState, groupId: string, versionId: string | undefined): CardState {
+  return {
+    ...base,
+    phase: 'done',
+    activeGroupId: groupId,
+    groups: base.groups.map((group) =>
+      group.id === groupId && versionId !== undefined
+        ? { ...group, selectedVersionId: versionId }
+        : group,
+    ),
+  }
+}
+
 function restoreSelection(
   state: CardState,
   base: CardState,
   groupId: string,
   versionId: string | undefined,
 ): CardState {
-  return {
-    ...base,
-    phase: 'done',
-    activeGroupId: groupId,
-    groups: state.groups.map((group) =>
-      group.id === groupId && versionId !== undefined
-        ? { ...group, selectedVersionId: versionId }
-        : group,
-    ),
-  }
+  return selectVersion(base, groupId, versionId)
 }
 
 /**
@@ -441,15 +430,11 @@ function rollbackPending(
     return errorCode === undefined ? { ...restored, stopped: true } : restored
   }
 
-  if (pending?.kind === 'new-group') {
-    return {
-      ...base,
-      phase: errorCode === undefined ? 'ready' : 'error',
-      activeGroupId: undefined,
-    }
-  }
-
-  if (state.groups.length > 0 && state.activeGroupId !== undefined) {
+  if (
+    pending?.kind !== 'new-group' &&
+    state.groups.length > 0 &&
+    state.activeGroupId !== undefined
+  ) {
     return { ...base, phase: 'done' }
   }
   return {
@@ -552,14 +537,11 @@ export function pickDefaultTemplate(
   templates: readonly TemplateSummary[],
   preferredId: string,
 ): string | undefined {
-  const preferred = templates.find((item) => item.id === preferredId && item.mode !== 'iterate')
-  if (preferred !== undefined) return preferred.id
-
-  const fallback = templates.find(
-    (item) => item.id === FALLBACK_TEMPLATE_ID && item.mode !== 'iterate',
-  )
-  if (fallback !== undefined) return fallback.id
-
-  const userMode = templates.find((item) => item.mode === 'user')
-  return userMode?.id ?? templates.find((item) => item.mode !== 'iterate')?.id
+  const acceptable = templates.filter((item) => item.mode !== 'iterate')
+  const picked =
+    acceptable.find((item) => item.id === preferredId) ??
+    acceptable.find((item) => item.id === FALLBACK_TEMPLATE_ID) ??
+    acceptable.find((item) => item.mode === 'user') ??
+    acceptable[0]
+  return picked?.id
 }
