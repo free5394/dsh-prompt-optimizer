@@ -32,7 +32,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { argValue, runMain } from './check-lib.mjs'
+import { abort, argValue, failProblems, readOrFail, runMain } from './check-lib.mjs'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -166,10 +166,7 @@ function listSourceFiles(root) {
 /** 仓库内被跟踪的源码与夹具，POSIX 相对路径；用来证明扫描根是闭集。 */
 function trackedSourceFiles() {
   const result = spawnSync('git', ['ls-files', ...SOURCE_SCAN], { cwd: repoRoot, encoding: 'utf8' })
-  if (result.status !== 0) {
-    console.error(`[check-locale-keys] git ls-files 失败：${result.stderr ?? ''}`)
-    process.exit(1)
-  }
+  if (result.status !== 0) abort(`[check-locale-keys] git ls-files 失败：${result.stderr ?? ''}`)
   return result.stdout
     .split('\n')
     .filter((line) => SOURCE_EXT_RE.test(line))
@@ -194,21 +191,11 @@ function walkLeaves(source, prefix = '') {
 }
 
 function readJson(path) {
-  try {
-    return JSON.parse(readFileSync(path, 'utf8'))
-  } catch (error) {
-    console.error(`[check-locale-keys] 读不出 ${path}：${error.message}`)
-    process.exit(1)
-  }
+  return JSON.parse(readOrFail(path, path))
 }
 
 function readDoc() {
-  try {
-    return readFileSync(docPath, 'utf8')
-  } catch (error) {
-    console.error(`[check-locale-keys] 读不出 ${docPath}：${error.message}`)
-    process.exit(1)
-  }
+  return readOrFail(docPath, docPath)
 }
 
 /**
@@ -390,11 +377,7 @@ function main() {
     }
   }
 
-  if (problems.length > 0) {
-    for (const problem of problems) console.error(`[check-locale-keys] ${problem}`)
-    console.error('[check-locale-keys] 文案键与规格文档、源码引用对不上，先补齐再提交。')
-    process.exit(1)
-  }
+  failProblems(problems, '[check-locale-keys] 文案键与规格文档、源码引用对不上，先补齐再提交。')
 
   const noted = zhKeys.size - [...zhKeys].filter((key) => !documented.has(key)).length
   console.log(

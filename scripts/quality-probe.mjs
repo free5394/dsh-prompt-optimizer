@@ -32,6 +32,8 @@ import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { abort } from './check-lib.mjs'
+
 const require = createRequire(import.meta.url)
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const workDir = join(repoRoot, '.scratch', 'quality-probe', String(process.pid))
@@ -1333,14 +1335,9 @@ try {
 }
 
 const failed = results.filter((item) => !item.ok)
-if (crashed) {
-  console.error(`[quality-probe] 未预期的失败：${crashed.stack ?? crashed.message}`)
-  process.exit(1)
-}
-if (failed.length > 0) {
-  console.error(
+if (crashed) abort(`[quality-probe] 未预期的失败：${crashed.stack ?? crashed.message}`)
+if (failed.length > 0)
+  abort(
     `[quality-probe] ${failed.length}/${results.length} 项没拦住：${failed.map((item) => item.name).join('；')}`,
   )
-  process.exit(1)
-}
 console.log(`[quality-probe] ${results.length} 项全部按预期：每层拦得住，正常配置不被误判`)

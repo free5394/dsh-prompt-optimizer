@@ -21,7 +21,7 @@
 import { readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { runMain } from './check-lib.mjs'
+import { abort, failProblems, runMain } from './check-lib.mjs'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const configArgIndex = process.argv.indexOf('--config')
@@ -125,8 +125,7 @@ function main() {
     const raw = readFileSync(configPath, 'utf8')
     config = JSON.parse(stripTrailingCommas(stripComments(raw)))
   } catch (error) {
-    console.error(`[check-lint-rules] 读不出 ${configPath}：${error.message}`)
-    process.exit(1)
+    abort(`[check-lint-rules] 读不出 ${configPath}：${error.message}`)
   }
 
   const configured = collectConfigured(config)
@@ -135,13 +134,11 @@ function main() {
 
   if (!Array.isArray(config.plugins)) {
     // 声明了规则却没声明 plugins，是最容易漏掉插件的场景；不能当「没问题」放行。
-    if (active.length > 0) {
-      console.error(
+    if (active.length > 0)
+      abort(
         `[check-lint-rules] 配置有 ${active.length} 条生效规则，却没有 plugins 数组：` +
           '插件集不可判定，插件名写错时规则会静默不触发。补上 plugins 再提交。',
       )
-      process.exit(1)
-    }
     console.log('[check-lint-rules] 配置没有声明 plugins，且没有生效规则，跳过')
     return
   }
@@ -164,11 +161,10 @@ function main() {
     }
   }
 
-  if (problems.length > 0) {
-    for (const problem of problems) console.error(`[check-lint-rules] ${problem}`)
-    console.error('[check-lint-rules] 这些规则写在配置里但不会触发，先修配置或 plugins 再提交。')
-    process.exit(1)
-  }
+  failProblems(
+    problems,
+    '[check-lint-rules] 这些规则写在配置里但不会触发，先修配置或 plugins 再提交。',
+  )
 
   console.log(
     `[check-lint-rules] 显式配置 ${configured.length} 条：${active.length} 条已生效，` +

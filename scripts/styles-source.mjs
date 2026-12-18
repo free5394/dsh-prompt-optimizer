@@ -11,6 +11,8 @@
  * 锚点找不到时抛错：那是检查已经断开，不能当成「没有问题」放行。
  */
 
+import { abort } from './check-lib.mjs'
+
 const STYLE_START = /const STYLES = `/
 const BACKTICK = '`'
 
@@ -38,12 +40,10 @@ export function extractStyleLines(source) {
  */
 export function readStyleLines(source, tool) {
   const body = extractStyleLines(source)
-  if (body === undefined) {
-    console.error(
+  if (body === undefined)
+    abort(
       `[${tool}] 文件里没有找到 \`const STYLES = \\\`\` 模板：` +
         '文件结构变了，这条检查已经断开，先修锚点再提交',
     )
-    process.exit(1)
-  }
   return body
 }

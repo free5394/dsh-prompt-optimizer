@@ -41,7 +41,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { readStyleLines } from './styles-source.mjs'
-import { fileFromArgv, repoRootFromHere, runMain } from './check-lib.mjs'
+import { abort, failProblems, fileFromArgv, repoRootFromHere, runMain } from './check-lib.mjs'
 
 const repoRoot = repoRootFromHere()
 const filePath = fileFromArgv(join(repoRoot, 'src/client/styles.ts'))
@@ -386,8 +386,7 @@ function main() {
   try {
     source = readFileSync(filePath, 'utf8')
   } catch (error) {
-    console.error(`[check-styles-spec] 读不出 ${filePath}：${error.message}`)
-    process.exit(1)
+    abort(`[check-styles-spec] 读不出 ${filePath}：${error.message}`)
   }
 
   const css = readStyleLines(source, 'check-styles-spec')
@@ -492,11 +491,7 @@ function main() {
     )
   }
 
-  if (problems.length > 0) {
-    for (const problem of problems) console.error(`[check-styles-spec] ${problem}`)
-    console.error('[check-styles-spec] 见 docs/spec/06-ui.md §8「样式约束」。')
-    process.exit(1)
-  }
+  failProblems(problems, '[check-styles-spec] 见 docs/spec/06-ui.md §8「样式约束」。')
 
   console.log(
     `[check-styles-spec] ${checked} 条 CSS 声明符合 06 §8` +

@@ -22,7 +22,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { readStyleLines } from './styles-source.mjs'
-import { fileFromArgv, repoRootFromHere, runMain } from './check-lib.mjs'
+import { abort, failProblems, fileFromArgv, repoRootFromHere, runMain } from './check-lib.mjs'
 
 const repoRoot = repoRootFromHere()
 const filePath = fileFromArgv(join(repoRoot, 'src/client/styles.ts'))
@@ -70,8 +70,7 @@ function main() {
   try {
     source = readFileSync(filePath, 'utf8')
   } catch (error) {
-    console.error(`[check-styles-indent] 读不出 ${filePath}：${error.message}`)
-    process.exit(1)
+    abort(`[check-styles-indent] 读不出 ${filePath}：${error.message}`)
   }
 
   const css = readStyleLines(source, 'check-styles-indent')
@@ -103,14 +102,11 @@ function main() {
     problems.push(`第 ${line} 行缩进 ${indent} 空格：${text.trim().slice(0, 48)}`)
   }
 
-  if (problems.length > 0) {
-    for (const problem of problems) console.error(`[check-styles-indent] ${problem}`)
-    console.error(
-      `[check-styles-indent] STYLES 只用 0 或 ${INDENT.length} 空格缩进` +
-        '（模板字符串不受 Prettier 与 .editorconfig 约束，这条检查补那个缺口）。',
-    )
-    process.exit(1)
-  }
+  failProblems(
+    problems,
+    `[check-styles-indent] STYLES 只用 0 或 ${INDENT.length} 空格缩进` +
+      '（模板字符串不受 Prettier 与 .editorconfig 约束，这条检查补那个缺口）。',
+  )
 
   console.log(
     `[check-styles-indent] ${css.length} 行 CSS 缩进符合 0/${INDENT.length} 空格` +

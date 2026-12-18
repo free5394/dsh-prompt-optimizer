@@ -29,7 +29,7 @@
 
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
-import { repoRootFromHere, rootFromArgv, runMain } from './check-lib.mjs'
+import { failProblems, repoRootFromHere, rootFromArgv, runMain } from './check-lib.mjs'
 
 const repoRoot = rootFromArgv(repoRootFromHere())
 
@@ -155,13 +155,10 @@ function main() {
     }
   }
 
-  if (problems.length > 0) {
-    for (const problem of problems) console.error(`[check-host-deps] ${problem}`)
-    console.error(
-      '[check-host-deps] 宿主包声明不一致，先修 package.json 或 scripts/build.mjs 再提交。',
-    )
-    process.exit(1)
-  }
+  failProblems(
+    problems,
+    '[check-host-deps] 宿主包声明不一致，先修 package.json 或 scripts/build.mjs 再提交。',
+  )
 
   const names = [...value.keys()].sort()
   console.log(

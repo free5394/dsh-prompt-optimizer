@@ -8,7 +8,7 @@
 
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { basename, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 /** 读文件，读不到返回 null（缺省/无权限都算读不到，交给调用方报自己的错）。 */
@@ -17,6 +17,35 @@ export function readOrNull(path) {
     return readFileSync(path, 'utf8')
   } catch {
     return null
+  }
+}
+
+/** 当前脚本名（`scripts/check-x.mjs` → `check-x`），给失败文案的 `[前缀]` 用。 */
+function toolName() {
+  return basename(process.argv[1] ?? '').replace(/\.mjs$/, '')
+}
+
+/** 打印一条失败信息并以 1 退出（原 `console.error(...); process.exit(1)` 的收敛）。 */
+export function abort(message) {
+  console.error(message)
+  process.exit(1)
+}
+
+/** `problems` 非空时逐条打印并以 1 退出；`advice` 可选，打印在逐条之后。 */
+export function failProblems(problems, advice) {
+  if (problems.length === 0) return
+  const name = toolName()
+  for (const problem of problems) console.error(`[${name}] ${problem}`)
+  if (advice !== undefined) console.error(advice)
+  process.exit(1)
+}
+
+/** 读文件；读不到时 `[脚本名] 读不出 <label>：<message>` 后退出（原两个检查器的 readOrFail）。 */
+export function readOrFail(path, label) {
+  try {
+    return readFileSync(path, 'utf8')
+  } catch (error) {
+    abort(`[${toolName()}] 读不出 ${label}：${error.message}`)
   }
 }
 

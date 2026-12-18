@@ -15,6 +15,7 @@
 
 import { join } from 'node:path'
 import { readOrNull, repoRootFromHere, rootFromArgv, runMain, section } from './check-lib.mjs'
+import { abort, failProblems } from './check-lib.mjs'
 
 const repoRoot = rootFromArgv(repoRootFromHere())
 
@@ -57,20 +58,12 @@ function diff(name, specSet, codeSet) {
 function main() {
   const specText = readOrNull(join(repoRoot, 'docs', 'spec', '03-data-model.md'))
   const srcText = readOrNull(join(repoRoot, 'src', 'shared', 'card.ts'))
-  if (specText === null || srcText === null) {
-    console.error('[check-spec-card-state] 读不到 03-data-model.md 或 src/shared/card.ts')
-    process.exit(1)
-  }
+  if (specText === null || srcText === null)
+    abort('[check-spec-card-state] 读不到 03-data-model.md 或 src/shared/card.ts')
   const sec = section(specText, '## 2. ')
-  if (sec === null) {
-    console.error('[check-spec-card-state] 03-data-model.md 找不到「## 2.」小节')
-    process.exit(1)
-  }
+  if (sec === null) abort('[check-spec-card-state] 03-data-model.md 找不到「## 2.」小节')
   const specCode = codeBlock(sec)
-  if (specCode === null) {
-    console.error('[check-spec-card-state] 03-data-model.md §2 找不到 ts 代码块')
-    process.exit(1)
-  }
+  if (specCode === null) abort('[check-spec-card-state] 03-data-model.md §2 找不到 ts 代码块')
 
   const problems = []
   for (const name of ['CardState', 'PendingRun', 'DraftSnapshot']) {
@@ -94,13 +87,10 @@ function main() {
       if (!specPhase.has(p)) problems.push(`CardPhase.${p}（代码有、规格未写）`)
   }
 
-  if (problems.length > 0) {
-    for (const problem of problems) console.error(`[check-spec-card-state] ${problem}`)
-    console.error(
-      '[check-spec-card-state] 规格 §2 的状态模型与 src/shared/card.ts 不一致：改字段后回写规格。',
-    )
-    process.exit(1)
-  }
+  failProblems(
+    problems,
+    '[check-spec-card-state] 规格 §2 的状态模型与 src/shared/card.ts 不一致：改字段后回写规格。',
+  )
   console.log(
     '[check-spec-card-state] 状态模型一致：CardState / PendingRun / DraftSnapshot 字段与 CardPhase 与 card.ts 对齐',
   )

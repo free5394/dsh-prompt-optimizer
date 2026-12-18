@@ -16,20 +16,12 @@
  * 不覆盖：数字本身的语义是否合理（多一道门禁是否值得）。
  */
 
-import { readFileSync, readdirSync } from 'node:fs'
+import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { repoRootFromHere, rootFromArgv, runMain } from './check-lib.mjs'
+import { abort, failProblems, readOrFail } from './check-lib.mjs'
 
 const root = rootFromArgv(repoRootFromHere())
-
-function readOrFail(path, label) {
-  try {
-    return readFileSync(path, 'utf8')
-  } catch (error) {
-    console.error(`[check-docs-counts] 读不出 ${label}：${error.message}`)
-    process.exit(1)
-  }
-}
 
 /**
  * 「对应规格条款」列：每一行都必须有非空第四列，且列里的每个锚点（`NN §X`、`NN FR-YY`、
@@ -115,16 +107,11 @@ function main() {
   const verify = scripts.verify ?? ''
 
   const gateNames = [...lint.matchAll(/scripts\/(check-[a-z-]+\.mjs)/g)].map((m) => m[1])
-  if (gateNames.length === 0) {
-    console.error('[check-docs-counts] package.json 的 lint 串里找不到任何 scripts/check-*.mjs')
-    process.exit(1)
-  }
+  if (gateNames.length === 0)
+    abort('[check-docs-counts] package.json 的 lint 串里找不到任何 scripts/check-*.mjs')
   const gateCount = gateNames.length
   const stepCount = verify.split('&&').filter((step) => step.trim() !== '').length
-  if (stepCount === 0) {
-    console.error('[check-docs-counts] package.json 的 verify 串为空，数不出步骤')
-    process.exit(1)
-  }
+  if (stepCount === 0) abort('[check-docs-counts] package.json 的 verify 串为空，数不出步骤')
 
   const probeSource = readOrFail(
     join(root, 'scripts', 'quality-probe.mjs'),
@@ -135,37 +122,28 @@ function main() {
   // 只数 main() 体内两空格缩进的调用：门禁助手自己的 `check` 写在函数体里，
   // 分支里嵌套的调用缩进更深，两者都不算一层。
   const mainStart = probeSource.search(/^function main\(\) \{/m)
-  if (mainStart === -1) {
-    console.error('[check-docs-counts] scripts/quality-probe.mjs 里找不到 main() 函数')
-    process.exit(1)
-  }
+  if (mainStart === -1) abort('[check-docs-counts] scripts/quality-probe.mjs 里找不到 main() 函数')
   const probeCount = [...probeSource.slice(mainStart).matchAll(/^ {2}(?:check|gate)\(/gm)].length
-  if (probeCount === 0) {
-    console.error(
+  if (probeCount === 0)
+    abort(
       '[check-docs-counts] scripts/quality-probe.mjs 的 main() 里找不到任何顶层 check( / gate( 调用',
     )
-    process.exit(1)
-  }
 
   const contributing = readOrFail(join(root, 'CONTRIBUTING.md'), 'CONTRIBUTING.md')
 
   // 缺块与「字段顺序写反」必须报不同的错：前者是忘了加，后者是块写坏了。
   const blockLine = contributing.split(/\r?\n/).find((line) => line.includes('gate-counts'))
-  if (blockLine === undefined) {
-    console.error('[check-docs-counts] CONTRIBUTING.md 顶部找不到 gate-counts 注释块')
-    process.exit(1)
-  }
+  if (blockLine === undefined)
+    abort('[check-docs-counts] CONTRIBUTING.md 顶部找不到 gate-counts 注释块')
 
   // 逐字段解析，不依赖书写顺序。
   const claimed = {}
   for (const [, key, value] of blockLine.matchAll(/([a-z]+)=(\d+)/g)) claimed[key] = Number(value)
   const missing = ['gates', 'probes', 'steps'].filter((key) => claimed[key] === undefined)
-  if (missing.length > 0) {
-    console.error(
+  if (missing.length > 0)
+    abort(
       `[check-docs-counts] gate-counts 块缺字段：${missing.join('、')}；应形如 <!-- gate-counts: gates=N probes=N steps=N -->`,
     )
-    process.exit(1)
-  }
 
   const problems = []
   const compare = (field, actual) => {
@@ -190,13 +168,10 @@ function main() {
     problems.push(...checkSpecClauses(table))
   }
 
-  if (problems.length > 0) {
-    for (const problem of problems) console.error(`[check-docs-counts] ${problem}`)
-    console.error(
-      '[check-docs-counts] CONTRIBUTING.md 顶部的 gate-counts 块与 package.json / quality-probe 对不上。',
-    )
-    process.exit(1)
-  }
+  failProblems(
+    problems,
+    '[check-docs-counts] CONTRIBUTING.md 顶部的 gate-counts 块与 package.json / quality-probe 对不上。',
+  )
 
   console.log(
     `[check-docs-counts] 计数一致：${gateCount} 道门禁、${probeCount} 项探针、${stepCount} 步 verify`,

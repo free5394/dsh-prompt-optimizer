@@ -26,7 +26,7 @@
 
 import { readFileSync, readdirSync } from 'node:fs'
 import { extname, join, relative } from 'node:path'
-import { repoRootFromHere, rootFromArgv, runMain } from './check-lib.mjs'
+import { failProblems, repoRootFromHere, rootFromArgv, runMain } from './check-lib.mjs'
 
 const root = rootFromArgv(repoRootFromHere())
 
@@ -154,13 +154,10 @@ function main() {
     }
   }
 
-  if (problems.length > 0) {
-    for (const problem of problems) console.error(`[check-commented-code] ${problem}`)
-    console.error(
-      '[check-commented-code] 块注释里的代码碎屑对 tsc/oxlint/prettier 都是惰性的，只能靠这条拦。删掉残片，或在行尾写 `check-commented-code: allow` 说明为何保留。',
-    )
-    process.exit(1)
-  }
+  failProblems(
+    problems,
+    '[check-commented-code] 块注释里的代码碎屑对 tsc/oxlint/prettier 都是惰性的，只能靠这条拦。删掉残片，或在行尾写 `check-commented-code: allow` 说明为何保留。',
+  )
 
   console.log(`[check-commented-code] ${scanned} 个源码文件的 ${comments} 处块注释里没有代码碎屑`)
 }

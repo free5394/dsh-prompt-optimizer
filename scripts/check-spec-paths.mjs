@@ -25,7 +25,7 @@
 
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { repoRootFromHere, rootFromArgv, runMain } from './check-lib.mjs'
+import { failProblems, repoRootFromHere, rootFromArgv, runMain } from './check-lib.mjs'
 
 const repoRoot = rootFromArgv(repoRootFromHere())
 
@@ -93,14 +93,11 @@ function main() {
     }
   }
 
-  if (problems.length > 0) {
-    for (const problem of problems) console.error(`[check-spec-paths] ${problem}`)
-    console.error(
-      '[check-spec-paths] 规格与代码布局漂移了：路径不存在就改成实际位置（确实尚未创建才加「（未创建）」标记）；' +
-        '带「（未创建）」/「（计划）」标记但文件已存在的，请移除该标记。',
-    )
-    process.exit(1)
-  }
+  failProblems(
+    problems,
+    '[check-spec-paths] 规格与代码布局漂移了：路径不存在就改成实际位置（确实尚未创建才加「（未创建）」标记）；' +
+      '带「（未创建）」/「（计划）」标记但文件已存在的，请移除该标记。',
+  )
 
   console.log(
     `[check-spec-paths] docs/spec 下 ${files.length} 篇规格里的 ${checked} 处源码路径全部存在`,

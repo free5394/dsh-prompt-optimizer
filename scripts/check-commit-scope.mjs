@@ -25,7 +25,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { argValue, gitResult, runMain } from './check-lib.mjs'
+import { abort, argValue, gitResult, runMain } from './check-lib.mjs'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -86,8 +86,7 @@ function stagedPaths() {
         .map((each) => each.trim())
         .filter((each) => each !== '')
     } catch (error) {
-      console.error(`[check-commit-scope] 读不出暂存清单：${error.message}`)
-      process.exit(1)
+      abort(`[check-commit-scope] 读不出暂存清单：${error.message}`)
     }
   }
   // 不给 --diff-filter：删除（D）也要判，否则「docs 提交里顺手删掉 src/ 一行」就漏过去了；

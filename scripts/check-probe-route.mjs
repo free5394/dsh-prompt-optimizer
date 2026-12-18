@@ -19,7 +19,7 @@
 
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { repoRootFromHere, rootFromArgv, runMain } from './check-lib.mjs'
+import { abort, failProblems, repoRootFromHere, rootFromArgv, runMain } from './check-lib.mjs'
 
 const root = rootFromArgv(repoRootFromHere())
 
@@ -38,8 +38,7 @@ function main() {
   try {
     files = readdirSync(scriptDir).filter((name) => /^ui-.*\.mjs$/.test(name))
   } catch (error) {
-    console.error(`[check-probe-route] 读不出 scripts/：${error.message}`)
-    process.exit(1)
+    abort(`[check-probe-route] 读不出 scripts/：${error.message}`)
   }
 
   const problems = []
@@ -68,13 +67,10 @@ function main() {
     })
   }
 
-  if (problems.length > 0) {
-    for (const problem of problems) console.error(`[check-probe-route] ${problem}`)
-    console.error(
-      '[check-probe-route] page.route 只认 URL、glob 或谓词；裸路径会静默不命中，探针假绿。改成 `**/…` 或以 http(s):// 开头的地址。',
-    )
-    process.exit(1)
-  }
+  failProblems(
+    problems,
+    '[check-probe-route] page.route 只认 URL、glob 或谓词；裸路径会静默不命中，探针假绿。改成 `**/…` 或以 http(s):// 开头的地址。',
+  )
 
   console.log(
     `[check-probe-route] ${files.length} 个探针脚本里 ${routes} 处 page.route 均用通配符或 URL`,
