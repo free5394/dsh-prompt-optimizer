@@ -11,7 +11,7 @@ import { configEvidence, runServerProbes, type ServerProbeInput } from '../src/s
 function fullInput(overrides: Partial<ServerProbeInput> = {}): ServerProbeInput {
   return {
     webServer: { register: () => () => {} },
-    connection: { requestRejection: () => undefined },
+    connection: { admit: () => ({ peer: {} }) },
     llm: { stream: async () => undefined },
     llmModels: { list: async () => [] },
     agentDefaultModel: {
@@ -35,7 +35,7 @@ describe('runServerProbes', () => {
       results.map((result) => result.id),
       [
         'webServer.register',
-        'connection.requestRejection',
+        'connection.admit',
         'llm.stream',
         'llmModels',
         'agentDefaultModel.currentSelection',
@@ -66,7 +66,7 @@ describe('runServerProbes', () => {
     const results = runServerProbes(fullInput())
     const existenceOnly = [
       ['webServer.register', 'ctx.webServer.register 为函数'],
-      ['connection.requestRejection', 'ctx.connection.requestRejection 为函数'],
+      ['connection.admit', 'ctx.connection.admit 为函数'],
       ['llm.stream', 'ctx.llm.stream 为函数'],
       ['tools.register', 'ctx.tools.register 为函数'],
     ] as const

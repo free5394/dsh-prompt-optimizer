@@ -1,5 +1,9 @@
 /**
- * 路由层单测：同源拒绝、清单不含正文、SSE 帧序列与非流式回退。
+ * 路由层单测：方法校验、清单不含正文、SSE 帧序列与非流式回退。
+ *
+ * 鉴权由宿主 WebServer 在路由层完成，路由处理器不再自检，因此这里不再有
+ * 401/403 拒绝用例；对应断言移到 `probe-routes.test.ts` 的 `auth: 'required'`
+ * 注册检查与真实宿主集成验证。
  */
 
 import assert from 'node:assert/strict'
@@ -102,7 +106,6 @@ function deps(overrides: Partial<RouteDeps> = {}): RouteDeps {
     defaultModel: () => ({
       currentSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-flash' }),
     }),
-    reject: () => undefined,
     version: '0.1.0',
     ...overrides,
   }
@@ -154,18 +157,6 @@ describe('GET /templates', () => {
     assert.deepEqual(body.errors, [])
     assert.equal(body.templateDirExists, false)
     assert.equal(res.headers['cache-control'], 'no-store')
-  })
-
-  it('同源鉴权不通过时返回 403', () => {
-    const req = new FakeRequest()
-    req.method = 'GET'
-    const res = new FakeResponse()
-    templatesHandler(deps({ reject: () => 403 }))(
-      req as unknown as IncomingMessage,
-      res as unknown as ServerResponse,
-    )
-    assert.equal(res.statusCode, 403)
-    assert.equal(res.body(), '')
   })
 
   it('非 GET 方法返回 405', () => {
@@ -224,18 +215,6 @@ describe('POST /reload', () => {
     reloadHandler(deps())(req as unknown as IncomingMessage, res as unknown as ServerResponse)
     assert.equal(res.statusCode, 405)
     assert.equal(res.headers.allow, 'POST')
-  })
-
-  it('同源鉴权不通过时返回 403', () => {
-    const req = new FakeRequest()
-    req.method = 'POST'
-    const res = new FakeResponse()
-    reloadHandler(deps({ reject: () => 403 }))(
-      req as unknown as IncomingMessage,
-      res as unknown as ServerResponse,
-    )
-    assert.equal(res.statusCode, 403)
-    assert.equal(res.body(), '')
   })
 })
 
@@ -393,15 +372,6 @@ describe('POST /optimize', () => {
 
     assert.equal(res.statusCode, 405)
     assert.equal(res.headers.allow, 'POST')
-  })
-
-  it('鉴权拒绝的状态码原样透传', async () => {
-    const res = await post(optimizeHandler(deps({ reject: () => 401 })), {
-      prompt: '你好',
-      mode: 'user',
-    })
-    assert.equal(res.statusCode, 401)
-    assert.equal(res.body(), '')
   })
 
   it('stream=false 时把 usage 透传到响应体', async () => {
