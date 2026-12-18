@@ -46,7 +46,7 @@
 - **决策**：插件 Host 侧注册 `ctx.webServer.register` 路由，共 5 条 `kind: 'exact'`——对外 3 条（`/dsh-prompt-optimizer/templates`、`/dsh-prompt-optimizer/optimize`、`/dsh-prompt-optimizer/reload`）+ 只读探针 2 条（`/dsh-prompt-optimizer/probe`、`/dsh-prompt-optimizer/probe/stream`），`/optimize` 以 SSE 推送；客户端用 `shell.overlay` 级浮层卡片渲染。
 - **后果**：
   - 正面：对话流零污染；流式体验好；不进模型上下文。
-  - 负面：需自行处理鉴权（`requestRejection`）、SSE 心跳、连接清理。
+  - 负面：需处理 SSE 心跳、连接清理；鉴权依赖宿主 WebServer 的 `auth: 'required'` 准入（2026-12-19 修订：插件自检原调的 `connection.requestRejection` 已被宿主 0.3.0-rc.4 移除，改为路由显式声明 `auth: 'required'`，由宿主在进入 handler 前完成准入）。
 - **后续**：两条探针路由是后期为自动化验收加入的（`07-security-nfr.md` §2、§8 已同步），未单独裁决；方法限制为探针只接受 `GET`，对外路由按各自语义接受 `GET`/`POST`。
 - **备选方案**：`agent.inject` / `followup` / `steer` 注入 UI —— 都会进入模型上下文，否决；命令通道 —— 见 ADR-002，否决。
 

@@ -168,7 +168,7 @@ data: <json>
 
 | 错误码           | HTTP 状态 | 触发条件                                                                           | 文案键              | 卡片状态         | 可原样重发               |
 | ---------------- | --------- | ---------------------------------------------------------------------------------- | ------------------- | ---------------- | ------------------------ |
-| `E_AUTH`         | 403       | `requestRejection(req)` 判定未授权                                                 | `error.auth`        | `ERROR` / `DONE` | 否（刷新页面后重开卡片） |
+| `E_AUTH`         | 403       | 宿主 WebServer 的 `auth: 'required'` 准入判定会话未授权                            | `error.auth`        | `ERROR` / `DONE` | 否（刷新页面后重开卡片） |
 | `E_BAD_REQUEST`  | 400       | 参数缺失、`mode` 非法、模板不存在                                                  | `error.badRequest`  | `ERROR` / `DONE` | 否                       |
 | `E_TOO_LONG`     | 413       | `prompt` 去首尾空白后按码点数超 `maxInputChars`（渲染后体积上限见 `04-api.md` §6） | `error.tooLong`     | `ERROR` / `DONE` | 否（需缩短）             |
 | `E_NO_MODEL`     | 409       | 无可用默认模型或 `modelOverride` 不可用                                            | `error.noModel`     | `ERROR` / `DONE` | 否（配置后重开卡片）     |

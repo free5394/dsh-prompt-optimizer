@@ -52,16 +52,16 @@
 
 ### M3 服务端
 
-| 编号 | 任务                                                                                                                           | 依赖             | 产出                                                            | 预估 |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------ | ---------------- | --------------------------------------------------------------- | ---- |
-| T-13 | 路由注册与鉴权中间层：三条对外业务路由 + 两条只读探针路由（`webServer.register` × 5，全部 `kind:'exact'`）+ `requestRejection` | T-05             | `src/server/routes.ts`                                          | 0.5  |
-| T-14 | `GET /templates`：返回 `TemplateSummary[]` + `errors[]`                                                                        | T-13、T-11       | 路由实现                                                        | 0.25 |
-| T-15 | `POST /reload`：幂等重扫                                                                                                       | T-13、T-11       | 路由实现                                                        | 0.25 |
-| T-16 | 模型解析：`modelOverride` 优先，否则 `agentDefaultModel.currentSelection()`；不可用抛 `E_NO_MODEL`                             | T-05             | `src/server/pipeline.ts`                                        | 0.25 |
-| T-17 | SSE 编码器：四类事件、keep-alive、`res.on('close')` abort、帧大小限制                                                          | T-13             | `src/server/routes.ts`（编码器）+ `src/shared/sse.ts`（解析器） | 0.5  |
-| T-18 | `POST /optimize` 主流程：校验 → 模板 → 模型 → 流式转发 → 聚合                                                                  | T-14、T-16、T-17 | 路由实现                                                        | 0.5  |
-| T-19 | 错误映射：7 个错误码（六类用户可见 + `E_ABORTED`），HTTP 状态与文案                                                            | T-18             | `src/shared/errors.ts`                                          | 0.25 |
-| T-20 | 接口测试：mock `ctx.llm.stream`，覆盖正常/超长/无模型/中止                                                                     | T-18、T-19       | `test/routes.test.ts`                                           | 0.5  |
+| 编号 | 任务                                                                                                                                               | 依赖             | 产出                                                            | 预估 |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- | --------------------------------------------------------------- | ---- |
+| T-13 | 路由注册与鉴权：三条对外业务路由 + 两条只读探针路由（`webServer.register` × 5，全部 `kind:'exact'`、`auth:'required'`，鉴权交宿主 WebServer 准入） | T-05             | `src/server/routes.ts`                                          | 0.5  |
+| T-14 | `GET /templates`：返回 `TemplateSummary[]` + `errors[]`                                                                                            | T-13、T-11       | 路由实现                                                        | 0.25 |
+| T-15 | `POST /reload`：幂等重扫                                                                                                                           | T-13、T-11       | 路由实现                                                        | 0.25 |
+| T-16 | 模型解析：`modelOverride` 优先，否则 `agentDefaultModel.currentSelection()`；不可用抛 `E_NO_MODEL`                                                 | T-05             | `src/server/pipeline.ts`                                        | 0.25 |
+| T-17 | SSE 编码器：四类事件、keep-alive、`res.on('close')` abort、帧大小限制                                                                              | T-13             | `src/server/routes.ts`（编码器）+ `src/shared/sse.ts`（解析器） | 0.5  |
+| T-18 | `POST /optimize` 主流程：校验 → 模板 → 模型 → 流式转发 → 聚合                                                                                      | T-14、T-16、T-17 | 路由实现                                                        | 0.5  |
+| T-19 | 错误映射：7 个错误码（六类用户可见 + `E_ABORTED`），HTTP 状态与文案                                                                                | T-18             | `src/shared/errors.ts`                                          | 0.25 |
+| T-20 | 接口测试：mock `ctx.llm.stream`，覆盖正常/超长/无模型/中止                                                                                         | T-18、T-19       | `test/routes.test.ts`                                           | 0.5  |
 
 ### M4 工具
 
