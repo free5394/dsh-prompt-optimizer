@@ -50,9 +50,7 @@ test('全部成立的设置页证据判 PASS', () => {
 })
 
 test('下拉缺分组 → 失败', () => {
-  const result = evaluateConfigEvidence({ ...passEvidence(), templateGroups: [] })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('分组')))
+  expectFail({ ...passEvidence(), templateGroups: [] }, '分组')
 })
 
 test('分组顺序与卡片下拉不一致 → 失败', () => {
@@ -163,15 +161,16 @@ test('清单不可用时降级文本输入且降级说明可见 → PASS', () =>
 })
 
 test('降级文本输入但字段说明里没有降级提示 → 失败', () => {
-  const result = evaluateConfigEvidence({
-    ...passEvidence(),
-    templateTag: 'INPUT',
-    templateOptions: [],
-    templateGroups: [],
-    sectionText: '配置\n默认模板\n从列表里选择模板。',
-  })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('降级')))
+  expectFail(
+    {
+      ...passEvidence(),
+      templateTag: 'INPUT',
+      templateOptions: [],
+      templateGroups: [],
+      sectionText: '配置\n默认模板\n从列表里选择模板。',
+    },
+    '降级',
+  )
 })
 
 test('下限 1000 被误判为越界 → 失败', () => {

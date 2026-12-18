@@ -1046,6 +1046,43 @@ function hangingFetch(init?: RequestInit): Promise<Response> {
   })
 }
 
+/** 首个请求返回 r1 结果，后续请求挂起（模拟「新组运行中」）。 */
+function stubFirstThenHang(): void {
+  let call = 0
+  stubFetch((init) => {
+    call += 1
+    if (call === 1)
+      return Promise.resolve(jsonResponse({ requestId: 'r1', text: '结果 1', durationMs: 1 }))
+    return hangingFetch(init)
+  })
+}
+
+/** 首个请求返回 r1 结果，后续请求返回悬挂 Promise，由返回的 release 手动放行 r2。 */
+function stubFirstThenRelease(): () => void {
+  let call = 0
+  let release: (() => void) | undefined
+  stubFetch(() => {
+    call += 1
+    if (call === 1)
+      return Promise.resolve(jsonResponse({ requestId: 'r1', text: '结果 1', durationMs: 1 }))
+    return new Promise<Response>((resolve) => {
+      release = () => resolve(jsonResponse({ requestId: 'r2', text: '结果 2', durationMs: 1 }))
+    })
+  })
+  return () => release?.()
+}
+
+/** 点击「恢复为当前」并读回编辑框内容（`message` 逐字沿用原断言文案）。 */
+async function restoreAndRead(message: string): Promise<string | undefined> {
+  const restore = findButton('history.restore')
+  assert.ok(restore !== undefined, message)
+  await act(async () => {
+    restore?.click()
+  })
+  const result = await openDraftView()
+  return result?.value
+}
+
 test('继续优化模态框 portal 到 body，Esc 后焦点回到触发按钮', async () => {
   await mountDone('把这句话改得更礼貌')
   const trigger = findButton('action.continueOptimize')
@@ -1127,23 +1164,11 @@ test('点击即折叠：运行期旧组进历史锁定区，完成后折叠并�
     [t('version.label', { n: 1 })],
     '单版本历史组显示 v1 版本条',
   )
-  const restore = findButton('history.restore')
-  assert.ok(restore !== undefined, '应有恢复为当前')
-  await act(async () => {
-    restore?.click()
-  })
-  const result = await openDraftView()
-  assert.equal(result?.value, '结果 1', '恢复后应展示旧组结果')
+  assert.equal(await restoreAndRead('应有恢复为当前'), '结果 1', '恢复后应展示旧组结果')
 })
 
 test('停止新组后回到空结果态，旧组留在历史且无回滚横幅', async () => {
-  let call = 0
-  stubFetch((init) => {
-    call += 1
-    if (call === 1)
-      return Promise.resolve(jsonResponse({ requestId: 'r1', text: '结果 1', durationMs: 1 }))
-    return hangingFetch(init)
-  })
+  stubFirstThenHang()
   await mount('把这句话改得更礼貌')
   await waitDone()
   await clickLabel('action.optimize')
@@ -1158,23 +1183,11 @@ test('停止新组后回到空结果态，旧组留在历史且无回滚横幅',
   assert.equal(details.open, false, '历史区默认折叠')
   assert.equal(document.querySelectorAll('.dsh-po-history').length, 1, '历史区应有 1 组')
 
-  const restore = findButton('history.restore')
-  assert.ok(restore !== undefined, '空结果态仍可恢复为当前')
-  await act(async () => {
-    restore?.click()
-  })
-  const result = await openDraftView()
-  assert.equal(result?.value, '结果 1', '恢复后应展示旧组结果')
+  assert.equal(await restoreAndRead('空结果态仍可恢复为当前'), '结果 1', '恢复后应展示旧组结果')
 })
 
 test('继续优化停止后保留结果并显示已停止横幅', async () => {
-  let call = 0
-  stubFetch((init) => {
-    call += 1
-    if (call === 1)
-      return Promise.resolve(jsonResponse({ requestId: 'r1', text: '结果 1', durationMs: 1 }))
-    return hangingFetch(init)
-  })
+  stubFirstThenHang()
   await mount('把这句话改得更礼貌', { t: tZh })
   await waitDone(tZh)
 
@@ -1280,23 +1293,11 @@ test('新组失败后历史区仍可展开，底部为开始优化', async () =>
   assert.equal(details.open, false, '历史区默认折叠')
   assert.equal(document.querySelectorAll('.dsh-po-history').length, 1, '历史区应有 1 组')
 
-  const restore = findButton('history.restore')
-  assert.ok(restore !== undefined, '错误态仍可恢复为当前')
-  await act(async () => {
-    restore?.click()
-  })
-  const result = await openDraftView()
-  assert.equal(result?.value, '结果 1', '恢复后应展示旧组结果')
+  assert.equal(await restoreAndRead('错误态仍可恢复为当前'), '结果 1', '恢复后应展示旧组结果')
 })
 
 test('继续优化运行期标题使用当前组号', async () => {
-  let call = 0
-  stubFetch((init) => {
-    call += 1
-    if (call === 1)
-      return Promise.resolve(jsonResponse({ requestId: 'r1', text: '结果 1', durationMs: 1 }))
-    return hangingFetch(init)
-  })
+  stubFirstThenHang()
   await mount('把这句话改得更礼貌', { t: tZh })
   await waitDone(tZh)
   await clickLabel(tZh('action.continueOptimize'))
@@ -1472,16 +1473,7 @@ test('t31 优化工作区三行结构与折叠：标题、行1组号+版本、�
 })
 
 test('DONE 折叠优化区后点「优化」，运行期保持折叠不强制展开', async () => {
-  let call = 0
-  let release: (() => void) | undefined
-  stubFetch(() => {
-    call += 1
-    if (call === 1)
-      return Promise.resolve(jsonResponse({ requestId: 'r1', text: '结果 1', durationMs: 1 }))
-    return new Promise<Response>((resolve) => {
-      release = () => resolve(jsonResponse({ requestId: 'r2', text: '结果 2', durationMs: 1 }))
-    })
-  })
+  const release = stubFirstThenRelease()
   await mount('把这句话改得更礼貌', { t: tZh })
   await waitDone(tZh)
   const before = document.querySelector<HTMLDetailsElement>('details[data-dsh-po-opt-details]')
@@ -1514,16 +1506,7 @@ test('DONE 折叠优化区后点「优化」，运行期保持折叠不强制展
 })
 
 test('跨相位同构：DONE 与运行期共用 compare 容器、底部信息行与单一原始块', async () => {
-  let call = 0
-  let release: (() => void) | undefined
-  stubFetch(() => {
-    call += 1
-    if (call === 1)
-      return Promise.resolve(jsonResponse({ requestId: 'r1', text: '结果 1', durationMs: 1 }))
-    return new Promise<Response>((resolve) => {
-      release = () => resolve(jsonResponse({ requestId: 'r2', text: '结果 2', durationMs: 1 }))
-    })
-  })
+  const release = stubFirstThenRelease()
   await mount('把这句话改得更礼貌', { t: tZh })
   await waitDone(tZh)
 

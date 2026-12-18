@@ -105,13 +105,18 @@ function invoke(handler: Handler, method: string): { req: FakeRequest; res: Fake
   return { req, res }
 }
 
+/** 跑一条探针路由：建 fake ctx、apply、取 handler 并 invoke，返回 res。 */
+function callRoute(services: Record<string, unknown>, path: string, method: string): FakeResponse {
+  const { ctx, handlers } = fakeCtx(services)
+  apply(ctx)
+  return invoke(handlerFor(handlers, path), method).res
+}
+
 describe('探针路由：方法收紧', () => {
   for (const path of [PROBE_PATH, PROBE_STREAM_PATH]) {
     for (const method of ['POST', 'PUT', 'DELETE']) {
       it(`${path} 拒绝 ${method} 并声明 allow: GET`, () => {
-        const { ctx, handlers } = fakeCtx({ connection: { requestRejection: () => undefined } })
-        apply(ctx)
-        const { res } = invoke(handlerFor(handlers, path), method)
+        const res = callRoute({ connection: { requestRejection: () => undefined } }, path, method)
         const snapshot = res.snapshot()
 
         assert.equal(snapshot.status, 405)
@@ -124,9 +129,7 @@ describe('探针路由：方法收紧', () => {
   }
 
   it('HEAD 同样不是 GET，返回 405', () => {
-    const { ctx, handlers } = fakeCtx({ connection: { requestRejection: () => undefined } })
-    apply(ctx)
-    const { res } = invoke(handlerFor(handlers, PROBE_PATH), 'HEAD')
+    const res = callRoute({ connection: { requestRejection: () => undefined } }, PROBE_PATH, 'HEAD')
     assert.equal(res.status, 405)
   })
 })
@@ -134,9 +137,7 @@ describe('探针路由：方法收紧', () => {
 describe('探针路由：鉴权能力缺失即拒绝', () => {
   for (const path of [PROBE_PATH, PROBE_STREAM_PATH]) {
     it(`${path} 在 connection 缺失时返回 503`, () => {
-      const { ctx, handlers } = fakeCtx({})
-      apply(ctx)
-      const { res } = invoke(handlerFor(handlers, path), 'GET')
+      const res = callRoute({}, path, 'GET')
       const snapshot = res.snapshot()
 
       assert.equal(snapshot.status, 503)
@@ -145,15 +146,17 @@ describe('探针路由：鉴权能力缺失即拒绝', () => {
     })
 
     it(`${path} 在 requestRejection 抛错时返回 503`, () => {
-      const { ctx, handlers } = fakeCtx({
-        connection: {
-          requestRejection() {
-            throw new Error('boom')
+      const res = callRoute(
+        {
+          connection: {
+            requestRejection() {
+              throw new Error('boom')
+            },
           },
         },
-      })
-      apply(ctx)
-      const { res } = invoke(handlerFor(handlers, path), 'GET')
+        path,
+        'GET',
+      )
       assert.equal(res.status, 503)
     })
   }
@@ -162,9 +165,7 @@ describe('探针路由：鉴权能力缺失即拒绝', () => {
 describe('探针路由：鉴权正常时行为不变', () => {
   for (const path of [PROBE_PATH, PROBE_STREAM_PATH]) {
     it(`${path} 透传 requestRejection 的 401`, () => {
-      const { ctx, handlers } = fakeCtx({ connection: { requestRejection: () => 401 } })
-      apply(ctx)
-      const { res } = invoke(handlerFor(handlers, path), 'GET')
+      const res = callRoute({ connection: { requestRejection: () => 401 } }, path, 'GET')
       const snapshot = res.snapshot()
 
       assert.equal(snapshot.status, 401)
@@ -175,9 +176,7 @@ describe('探针路由：鉴权正常时行为不变', () => {
 
   it('GET probe 同源放行时返回 200 与七项探针', () => {
     // 不覆盖 webServer：注册桩本身就带 register 方法，正好让该项探针判 pass。
-    const { ctx, handlers } = fakeCtx({ connection: { requestRejection: () => undefined } })
-    apply(ctx)
-    const { res } = invoke(handlerFor(handlers, PROBE_PATH), 'GET')
+    const res = callRoute({ connection: { requestRejection: () => undefined } }, PROBE_PATH, 'GET')
     const snapshot = res.snapshot()
 
     assert.equal(snapshot.status, 200)
@@ -189,9 +188,7 @@ describe('探针路由：鉴权正常时行为不变', () => {
   })
 
   it('未认证的 POST 返回 403 而不是 405', () => {
-    const { ctx, handlers } = fakeCtx({ connection: { requestRejection: () => 403 } })
-    apply(ctx)
-    const { res } = invoke(handlerFor(handlers, PROBE_PATH), 'POST')
+    const res = callRoute({ connection: { requestRejection: () => 403 } }, PROBE_PATH, 'POST')
     const snapshot = res.snapshot()
 
     assert.equal(snapshot.status, 403)

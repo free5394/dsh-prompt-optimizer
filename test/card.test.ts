@@ -250,6 +250,15 @@ describe('优化组与版本链', () => {
     return reduceCard(started, { type: 'done', text: '结果 1', at: 2 })
   }
 
+  /** doneWithGroup() 后接新建组（start at:3）的四行样板：返回 state 与 firstGroupId。 */
+  function startNextGroup(): { state: CardState; firstGroupId: string } {
+    let state = doneWithGroup()
+    const firstGroupId = state.activeGroupId
+    assert.ok(firstGroupId !== undefined)
+    state = reduceCard(state, { type: 'start', request: REQUEST, at: 3 })
+    return { state, firstGroupId }
+  }
+
   type Group = CardState['groups'][number]
   type Version = Group['versions'][number]
 
@@ -282,10 +291,8 @@ describe('优化组与版本链', () => {
   })
 
   it('DONE 新建组：点击即折叠，完成后旧组留在历史', () => {
-    let state = doneWithGroup()
-    const firstGroupId = state.activeGroupId
-    assert.ok(firstGroupId !== undefined)
-    state = reduceCard(state, { type: 'start', request: REQUEST, at: 3 })
+    const started = startNextGroup()
+    let state = started.state
     assert.equal(state.phase, 'running')
     // 点击即归档：当前组置空，旧组留在 groups 里成为历史。
     assert.equal(state.activeGroupId, undefined)
@@ -294,7 +301,7 @@ describe('优化组与版本链', () => {
     state = reduceCard(state, { type: 'done', text: '结果 2', at: 4 })
     assert.equal(state.phase, 'done')
     assert.equal(state.groups.length, 2)
-    assert.notEqual(state.activeGroupId, firstGroupId)
+    assert.notEqual(state.activeGroupId, started.firstGroupId)
     assert.equal(selectedVersion(state)?.text, '结果 2')
     assert.equal(selectedVersion(state)?.version, 1)
     assert.equal(selectedVersion(state)?.kind, 'initial')
@@ -304,10 +311,8 @@ describe('优化组与版本链', () => {
   })
 
   it('新建组运行期停止：半截丢弃，旧组留在历史并落 READY', () => {
-    let state = doneWithGroup()
-    const firstGroupId = state.activeGroupId
-    assert.ok(firstGroupId !== undefined)
-    state = reduceCard(state, { type: 'start', request: REQUEST, at: 3 })
+    const started = startNextGroup()
+    let state = started.state
     state = reduceCard(state, { type: 'delta', text: '半截' })
     // 运行中就要断言：旧组已进历史、当前位为空，否则旧实现在 done 后恢复同样能过（零区分度）。
     assert.equal(state.phase, 'running')
@@ -371,30 +376,26 @@ describe('优化组与版本链', () => {
   })
 
   it('新建组失败后历史组可恢复为当前', () => {
-    let state = doneWithGroup()
-    const firstGroupId = state.activeGroupId
-    assert.ok(firstGroupId !== undefined)
-    state = reduceCard(state, { type: 'start', request: REQUEST, at: 3 })
+    const started = startNextGroup()
+    let state = started.state
     state = reduceCard(state, { type: 'fail', code: 'E_INTERNAL' })
-    state = reduceCard(state, { type: 'restoreGroup', groupId: firstGroupId })
+    state = reduceCard(state, { type: 'restoreGroup', groupId: started.firstGroupId })
     assert.equal(state.phase, 'done')
-    assert.equal(state.activeGroupId, firstGroupId)
+    assert.equal(state.activeGroupId, started.firstGroupId)
     assert.equal(state.errorCode, undefined)
     assert.equal(selectedVersion(state)?.text, '结果 1')
   })
 
   it('新建组停止后历史组可恢复为当前', () => {
-    let state = doneWithGroup()
-    const firstGroupId = state.activeGroupId
-    assert.ok(firstGroupId !== undefined)
-    state = reduceCard(state, { type: 'start', request: REQUEST, at: 3 })
+    const started = startNextGroup()
+    let state = started.state
     state = reduceCard(state, { type: 'stop' })
     state = reduceCard(state, { type: 'stopped' })
     assert.equal(state.phase, 'ready')
     assert.equal(state.groups.length, 1)
-    state = reduceCard(state, { type: 'restoreGroup', groupId: firstGroupId })
+    state = reduceCard(state, { type: 'restoreGroup', groupId: started.firstGroupId })
     assert.equal(state.phase, 'done')
-    assert.equal(state.activeGroupId, firstGroupId)
+    assert.equal(state.activeGroupId, started.firstGroupId)
     assert.equal(selectedVersion(state)?.text, '结果 1')
   })
 
@@ -453,15 +454,13 @@ describe('优化组与版本链', () => {
   })
 
   it('恢复为当前：切换 activeGroupId 且保留全部历史组', () => {
-    let state = doneWithGroup()
-    const firstGroupId = state.activeGroupId
-    assert.ok(firstGroupId !== undefined)
-    state = reduceCard(state, { type: 'start', request: REQUEST, at: 3 })
+    const started = startNextGroup()
+    let state = started.state
     state = reduceCard(state, { type: 'done', text: '结果 2', at: 4 })
     const secondGroupId = state.activeGroupId
-    assert.notEqual(secondGroupId, firstGroupId)
-    state = reduceCard(state, { type: 'restoreGroup', groupId: firstGroupId })
-    assert.equal(state.activeGroupId, firstGroupId)
+    assert.notEqual(secondGroupId, started.firstGroupId)
+    state = reduceCard(state, { type: 'restoreGroup', groupId: started.firstGroupId })
+    assert.equal(state.activeGroupId, started.firstGroupId)
     assert.equal(state.groups.length, 2)
     assert.equal(state.groups[1]?.id, secondGroupId)
   })

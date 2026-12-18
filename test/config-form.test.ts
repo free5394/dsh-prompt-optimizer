@@ -135,6 +135,13 @@ async function mount(form: FakeForm, options: { readonly templates?: TemplateLis
   return container
 }
 
+/** 建一个默认的 FakeForm 并挂载，返回两者（原来手写的两步先 FakeForm 再 mount）。 */
+async function mountForm(): Promise<{ form: FakeForm; container: HTMLElement }> {
+  const form = new FakeForm()
+  const container = await mount(form)
+  return { form, container }
+}
+
 function field(container: HTMLElement, key: string): HTMLElement {
   const element = container.querySelector<HTMLElement>(`#dsh-po-config-${key}`)
   if (element === null) throw new Error(`找不到字段 ${key}`)
@@ -211,8 +218,7 @@ test('就绪时渲染全部 6 个字段并带当前值', async () => {
 })
 
 test('默认模板是下拉，按 user→system 分组且 iterate 不进选项', async () => {
-  const form = new FakeForm()
-  const container = await mount(form)
+  const { container } = await mountForm()
   const element = select(container, 'defaultTemplateId')
   assert.equal(element.value, BASE.defaultTemplateId, '默认值取配置')
 
@@ -266,8 +272,7 @@ test('清单请求失败时同样降级为文本输入且仍可保存', async ()
 })
 
 test('数字字段只渲染数字输入框（无滑块），键入更新草稿', async () => {
-  const form = new FakeForm()
-  const container = await mount(form)
+  const { container } = await mountForm()
   const number = input(container, 'countdownSeconds')
   assert.equal(number.type, 'number', '只剩数字输入框')
   assert.equal(number.getAttribute('min'), '0')
@@ -285,8 +290,7 @@ test('数字字段只渲染数字输入框（无滑块），键入更新草稿',
 })
 
 test('草稿越界时数字框保留原输入，保存仍被拒', async () => {
-  const form = new FakeForm()
-  const container = await mount(form)
+  const { form, container } = await mountForm()
   await act(async () => type(container, 'maxInputChars', '5'))
   assert.equal(input(container, 'maxInputChars').value, '5', '草稿保留原输入')
   await click(saveButton(container))
@@ -302,8 +306,7 @@ test('只读快照禁用全部输入与保存按钮', async () => {
 })
 
 test('数字越界时拒绝保存且不调用 mutate', async () => {
-  const form = new FakeForm()
-  const container = await mount(form)
+  const { form, container } = await mountForm()
   await act(async () => type(container, 'maxInputChars', '5'))
   await click(saveButton(container))
   assert.equal(form.calls.length, 0, '非法输入不应发出写操作')
@@ -313,8 +316,7 @@ test('数字越界时拒绝保存且不调用 mutate', async () => {
 })
 
 test('数字清空时按必填拒绝', async () => {
-  const form = new FakeForm()
-  const container = await mount(form)
+  const { form, container } = await mountForm()
   await act(async () => type(container, 'countdownSeconds', ''))
   await click(saveButton(container))
   assert.equal(form.calls.length, 0)
@@ -323,8 +325,7 @@ test('数字清空时按必填拒绝', async () => {
 })
 
 test('模型写法不合法时拒绝保存', async () => {
-  const form = new FakeForm()
-  const container = await mount(form)
+  const { form, container } = await mountForm()
   await act(async () => type(container, 'modelOverride', 'no-slash'))
   await click(saveButton(container))
   assert.equal(form.calls.length, 0)
@@ -335,16 +336,14 @@ test('模型写法不合法时拒绝保存', async () => {
 })
 
 test('没有改动时不发写操作但提示已保存', async () => {
-  const form = new FakeForm()
-  const container = await mount(form)
+  const { form, container } = await mountForm()
   await click(saveButton(container))
   assert.equal(form.calls.length, 0, '无差异不应调用 mutate')
   assert.ok(container.textContent?.includes(fallbackTranslate('config.saved')) === true)
 })
 
 test('只提交有差异的字段，成功后就地更新草稿', async () => {
-  const form = new FakeForm()
-  const container = await mount(form)
+  const { form, container } = await mountForm()
   await act(async () => type(container, 'countdownSeconds', '12'))
   await click(saveButton(container))
   assert.equal(form.calls.length, 1)
@@ -383,8 +382,7 @@ test('mutate 抛异常时同样提示失败', async () => {
 })
 
 test('本地有未保存编辑时宿主新值不覆盖草稿，改为提示冲突', async () => {
-  const form = new FakeForm()
-  const container = await mount(form)
+  const { form, container } = await mountForm()
   await act(async () => type(container, 'countdownSeconds', '20'))
   await act(async () => {
     form.push({ revision: 2, value: { ...BASE, countdownSeconds: 3 } })
@@ -397,8 +395,7 @@ test('本地有未保存编辑时宿主新值不覆盖草稿，改为提示冲�
 })
 
 test('本地无修改时跟随宿主新值', async () => {
-  const form = new FakeForm()
-  const container = await mount(form)
+  const { form, container } = await mountForm()
   await act(async () => {
     form.push({ revision: 2, value: { ...BASE, countdownSeconds: 30 } })
   })

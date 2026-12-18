@@ -173,146 +173,79 @@ test('首次打开没有倒计时 → 失败', () => {
 })
 
 test('倒计时里出现「开始优化」→ 失败', () => {
-  const result = evaluateOptimizeEvidence({
-    ...passEvidence(),
-    startVisibleInCountdown: true,
-  })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('只有「停止」')))
+  expectFail({ ...passEvidence(), startVisibleInCountdown: true }, '只有「停止」')
 })
 
 test('DONE 底部出现「关闭」→ 失败', () => {
-  const result = evaluateOptimizeEvidence({
-    ...passEvidence(),
-    footerButtons: ['开始优化', '关闭'],
-  })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('底部不应出现')))
+  expectFail({ ...passEvidence(), footerButtons: ['开始优化', '关闭'] }, '底部不应出现')
 })
 
 test('倒计时模板未禁用 → 失败', () => {
-  const result = evaluateOptimizeEvidence({
-    ...passEvidence(),
-    countdownTemplateDisabled: false,
-  })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('模板选择器应禁用')))
+  expectFail({ ...passEvidence(), countdownTemplateDisabled: false }, '模板选择器应禁用')
 })
 
 test('原始提示词未默认折叠 → 失败', () => {
-  const result = evaluateOptimizeEvidence({
-    ...passEvidence(),
-    originalCollapsed: false,
-  })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('默认折叠')))
+  expectFail({ ...passEvidence(), originalCollapsed: false }, '默认折叠')
 })
 
 test('原始提示词未排在结果之前 → 失败', () => {
-  const result = evaluateOptimizeEvidence({
-    ...passEvidence(),
-    originalBeforeResult: false,
-  })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('原始提示词应排在结果块之前')))
+  expectFail({ ...passEvidence(), originalBeforeResult: false }, '原始提示词应排在结果块之前')
 })
 
 test('模板下拉不在顶部模板条 → 失败', () => {
-  const result = evaluateOptimizeEvidence({
-    ...passEvidence(),
-    templateBarContainsTemplate: false,
-  })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('顶部模板条内')))
+  expectFail({ ...passEvidence(), templateBarContainsTemplate: false }, '顶部模板条内')
 })
 
 test('模板下拉仍留在底部运行栏 → 失败', () => {
-  const result = evaluateOptimizeEvidence({
-    ...passEvidence(),
-    templateNotInRunbar: false,
-  })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('不应再位于底部运行栏')))
+  expectFail({ ...passEvidence(), templateNotInRunbar: false }, '不应再位于底部运行栏')
 })
 
 test('顶部模板条缺作用域副标 → 失败', () => {
-  const result = evaluateOptimizeEvidence({
-    ...passEvidence(),
-    hasTemplateHint: false,
-  })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('作用域副标')))
+  expectFail({ ...passEvidence(), hasTemplateHint: false }, '作用域副标')
 })
 
 test('残留「当前选中版本」标签 → 失败', () => {
-  const result = evaluateOptimizeEvidence({
-    ...passEvidence(),
-    currentLabelPresent: true,
-  })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('当前选中版本')))
+  expectFail({ ...passEvidence(), currentLabelPresent: true }, '当前选中版本')
 })
 
 test('焦点环缺失或不足 2px → 失败', () => {
-  const result = evaluateOptimizeEvidence({
-    ...passEvidence(),
-    focusRingWidth: 0,
-  })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('焦点环')))
+  expectFail({ ...passEvidence(), focusRingWidth: 0 }, '焦点环')
 })
 
 test('矮视口未切居中弹层 → 失败', () => {
-  const result = evaluateOptimizeEvidence({
-    ...passEvidence(),
-    centeredLayout: false,
-  })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('居中弹层')))
+  expectFail({ ...passEvidence(), centeredLayout: false }, '居中弹层')
 })
 
 test('结果不可编辑或编辑未生效 → 失败', () => {
-  const result = evaluateOptimizeEvidence({
-    ...passEvidence(),
-    doneEditable: false,
-    editApplied: false,
-  })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('可编辑 textarea')))
-  assert.ok(result.failures.some((one) => one.includes('就地编辑未生效')))
+  expectFail(
+    { ...passEvidence(), doneEditable: false, editApplied: false },
+    '可编辑 textarea',
+    '就地编辑未生效',
+  )
 })
 
 test('继续优化界面模板项数不为 1 或底部多出动作 → 失败', () => {
-  const result = evaluateOptimizeEvidence({
-    ...passEvidence(),
-    iterateTemplateOptionCount: 2,
-    iterateFooterButtons: ['提交', '取消'],
-  })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('只有 1 项')))
-  assert.ok(result.failures.some((one) => one.includes('底部应只有')))
+  expectFail(
+    { ...passEvidence(), iterateTemplateOptionCount: 2, iterateFooterButtons: ['提交', '取消'] },
+    '只有 1 项',
+    '底部应只有',
+  )
 })
 
 test('关闭继续优化界面后离开 DONE 或丢掉编辑 → 失败', () => {
-  const result = evaluateOptimizeEvidence({
-    ...passEvidence(),
-    iterateClosedStaysDone: false,
-    resultStillEdited: false,
-  })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('仍停在 DONE')))
-  assert.ok(result.failures.some((one) => one.includes('编辑内容丢失')))
+  expectFail(
+    { ...passEvidence(), iterateClosedStaysDone: false, resultStillEdited: false },
+    '仍停在 DONE',
+    '编辑内容丢失',
+  )
 })
 
 test('错误态底部不是唯一「开始优化」或模板被锁 → 失败', () => {
-  const result = evaluateOptimizeEvidence({
-    ...passEvidence(),
-    errorFooterButtons: ['重试'],
-    errorTemplateDisabled: true,
-  })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('错误态底部应只有')))
-  assert.ok(result.failures.some((one) => one.includes('错误态模板不应被锁')))
+  expectFail(
+    { ...passEvidence(), errorFooterButtons: ['重试'], errorTemplateDisabled: true },
+    '错误态底部应只有',
+    '错误态模板不应被锁',
+  )
 })
 
 test('DONE 结果为空 → 失败', () => {
@@ -320,30 +253,15 @@ test('DONE 结果为空 → 失败', () => {
 })
 
 test('结果动作行缺「继续优化」→ 失败', () => {
-  const result = evaluateOptimizeEvidence({
-    ...passEvidence(),
-    actions: ['复制', '替换'],
-  })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('继续优化')))
+  expectFail({ ...passEvidence(), actions: ['复制', '替换'] }, '继续优化')
 })
 
 test('复制内容与结果不一致 → 失败', () => {
-  const result = evaluateOptimizeEvidence({
-    ...passEvidence(),
-    clipboardMatchesResult: false,
-  })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('复制内容')))
+  expectFail({ ...passEvidence(), clipboardMatchesResult: false }, '复制内容')
 })
 
 test('替换写回内容与结果不一致 → 失败', () => {
-  const result = evaluateOptimizeEvidence({
-    ...passEvidence(),
-    composerMatchesResult: false,
-  })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('替换写回')))
+  expectFail({ ...passEvidence(), composerMatchesResult: false }, '替换写回')
 })
 
 test('关闭后卡片仍在 → 失败', () => {
@@ -372,30 +290,18 @@ test('没有 optimize 的 200 响应 → 失败', () => {
 })
 
 test('倒计时底部按钮缺失 → 失败', () => {
-  const result = evaluateOptimizeEvidence({
-    ...passEvidence(),
-    countdownFooterButtons: [],
-  })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('倒计时底部应只有')))
+  expectFail({ ...passEvidence(), countdownFooterButtons: [] }, '倒计时底部应只有')
 })
 
 test('DONE 底部多出按钮 → 失败', () => {
-  const result = evaluateOptimizeEvidence({
-    ...passEvidence(),
-    footerButtons: ['开始优化', '关闭'],
-  })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('DONE 底部应只有')))
+  expectFail({ ...passEvidence(), footerButtons: ['开始优化', '关闭'] }, 'DONE 底部应只有')
 })
 
 test('继续优化界面底部多出按钮 → 失败', () => {
-  const result = evaluateOptimizeEvidence({
-    ...passEvidence(),
-    iterateFooterButtons: ['提交', '取消'],
-  })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('继续优化界面底部应只有')))
+  expectFail(
+    { ...passEvidence(), iterateFooterButtons: ['提交', '取消'] },
+    '继续优化界面底部应只有',
+  )
 })
 
 test('缺少运行期三区快照 running → 失败', () => {
@@ -415,49 +321,42 @@ test('缺少 DONE 三区快照 regions → 失败', () => {
 })
 
 test('运行期优化区标题不是「优化工作区」→ 失败', () => {
-  const result = evaluateOptimizeEvidence(withRunning({ title: '结果' }))
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('区域头「优化工作区」')))
+  expectFail(withRunning({ title: '结果' }), '区域头「优化工作区」')
 })
 
 test('运行期强制展开已折叠的优化区 → 失败', () => {
-  const result = evaluateOptimizeEvidence(
+  expectFail(
     withRunning({ optimize: { open: true, locked: true, arrow: 'matrix(0, 1, -1, 0, 0, 0)' } }),
+    '不强制翻转折叠态',
   )
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('不强制翻转折叠态')))
 })
 
 test('运行期优化区未锁定 → 失败', () => {
-  const result = evaluateOptimizeEvidence(
+  expectFail(
     withRunning({ optimize: { open: false, locked: false, arrow: 'none' } }),
+    '优化工作区应锁定',
   )
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('优化工作区应锁定')))
 })
 
 test('运行期原始区未锁定 → 失败', () => {
-  const result = evaluateOptimizeEvidence(
+  expectFail(
     withRunning({ original: { open: false, locked: false, arrow: 'none' } }),
+    '原始提示词区应锁定',
   )
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('原始提示词区应锁定')))
 })
 
 test('运行期历史区未展开 → 失败', () => {
-  const result = evaluateOptimizeEvidence(
+  expectFail(
     withRunning({ history: { open: false, locked: true, arrow: 'none' } }),
+    '历史区应保持展开',
   )
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('历史区应保持展开')))
 })
 
 test('运行期历史区未锁定 → 失败', () => {
-  const result = evaluateOptimizeEvidence(
+  expectFail(
     withRunning({ history: { open: true, locked: false, arrow: 'matrix(0, 1, -1, 0, 0, 0)' } }),
+    '历史区存在时应锁定',
   )
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('历史区存在时应锁定')))
 })
 
 test('运行期缺少历史区 → 失败', () => {
@@ -469,11 +368,10 @@ test('缺少运行期区头同帧证据 → 失败', () => {
 })
 
 test('运行期两个区头不同帧 → 失败', () => {
-  const result = evaluateOptimizeEvidence(
+  expectFail(
     withHeads({ history: { top: 1460, bottom: 1490 }, viewportHeight: 900, sameFrame: false }),
+    '应落在同一帧',
   )
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('应落在同一帧')))
 })
 
 test('运行期区头矩形缺失 → 失败', () => {
@@ -481,75 +379,67 @@ test('运行期区头矩形缺失 → 失败', () => {
 })
 
 test('DONE 优化区未解锁 → 失败', () => {
-  const result = evaluateOptimizeEvidence(
+  expectFail(
     withRegions({
       optimizeExpanded: { open: true, locked: true, arrow: 'matrix(0, 1, -1, 0, 0, 0)' },
     }),
+    '优化工作区应解锁',
   )
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('优化工作区应解锁')))
 })
 
 test('DONE 原始区未解锁 → 失败', () => {
-  const result = evaluateOptimizeEvidence(
+  expectFail(
     withRegions({ originalCollapsed: { open: false, locked: true, arrow: 'none' } }),
+    '原始区应解锁',
   )
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('原始区应解锁')))
 })
 
 test('DONE 历史区未解锁 → 失败', () => {
-  const result = evaluateOptimizeEvidence(
+  expectFail(
     withRegions({ historyCollapsed: { open: false, locked: true, arrow: 'none' } }),
+    '历史区应解锁',
   )
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('历史区应解锁')))
 })
 
 test('DONE 原始区未默认折叠 → 失败', () => {
-  const result = evaluateOptimizeEvidence(
+  expectFail(
     withRegions({
       originalCollapsed: { open: true, locked: false, arrow: 'matrix(0, 1, -1, 0, 0, 0)' },
     }),
+    '原始区应默认折叠',
   )
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('原始区应默认折叠')))
 })
 
 test('DONE 历史区未默认折叠 → 失败', () => {
-  const result = evaluateOptimizeEvidence(
+  expectFail(
     withRegions({
       historyCollapsed: { open: true, locked: false, arrow: 'matrix(0, 1, -1, 0, 0, 0)' },
     }),
+    '历史区应默认折叠',
   )
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('历史区应默认折叠')))
 })
 
 test('优化区两态箭头相同 → 失败', () => {
-  const result = evaluateOptimizeEvidence(
+  expectFail(
     withRegions({
       optimizeCollapsed: { open: false, locked: false, arrow: 'matrix(0, 1, -1, 0, 0, 0)' },
     }),
+    '优化区折叠箭头应随开合两态不同',
   )
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('优化区折叠箭头应随开合两态不同')))
 })
 
 test('原始区两态箭头相同 → 失败', () => {
-  const result = evaluateOptimizeEvidence(
+  expectFail(
     withRegions({ originalExpanded: { open: true, locked: false, arrow: 'none' } }),
+    '原始区折叠箭头应随开合两态不同',
   )
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('原始区折叠箭头应随开合两态不同')))
 })
 
 test('历史区两态箭头相同 → 失败', () => {
-  const result = evaluateOptimizeEvidence(
+  expectFail(
     withRegions({ historyExpanded: { open: true, locked: false, arrow: 'none' } }),
+    '历史区折叠箭头应随开合两态不同',
   )
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('历史区折叠箭头应随开合两态不同')))
 })
 
 test('缺少跨相位双帧证据 → 失败', () => {
@@ -561,21 +451,19 @@ test('缺少跨相位双帧证据 → 失败', () => {
 })
 
 test('跨相位优化区 top 差 2px → 失败', () => {
-  const result = evaluateOptimizeEvidence(
+  expectFail(
     withCrossPhase({ done: { optRegion: { top: 152, left: 32, width: 456, height: 240 } } }),
+    '两态优化区 top',
   )
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('两态优化区 top')))
 })
 
 test('跨相位结果框字体族不同 → 失败', () => {
-  const result = evaluateOptimizeEvidence(
+  expectFail(
     withCrossPhase({
       done: { resultStyle: { ...CROSS_PHASE_RESULT_STYLE, fontFamily: 'monospace' } },
     }),
+    'fontFamily',
   )
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('fontFamily')))
 })
 
 test('跨相位 DONE「原文」textarea 样式缺失 → 失败', () => {
@@ -583,37 +471,33 @@ test('跨相位 DONE「原文」textarea 样式缺失 → 失败', () => {
 })
 
 test('跨相位 DONE「原文」textarea 样式与结果框不同 → 失败', () => {
-  const result = evaluateOptimizeEvidence(
+  expectFail(
     withCrossPhase({
       done: { resultStyleEdit: { ...CROSS_PHASE_RESULT_STYLE, padding: '10px 12px' } },
     }),
+    'textarea padding',
   )
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('textarea padding')))
 })
 
 test('跨相位底部信息行 min-height < 20 → 失败', () => {
-  const result = evaluateOptimizeEvidence(
+  expectFail(
     withCrossPhase({
       done: { foot: { top: 436, left: 32, width: 456, height: 34, minHeight: 12 } },
     }),
+    'min-height',
   )
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('min-height')))
 })
 
 test('跨相位 DONE 结果框高度差 41px → 失败', () => {
-  const result = evaluateOptimizeEvidence(
+  expectFail(
     withCrossPhase({ done: { result: { top: 258, left: 32, width: 456, height: 201 } } }),
+    '高度差',
   )
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('高度差')))
 })
 
 test('跨相位优化区 left 差 0.5px → 失败', () => {
-  const result = evaluateOptimizeEvidence(
+  expectFail(
     withCrossPhase({ done: { optRegion: { top: 150, left: 32.5, width: 456, height: 240 } } }),
+    'left 应完全相等',
   )
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('left 应完全相等')))
 })
