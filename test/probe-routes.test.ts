@@ -12,6 +12,7 @@ import { EventEmitter } from 'node:events'
 import { describe, it } from 'node:test'
 
 import { apply, PROBE_PATH, PROBE_STREAM_PATH, type HostContext } from '../src/index.ts'
+import { OPTIMIZE_PATH, RELOAD_PATH, TEMPLATES_PATH } from '../src/shared/api.ts'
 
 interface CapturedResponse {
   status: number
@@ -149,9 +150,9 @@ describe('探针路由：路由注册显式声明 auth: required', () => {
       [
         [PROBE_PATH, 'required'],
         [PROBE_STREAM_PATH, 'required'],
-        ['/dsh-prompt-optimizer/templates', 'required'],
-        ['/dsh-prompt-optimizer/reload', 'required'],
-        ['/dsh-prompt-optimizer/optimize', 'required'],
+        [TEMPLATES_PATH, 'required'],
+        [RELOAD_PATH, 'required'],
+        [OPTIMIZE_PATH, 'required'],
       ],
     )
   })

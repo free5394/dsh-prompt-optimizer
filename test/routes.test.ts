@@ -3,7 +3,8 @@
  *
  * 鉴权由宿主 WebServer 在路由层完成，路由处理器不再自检，因此这里不再有
  * 401/403 拒绝用例；对应断言移到 `probe-routes.test.ts` 的 `auth: 'required'`
- * 注册检查与真实宿主集成验证。
+ * 注册检查，真实宿主下的准入行为在 `docs/spikes/host-contract-probes.md` §6
+ * 的临时实例实测中验证（未登录 401、带会话 200）。
  */
 
 import assert from 'node:assert/strict'
