@@ -44,15 +44,9 @@ export function groupTemplates(
         language === 'zh' ? 'zh-Hans-CN' : 'en',
       )
     })
-  const groups: TemplateGroup[] = [
-    {
-      labelKey: 'template.group.user',
-      items: order(templates.filter((item) => item.mode === 'user')),
-    },
-    {
-      labelKey: 'template.group.system',
-      items: order(templates.filter((item) => item.mode === 'system')),
-    },
-  ]
+  const groups: TemplateGroup[] = (['user', 'system'] as const).map((mode) => ({
+    labelKey: `template.group.${mode}`,
+    items: order(templates.filter((item) => item.mode === mode)),
+  }))
   return groups.filter((group) => group.items.length > 0)
 }

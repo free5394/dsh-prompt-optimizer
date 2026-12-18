@@ -127,8 +127,14 @@ export function parseDraft(draft: Draft): ParseResult {
       continue
     }
     const text = String(raw ?? '').trim()
+    if (field.key === 'modelOverride') {
+      if (text !== '' && !MODEL_PATTERN.test(text))
+        return { ok: false, issue: { key: 'config.invalidModel' } }
+      value[field.key] = text === '' ? null : text
+      continue
+    }
+    if (text === '') return { ok: false, issue: { key: 'config.required', field: field.key } }
     if (field.kind === 'number') {
-      if (text === '') return { ok: false, issue: { key: 'config.required', field: field.key } }
       const parsed = Number(text)
       const min = field.min ?? Number.MIN_SAFE_INTEGER
       const max = field.max ?? Number.MAX_SAFE_INTEGER
@@ -146,13 +152,6 @@ export function parseDraft(draft: Draft): ParseResult {
       value[field.key] = parsed
       continue
     }
-    if (field.key === 'modelOverride') {
-      if (text !== '' && !MODEL_PATTERN.test(text))
-        return { ok: false, issue: { key: 'config.invalidModel' } }
-      value[field.key] = text === '' ? null : text
-      continue
-    }
-    if (text === '') return { ok: false, issue: { key: 'config.required', field: field.key } }
     value[field.key] = text
   }
   return { ok: true, value }

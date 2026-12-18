@@ -193,17 +193,15 @@ export function ConfigForm({ form, t, templates }: ConfigFormProps) {
   const templateSelectable = templateState === 'ready' && templateGroups.length > 0
 
   const describeIssue = (issue: ValidationIssue): string => {
-    if (issue.key === 'config.required') {
-      return translate(issue.key, { field: translate(`config.field.${issue.field}`) })
+    const field = 'field' in issue ? translate(`config.field.${issue.field}`) : ''
+    switch (issue.key) {
+      case 'config.required':
+        return translate(issue.key, { field })
+      case 'config.invalidNumber':
+        return translate(issue.key, { field, min: issue.min, max: issue.max })
+      default:
+        return translate(issue.key)
     }
-    if (issue.key === 'config.invalidNumber') {
-      return translate(issue.key, {
-        field: translate(`config.field.${issue.field}`),
-        min: issue.min,
-        max: issue.max,
-      })
-    }
-    return translate(issue.key)
   }
 
   const update = (key: keyof PromptOptimizerConfig, value: string | boolean): void => {
@@ -211,6 +209,12 @@ export function ConfigForm({ form, t, templates }: ConfigFormProps) {
     clearNoticeTimer()
     setStatus('idle')
     setError(undefined)
+  }
+
+  const fail = () => {
+    submitted.current = undefined
+    setStatus('failed')
+    scheduleNoticeClear()
   }
 
   const save = async (): Promise<void> => {
@@ -235,12 +239,7 @@ export function ConfigForm({ form, t, templates }: ConfigFormProps) {
     submitted.current = value
     try {
       const accepted = await form.mutate(ops, snapshot.revision)
-      if (!accepted) {
-        submitted.current = undefined
-        setStatus('failed')
-        scheduleNoticeClear()
-        return
-      }
+      if (!accepted) return fail()
       const normalized = configFromValues(snapshot.value, value)
       submitted.current = undefined
       synced.current = normalized
@@ -249,9 +248,7 @@ export function ConfigForm({ form, t, templates }: ConfigFormProps) {
       setStatus('saved')
       scheduleNoticeClear()
     } catch {
-      submitted.current = undefined
-      setStatus('failed')
-      scheduleNoticeClear()
+      fail()
     }
   }
 
