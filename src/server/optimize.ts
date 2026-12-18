@@ -29,32 +29,35 @@ type RequestCheck =
 
 /** 校验 `/optimize` 请求体。 */
 export function checkOptimizeBody(input: unknown, maxInputChars: number): RequestCheck {
+  /** 参数类失败的统一形状；文案由各分支给出。 */
+  const bad = (message: string): RequestCheck => ({ ok: false, code: 'E_BAD_REQUEST', message })
+
   if (input === null || typeof input !== 'object' || Array.isArray(input)) {
-    return { ok: false, code: 'E_BAD_REQUEST', message: '请求体必须是 JSON 对象' }
+    return bad('请求体必须是 JSON 对象')
   }
   const body = input as Record<string, unknown>
   if (typeof body.prompt !== 'string') {
-    return { ok: false, code: 'E_BAD_REQUEST', message: 'prompt 必须是非空字符串' }
+    return bad('prompt 必须是非空字符串')
   }
   const prompt = body.prompt
   if (prompt.trim().length === 0) {
-    return { ok: false, code: 'E_BAD_REQUEST', message: 'prompt 不能为空或仅空白' }
+    return bad('prompt 不能为空或仅空白')
   }
   if (typeof body.mode !== 'string' || !OPTIMIZE_MODES.includes(body.mode as OptimizeMode)) {
-    return { ok: false, code: 'E_BAD_REQUEST', message: 'mode 必须是 user / system / iterate' }
+    return bad('mode 必须是 user / system / iterate')
   }
   const mode = body.mode as OptimizeMode
   const templateId = body.templateId
   if (templateId !== undefined && (typeof templateId !== 'string' || templateId.length === 0)) {
-    return { ok: false, code: 'E_BAD_REQUEST', message: 'templateId 必须是非空字符串' }
+    return bad('templateId 必须是非空字符串')
   }
   const direction = body.direction
   if (direction !== undefined && typeof direction !== 'string') {
-    return { ok: false, code: 'E_BAD_REQUEST', message: 'direction 必须是字符串' }
+    return bad('direction 必须是字符串')
   }
   const directionText = typeof direction === 'string' ? direction.trim() : ''
   if (mode === 'iterate' && directionText.length === 0) {
-    return { ok: false, code: 'E_BAD_REQUEST', message: 'iterate 模式的 direction 必填' }
+    return bad('iterate 模式的 direction 必填')
   }
   // 长度放在参数校验之后（`04-api.md` §6：鉴权 > 参数 > 长度），并按 trim 后计数
   // （`04-api.md` §4.1、`07-security-nfr.md` §3）。
@@ -62,15 +65,11 @@ export function checkOptimizeBody(input: unknown, maxInputChars: number): Reques
     return { ok: false, code: 'E_TOO_LONG', message: `prompt 超过 ${maxInputChars} 字符上限` }
   }
   if (charCount(directionText) > MAX_DIRECTION_CHARS) {
-    return {
-      ok: false,
-      code: 'E_BAD_REQUEST',
-      message: `direction 超过 ${MAX_DIRECTION_CHARS} 字符上限`,
-    }
+    return bad(`direction 超过 ${MAX_DIRECTION_CHARS} 字符上限`)
   }
   const stream = body.stream
   if (stream !== undefined && typeof stream !== 'boolean') {
-    return { ok: false, code: 'E_BAD_REQUEST', message: 'stream 必须是布尔值' }
+    return bad('stream 必须是布尔值')
   }
   const value: CheckedRequest = {
     prompt,

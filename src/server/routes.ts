@@ -76,26 +76,28 @@ function sendError(
   sendJson(res, extra.status ?? ERROR_STATUS[code], body, extra.headers ?? {})
 }
 
-/** 鉴权拒绝或鉴权能力缺失；返回 true 表示响应已结束。 */
-function rejectIfNeeded(res: ServerResponse, rejection: 401 | 403 | 503 | undefined): boolean {
-  if (rejection === undefined) return false
-  if (rejection === 503) {
-    sendError(res, 'E_INTERNAL', '鉴权能力不可用', { status: 503 })
-    return true
-  }
-  res.writeHead(rejection, { 'cache-control': 'no-store' })
-  res.end()
-  return true
-}
-
-/** 鉴权与方法检查；返回 true 表示响应已结束。三个 handler 共用同一段前置。 */
+/**
+ * 鉴权与方法检查；返回 true 表示响应已结束。三个 handler 共用同一段前置。
+ *
+ * 鉴权拒绝按宿主约定原样 `writeHead(rejection)` 后结束，不写响应体；
+ * 503 表示鉴权能力不可用，走统一错误体。
+ */
 function preflight(
   deps: RouteDeps,
   req: IncomingMessage,
   res: ServerResponse,
   method: 'GET' | 'POST',
 ): boolean {
-  if (rejectIfNeeded(res, deps.reject(req))) return true
+  const rejection = deps.reject(req)
+  if (rejection === 503) {
+    sendError(res, 'E_INTERNAL', '鉴权能力不可用', { status: 503 })
+    return true
+  }
+  if (rejection !== undefined) {
+    res.writeHead(rejection, { 'cache-control': 'no-store' })
+    res.end()
+    return true
+  }
   if (req.method !== method) {
     sendError(res, 'E_BAD_REQUEST', `只接受 ${method}`, {
       status: 405,
@@ -137,11 +139,8 @@ function readBody(req: IncomingMessage): Promise<Buffer | undefined> {
       chunks.push(chunk)
     })
     req.on('end', () => finish(Buffer.concat(chunks)))
-    req.on('error', (error: Error) => {
-      if (settled) return
-      settled = true
-      reject(error)
-    })
+    // Promise 已 settle 后的再次 reject 是空操作，无需重复 settled 守卫。
+    req.on('error', reject)
   })
 }
 

@@ -42,6 +42,9 @@ function methodOf(value: unknown, key: string): ((...args: never[]) => unknown) 
   return typeof candidate === 'function' ? (candidate as (...args: never[]) => unknown) : undefined
 }
 
+/** `agentDefaultModel.currentSelection` 的探针名；三条分支共用同一行标识。 */
+const SELECTION = 'agentDefaultModel.currentSelection'
+
 /** 对宿主对象上的方法存在性做一条探针。 */
 function methodProbe(
   results: ProbeResult[],
@@ -90,30 +93,16 @@ export function runServerProbes(input: ServerProbeInput): ProbeResult[] {
 
   const currentSelection = methodOf(input.agentDefaultModel, 'currentSelection')
   if (!currentSelection) {
-    results.push(
-      probeResult(
-        'agentDefaultModel.currentSelection',
-        'fail',
-        'ctx.agentDefaultModel 或 currentSelection 不存在',
-      ),
-    )
+    results.push(probeResult(SELECTION, 'fail', 'ctx.agentDefaultModel 或 currentSelection 不存在'))
   } else {
     try {
       // 必须通过属性调用：`currentSelection` 依赖 `this`，解构后调用会丢上下文。
       const selection = (
         input.agentDefaultModel as { currentSelection: () => unknown }
       ).currentSelection()
-      results.push(
-        probeResult(
-          'agentDefaultModel.currentSelection',
-          'pass',
-          `返回 ${JSON.stringify(selection)}`,
-        ),
-      )
+      results.push(probeResult(SELECTION, 'pass', `返回 ${JSON.stringify(selection)}`))
     } catch (error) {
-      results.push(
-        probeResult('agentDefaultModel.currentSelection', 'fail', `调用抛错：${messageOf(error)}`),
-      )
+      results.push(probeResult(SELECTION, 'fail', `调用抛错：${messageOf(error)}`))
     }
   }
 

@@ -133,29 +133,25 @@ export function createTemplateLibrary(options: TemplateLibraryOptions): Template
     return [...builtins, ...users].sort(compareTemplates)
   }
 
+  /** 刷新后的完整视图；四个只读方法每次调用都走同一次刷新与同一份拷贝。 */
+  const view = (): TemplateSnapshot => {
+    refresh()
+    return { templates: list(), errors: [...state.errors], directoryExists: state.exists }
+  }
+
   return {
-    snapshot(): TemplateSnapshot {
-      refresh()
-      return {
-        templates: list(),
-        errors: [...state.errors],
-        directoryExists: state.exists,
-      }
-    },
+    snapshot: view,
 
     list(): TemplateSummary[] {
-      refresh()
-      return list()
+      return view().templates
     },
 
     errors(): TemplateLoadError[] {
-      refresh()
-      return [...state.errors]
+      return view().errors
     },
 
     directoryExists(): boolean {
-      refresh()
-      return state.exists
+      return view().directoryExists
     },
 
     resolve(templateId, mode, defaultTemplateId) {
@@ -308,7 +304,7 @@ function parseTemplate(input: unknown): TemplateDescriptor {
   }
 
   const raw = input as Record<string, unknown>
-  const id = readString(raw.id, 'id')
+  const id = readText(raw.id, 'id')
 
   if (!TEMPLATE_ID_PATTERN.test(id)) {
     throw new TemplateFileError(`模板 id 不合法：${id}`)
@@ -322,21 +318,16 @@ function parseTemplate(input: unknown): TemplateDescriptor {
 
   // 单数组与字符串形态让 zh/en 共用同一份消息数组（同一引用）；按引用去重后
   // 再计字节，64 KiB 约束的是「正文总量」，不是「两种语言各算一遍」。
-  const uniqueContents = [...new Set([content.zh, content.en])]
-
-  for (const messages of uniqueContents) {
+  let total = 0
+  for (const messages of new Set([content.zh, content.en])) {
     for (const message of messages) {
-      if (byteCount(message.text) > MAX_MESSAGE_BYTES) {
+      const bytes = byteCount(message.text)
+      if (bytes > MAX_MESSAGE_BYTES) {
         throw new TemplateFileError(`content 单条消息不能超过 ${String(MAX_MESSAGE_BYTES)} 字节`)
       }
+      total += bytes
     }
   }
-
-  const total = uniqueContents.reduce(
-    (sum, messages) =>
-      messages.reduce((bytes, message) => bytes + byteCount(message.text), 0) + sum,
-    0,
-  )
   if (total > MAX_TEMPLATE_BYTES) {
     throw new TemplateFileError(`模板正文合计不能超过 ${String(MAX_TEMPLATE_BYTES)} 字节`)
   }
@@ -370,17 +361,12 @@ function readText(value: unknown, field: string, trim = true): string {
   return trim ? value.trim() : value
 }
 
-/** 读取非空字符串并去首尾空白。 */
-function readString(value: unknown, field: string): string {
-  return readText(value, field)
-}
-
 /** 读取版本号；缺省 `1.0.0`。 */
 function readVersion(value: unknown): string {
   if (value === undefined) {
     return DEFAULT_VERSION
   }
-  return readString(value, 'version')
+  return readText(value, 'version')
 }
 
 /** 读取双语文本。 */
@@ -390,8 +376,8 @@ function readLocalized(value: unknown, field: string, max: number): LocalizedTex
   }
 
   const record = value as Record<string, unknown>
-  const zh = readString(record.zh, `${field}.zh`)
-  const en = readString(record.en, `${field}.en`)
+  const zh = readText(record.zh, `${field}.zh`)
+  const en = readText(record.en, `${field}.en`)
 
   for (const text of [zh, en]) {
     if ([...text].length > max) {
