@@ -237,18 +237,14 @@ data: ${JSON.stringify({ index, at: Date.now() })}
   }
 }
 
-/** 宿主 webServer 的最小面。与宿主 `WebRoute` 对齐：handler 第三参为准入后的 Peer。 */
+/** 宿主 webServer 的最小面。与宿主 `WebRoute` 对齐：仅声明插件实际用到的字段。 */
 interface WebServerLike {
   register: (route: {
     kind: 'exact'
     path: string
     /** 准入策略；未提供时宿主默认 `required`，插件显式写出以防默认值漂移。 */
-    auth?: 'anonymous' | 'required' | 'deny'
-    handler: (
-      req: IncomingMessage,
-      res: ServerResponse,
-      peer?: { principal?: { kind?: string } },
-    ) => void
+    auth?: 'required'
+    handler: (req: IncomingMessage, res: ServerResponse) => void
   }) => () => void
 }
 
@@ -273,26 +269,22 @@ export function apply(ctx: HostContext, config?: unknown): void {
     return
   }
 
-  /** 全部路由统一要求宿主准入；未登录由宿主在进入 handler 前拒绝。 */
-  const routes: {
-    path: string
-    auth: 'required'
-    handler: (req: IncomingMessage, res: ServerResponse) => void
-  }[] = [
-    { path: PROBE_PATH, auth: 'required', handler: probeHandler(ctx) },
-    { path: PROBE_STREAM_PATH, auth: 'required', handler: streamHandler() },
-    { path: TEMPLATES_PATH, auth: 'required', handler: templatesHandler(deps) },
-    { path: RELOAD_PATH, auth: 'required', handler: reloadHandler(deps) },
-    { path: OPTIMIZE_PATH, auth: 'required', handler: optimizeHandler(deps) },
+  const routes: { path: string; handler: (req: IncomingMessage, res: ServerResponse) => void }[] = [
+    { path: PROBE_PATH, handler: probeHandler(ctx) },
+    { path: PROBE_STREAM_PATH, handler: streamHandler() },
+    { path: TEMPLATES_PATH, handler: templatesHandler(deps) },
+    { path: RELOAD_PATH, handler: reloadHandler(deps) },
+    { path: OPTIMIZE_PATH, handler: optimizeHandler(deps) },
   ]
 
   for (const route of routes) {
     ctx.effect(
+      // 全部路由统一要求宿主准入；未登录由宿主在进入 handler 前拒绝。
       () =>
         webServer.register({
           kind: 'exact',
           path: route.path,
-          auth: route.auth,
+          auth: 'required',
           handler: route.handler,
         }),
       `prompt-optimizer: ${route.path}`,
