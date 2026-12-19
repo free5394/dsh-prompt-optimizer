@@ -1,11 +1,21 @@
-# DSH 0.2.2-rc.5 插件接口勘察
+# DSH 插件接口勘察（基线 0.2.2-rc.5）
 
 > 状态：draft
-> 最后更新：2026-12-05
+> 最后更新：2026-12-19（追加 §0 修订注记：宿主 0.3.0-rc.4 实测）
 > 输入材料：`.research/dsh-plugin-report.md`（714 行源码勘察）
 > 约定：下文 `DSH/` 指宿主安装目录 `.../node_modules/@deepseek-ai/dsh/`；行号以 0.2.2-rc.5 为准。
 
 本文件记录本插件依赖的宿主接口、可用扩展点与已知限制，是 `docs/spec/04-api.md`、`06-ui.md`、`07-security-nfr.md` 的事实依据。§1.1 的解析链路已用本机 0.2.2-rc.5 安装目录逐文件核对（`dsh-app-boot/lib/index.js` 与 `lib/types/profile.d.ts`）；其余结论来自源码阅读，未经运行时验证，验证项见 §10。
+
+## §0 修订注记（宿主 0.3.0-rc.4 实测，2026-12-19）
+
+> 本文件 §1–§10 的源码结论以 0.2.2-rc.5 为基线；鉴权相关结论已被 0.3.0-rc.4 改写，**冲突处以本节为准**。
+
+- **`connection.requestRejection` 已移除。** `@deepseek-ai/dsh@0.3.0-rc.4` 的安装包源码与 `lib` 都搜不到这个符号；运行时实测插件调用它得到 `503 {"code":"E_INTERNAL","message":"鉴权能力不可用"}`，`/probe` 同时报 `connection.requestRejection 不可用`。现行准入由宿主 `dsh-host-webserver` 在进入 handler 之前完成：路由注册时声明 `auth: 'required'`（`dsh-host-webserver/src/index.ts:635-643` 先 `authorize()`，拒绝时写 401/403/503；`:781` 默认即 `'required'`），官方 `dsh-host-open-in-app` 同样只声明 `auth: 'required'`、不在 handler 里自检。插件 5 条路由因此统一写 `auth: 'required'`，不再自建鉴权。
+- **`connection` 的现行公开句柄是 `admit(request)`。** 服务实现为 `dsh-client-connection/src/rpc-host.ts:58` 的 `HostConnectionService`：`admit(request)` 返回 `{ peer }` 或 `{ rejection: 401 | 403 | 503 }`。本插件只在 `/probe` 里可选读取它核对宿主能力（探针项 `connection.admit`）；路由处理本身不依赖 `connection`，`inject` 也只剩 `['webServer']`。
+- **缺 `connection` 不再影响插件加载。** 插件照常加载、路由照常注册；`connection.admit` 探针记 fail 或 skipped，模板接口不受影响。
+
+**宿主包路径导航（0.3.0-rc.4）**：宿主子包不在顶层 `node_modules/@deepseek-ai/`，而在 dsh 安装目录自己的依赖里：`.../node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-*/`（本机实测为 `C:\Users\glacier\AppData\Local\fnm_multishells\13356_1797639862932\node_modules\@deepseek-ai\dsh\node_modules\@deepseek-ai\`）。要翻 `dsh-host-webserver`、`dsh-client-connection` 等源码请到这个目录，不要去顶层找。另：`dsh plugin --profile <p> add <DIR>` 装进 profile 的 `node_modules`；用 `file:` 引用时是复制件，改完源码要重新 `add` 并重启宿主才生效，不是热更新。
 
 ## §1 宿主版本与包结构
 
@@ -109,10 +119,10 @@
 
 ## §7 HTTP 路由、SSE 与鉴权
 
-- 注册：`ctx.webServer.register({ kind: 'exact', path, handler })`（`DSH/dsh-host-webserver/lib/types/index.d.ts:39-45`、`188`）。
+- 注册：`ctx.webServer.register({ kind: 'exact', path, handler, auth: 'required' })`（`DSH/dsh-host-webserver/lib/types/index.d.ts:39-45`、`188`）。
 - handler 签名：`(req: IncomingMessage, res: ServerResponse) => void | Promise<void>`。
 - SSE 官方范例：`DSH/dsh-client-hmr/src/index.ts:181-194`；响应头 `text/event-stream`、`no-cache`、`keep-alive`；`res.write()` 推帧，`res.on('close')` 清理。
-- 鉴权：`ctx.get('connection').requestRejection(req)`，非 `undefined` 时直接结束响应；官方用法 `DSH/dsh-host-open-in-app/src/index.ts:85`。
+- 鉴权（0.3.0-rc.4 起）：注册路由时声明 `auth: 'required'`，由宿主 `dsh-host-webserver` 在进入 handler 前准入。0.2.2-rc.5 时代的 `ctx.get('connection').requestRejection(req)` 已被移除，**不要再照抄**，详见 §0。
 - 会话 cookie：HttpOnly，名字 `dsh-auth-<base64url(sha256(authority))>`，`Path=/`、`SameSite=Strict`；同源 `fetch` 自动携带。
 - 无 CORS 支持：跨源请求不带 cookie，等于天然拒绝。
 
@@ -144,7 +154,7 @@
 
 1. `ctx.tools.register` 的 JSON Schema 是否与宿主校验器完全兼容（`defineTool` 样例为准）。
 2. `webServer.register` 的 `kind: 'exact'` 匹配规则（大小写、尾斜杠、query）。
-3. `requestRejection` 在插件路由中的实际返回与放行条件。
+3. ~~`requestRejection` 在插件路由中的实际返回与放行条件。~~ 已随 0.3.0-rc.4 移除而作废，改由 §0 的 `auth: 'required'` 与 `connection.admit` 结论取代（2026-12-19 真实宿主实测）。
 4. `shell.overlay` 的 `pointer-events`、层级与宿主抽屉/弹窗的叠加关系。
 5. `conversation.input.left` 的 `inputActions` 是否在所有会话状态注入。
 6. `useInput` 的更新时机与 `draftRev` 递增语义。
