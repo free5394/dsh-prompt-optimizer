@@ -38,120 +38,114 @@ function passEvidence(): ConfigEvidence {
   }
 }
 
+function expectFail(evidence: ConfigEvidence, ...needles: string[]): void {
+  const result = evaluateConfigEvidence(evidence)
+  assert.equal(result.ok, false)
+  for (const needle of needles) assert.ok(result.failures.some((one) => one.includes(needle)))
+}
+
 test('全部成立的设置页证据判 PASS', () => {
   const result = evaluateConfigEvidence(passEvidence())
   assert.deepEqual(result, { ok: true, failures: [] })
 })
 
 test('下拉缺分组 → 失败', () => {
-  const result = evaluateConfigEvidence({ ...passEvidence(), templateGroups: [] })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('分组')))
+  expectFail({ ...passEvidence(), templateGroups: [] }, '分组')
 })
 
 test('分组顺序与卡片下拉不一致 → 失败', () => {
-  const result = evaluateConfigEvidence({
-    ...passEvidence(),
-    templateGroups: ['系统提示词', '用户提示词'],
-  })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('顺序')))
+  expectFail(
+    {
+      ...passEvidence(),
+      templateGroups: ['系统提示词', '用户提示词'],
+    },
+    '顺序',
+  )
 })
 
 test('下拉混入迭代模板 → 失败', () => {
-  const result = evaluateConfigEvidence({
-    ...passEvidence(),
-    templateOptions: ['user-plan', 'iterate-general'],
-  })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('迭代模板')))
+  expectFail(
+    {
+      ...passEvidence(),
+      templateOptions: ['user-plan', 'iterate-general'],
+    },
+    '迭代模板',
+  )
 })
 
 test('数字字段出现多余滑块 → 失败', () => {
-  const result = evaluateConfigEvidence({ ...passEvidence(), rangeCount: 2 })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('滑块') || one.includes('range')))
+  expectFail({ ...passEvidence(), rangeCount: 2 }, '滑块', 'range')
 })
 
 test('数字字段只剩滑块（无数字输入框）→ 失败', () => {
-  const result = evaluateConfigEvidence({ ...passEvidence(), numberInputCount: 1 })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('数字输入框')))
+  expectFail({ ...passEvidence(), numberInputCount: 1 }, '数字输入框')
 })
 
 test('缺少某数字字段形态记录 → 失败', () => {
-  const result = evaluateConfigEvidence({
-    ...passEvidence(),
-    numberFields: [{ key: 'maxInputChars', present: true, type: 'number' }],
-  })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('countdownSeconds')))
+  expectFail(
+    {
+      ...passEvidence(),
+      numberFields: [{ key: 'maxInputChars', present: true, type: 'number' }],
+    },
+    'countdownSeconds',
+  )
 })
 
 test('某字段不是数字输入框 → 失败', () => {
-  const result = evaluateConfigEvidence({
-    ...passEvidence(),
-    numberFields: [
-      { key: 'maxInputChars', present: true, type: 'number' },
-      { key: 'countdownSeconds', present: true, type: 'text' },
-    ],
-  })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('数字输入框')))
+  expectFail(
+    {
+      ...passEvidence(),
+      numberFields: [
+        { key: 'maxInputChars', present: true, type: 'number' },
+        { key: 'countdownSeconds', present: true, type: 'text' },
+      ],
+    },
+    '数字输入框',
+  )
 })
 
 test('某数字字段缺失 → 失败', () => {
-  const result = evaluateConfigEvidence({
-    ...passEvidence(),
-    numberFields: [{ key: 'countdownSeconds', present: true, type: 'number' }],
-  })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('maxInputChars')))
+  expectFail(
+    {
+      ...passEvidence(),
+      numberFields: [{ key: 'countdownSeconds', present: true, type: 'number' }],
+    },
+    'maxInputChars',
+  )
 })
 
 test('模板清单为空时仍渲染下拉（没降级）→ 失败', () => {
-  const result = evaluateConfigEvidence({ ...passEvidence(), degradeTag: 'SELECT' })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('降级')))
+  expectFail({ ...passEvidence(), degradeTag: 'SELECT' }, '降级')
 })
 
 test('降级后说明里没有降级提示 → 失败', () => {
-  const result = evaluateConfigEvidence({
-    ...passEvidence(),
-    degradeText: '配置\n默认模板\n从列表里选择模板。',
-  })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('降级')))
+  expectFail(
+    {
+      ...passEvidence(),
+      degradeText: '配置\n默认模板\n从列表里选择模板。',
+    },
+    '降级',
+  )
 })
 
 test('输入上限越界仍能保存 → 失败', () => {
-  const result = evaluateConfigEvidence({ ...passEvidence(), invalidMessage: [] })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('1000–200000')))
+  expectFail({ ...passEvidence(), invalidMessage: [] }, '1000–200000')
 })
 
 test('指定模型格式非法仍能保存 → 失败', () => {
-  const result = evaluateConfigEvidence({ ...passEvidence(), invalidModelMessage: [] })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('provider/model')))
+  expectFail({ ...passEvidence(), invalidModelMessage: [] }, 'provider/model')
 })
 
 test('保存后没有回写输入上限 → 失败', () => {
-  const result = evaluateConfigEvidence({ ...passEvidence(), maxInputAfterSave: '20000' })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('未回写')))
+  expectFail({ ...passEvidence(), maxInputAfterSave: '20000' }, '未回写')
 })
 
 test('配置区没有渲染 → 失败', () => {
-  const result = evaluateConfigEvidence({ ...passEvidence(), configSection: 0 })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('配置区')))
+  expectFail({ ...passEvidence(), configSection: 0 }, '配置区')
 })
 
 test('控件既不是下拉也不是文本输入 → 失败', () => {
-  const result = evaluateConfigEvidence({ ...passEvidence(), templateTag: 'DIV' })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('原生下拉')))
+  expectFail({ ...passEvidence(), templateTag: 'DIV' }, '原生下拉')
 })
 
 // §11 允许「取不到清单时降级文本输入」：这是规格内的合法分支，不能判死。
@@ -167,28 +161,28 @@ test('清单不可用时降级文本输入且降级说明可见 → PASS', () =>
 })
 
 test('降级文本输入但字段说明里没有降级提示 → 失败', () => {
-  const result = evaluateConfigEvidence({
-    ...passEvidence(),
-    templateTag: 'INPUT',
-    templateOptions: [],
-    templateGroups: [],
-    sectionText: '配置\n默认模板\n从列表里选择模板。',
-  })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('降级')))
+  expectFail(
+    {
+      ...passEvidence(),
+      templateTag: 'INPUT',
+      templateOptions: [],
+      templateGroups: [],
+      sectionText: '配置\n默认模板\n从列表里选择模板。',
+    },
+    '降级',
+  )
 })
 
 test('下限 1000 被误判为越界 → 失败', () => {
-  const result = evaluateConfigEvidence({
-    ...passEvidence(),
-    minAcceptedMessage: ['输入上限 必须是 1000–200000 的整数。'],
-  })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('端点')))
+  expectFail(
+    {
+      ...passEvidence(),
+      minAcceptedMessage: ['输入上限 必须是 1000–200000 的整数。'],
+    },
+    '端点',
+  )
 })
 
 test('下限保存后没有回写 1000 → 失败', () => {
-  const result = evaluateConfigEvidence({ ...passEvidence(), minAcceptedValue: '20000' })
-  assert.equal(result.ok, false)
-  assert.ok(result.failures.some((one) => one.includes('下限')))
+  expectFail({ ...passEvidence(), minAcceptedValue: '20000' }, '下限')
 })

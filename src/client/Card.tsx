@@ -77,6 +77,23 @@ function resolveIterateTemplate(
   return templates.find((item) => item.id === ITERATE_TEMPLATE_ID && item.builtin)
 }
 
+/** Tab 焦点循环（06 §14）：在 `list` 首尾之间回绕，两端之间不拦。 */
+function trapTabFocus(
+  event: ReactKeyboardEvent<HTMLElement> | KeyboardEvent,
+  list: readonly HTMLElement[],
+): void {
+  const first = list[0]
+  const last = list[list.length - 1]
+  if (first === undefined || last === undefined) return
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault()
+    last.focus()
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault()
+    first.focus()
+  }
+}
+
 /** 优化卡片。 */
 export function Card(props: CardProps) {
   const {
@@ -152,14 +169,6 @@ export function Card(props: CardProps) {
   const copyTimerRef = useRef<number | undefined>(undefined)
   const historyTimerRef = useRef<number | undefined>(undefined)
   const historyCopyTimerRef = useRef<number | undefined>(undefined)
-  useEffect(
-    () => () => {
-      if (historyTimerRef.current !== undefined) window.clearTimeout(historyTimerRef.current)
-      if (historyCopyTimerRef.current !== undefined)
-        window.clearTimeout(historyCopyTimerRef.current)
-    },
-    [],
-  )
   const abortRef = useRef<AbortController | null>(null)
   const latest = useRef({ draft, draftRev })
   latest.current = { draft, draftRev }
@@ -173,6 +182,13 @@ export function Card(props: CardProps) {
   const armedRef = useRef(false)
   // 倒计时渲染用的「当前时间」，由计时器每秒推进，触发剩余整秒重算。
   const [now, setNow] = useState(() => Date.now())
+
+  /** 倒计时截止时间戳；非倒计时相位为 undefined。 */
+  const countdownDeadline = state.phase === 'countdown' ? state.countdownEndsAt : undefined
+  const requestBase = useMemo(
+    () => ({ mode: state.mode, templateId: state.templateId, stream: streaming }),
+    [state.mode, state.templateId, streaming],
+  )
 
   const dispatch = useCallback((event: Parameters<typeof reduceCard>[1]) => {
     setState((current) => reduceCard(current, event))
@@ -325,17 +341,7 @@ export function Card(props: CardProps) {
         return
       }
       if (event.key !== 'Tab') return
-      const list = focusables()
-      const first = list[0]
-      const last = list[list.length - 1]
-      if (first === undefined || last === undefined) return
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault()
-        last.focus()
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault()
-        first.focus()
-      }
+      trapTabFocus(event, focusables())
     }
     document.addEventListener('keydown', onKeyDown)
     return () => {
@@ -349,6 +355,9 @@ export function Card(props: CardProps) {
     () => () => {
       abortRef.current?.abort()
       if (copyTimerRef.current !== undefined) window.clearTimeout(copyTimerRef.current)
+      if (historyTimerRef.current !== undefined) window.clearTimeout(historyTimerRef.current)
+      if (historyCopyTimerRef.current !== undefined)
+        window.clearTimeout(historyCopyTimerRef.current)
     },
     [],
   )
@@ -428,14 +437,9 @@ export function Card(props: CardProps) {
       dispatch({ type: 'reject', code: 'E_TOO_LONG' })
       return
     }
-    const request: OptimizeRequestBody = {
-      prompt: text,
-      mode: state.mode,
-      templateId: state.templateId,
-      stream: streaming,
-    }
+    const request: OptimizeRequestBody = { ...requestBase, prompt: text }
     await runRequest(request, { type: 'start', request, at: Date.now() })
-  }, [dispatch, maxInputChars, runRequest, state, streaming])
+  }, [dispatch, maxInputChars, requestBase, runRequest, state])
 
   /** 继续优化：在模态框确认后，以选中版本为基准向当前组追加版本。 */
   const continueOptimize = useCallback(async () => {
@@ -448,15 +452,15 @@ export function Card(props: CardProps) {
     const resolvedTemplate = resolveIterateTemplate(state.templates)
     if (resolvedTemplate === undefined) return
     const request: OptimizeRequestBody = {
+      ...requestBase,
       prompt: base.text,
       mode: 'iterate',
       templateId: resolvedTemplate.id,
       direction,
-      stream: streaming,
     }
     setIterateOpen(false)
     await runRequest(request, { type: 'iterate', request, at: Date.now() })
-  }, [iterateDirection, runRequest, state, streaming])
+  }, [iterateDirection, requestBase, runRequest, state])
 
   /** 中止当前请求或取消倒计时。 */
   const stop = useCallback(() => {
@@ -493,8 +497,8 @@ export function Card(props: CardProps) {
 
   /** 倒计时时钟：以截止时间戳重算剩余整秒，归零即发起请求。 */
   useEffect(() => {
-    if (state.phase !== 'countdown' || state.countdownEndsAt === undefined) return
-    const deadline = state.countdownEndsAt
+    if (countdownDeadline === undefined) return
+    const deadline = countdownDeadline
     let timer: number | undefined
     const tick = () => {
       const left = deadline - Date.now()
@@ -510,12 +514,12 @@ export function Card(props: CardProps) {
     return () => {
       if (timer !== undefined) window.clearTimeout(timer)
     }
-  }, [state.countdownEndsAt, state.phase])
+  }, [countdownDeadline])
 
   /** 后台节流保护：回到前台时若倒计时已过期，不补发请求，转回 READY。 */
   useEffect(() => {
-    if (state.phase !== 'countdown' || state.countdownEndsAt === undefined) return
-    const deadline = state.countdownEndsAt
+    if (countdownDeadline === undefined) return
+    const deadline = countdownDeadline
     const onVisibility = () => {
       if (document.visibilityState === 'visible' && Date.now() >= deadline) {
         dispatch({ type: 'stop' })
@@ -523,37 +527,33 @@ export function Card(props: CardProps) {
     }
     document.addEventListener('visibilitychange', onVisibility)
     return () => document.removeEventListener('visibilitychange', onVisibility)
-  }, [dispatch, state.countdownEndsAt, state.phase])
+  }, [countdownDeadline, dispatch])
 
-  /** 复制当前结果。 */
-  const copy = useCallback(() => {
-    const version = selectedVersion(state)
-    if (version === undefined) return
-    void navigator.clipboard?.writeText(version.text).then(
+  /** 写剪贴板并把「已复制」回显保持 2 秒；text 为空时不写。 */
+  const copyText = (text: string | undefined): void => {
+    if (text === undefined) return
+    void navigator.clipboard?.writeText(text).then(
       () => {
         setCopied(true)
-        if (copyTimerRef.current !== undefined) window.clearTimeout(copyTimerRef.current)
+        window.clearTimeout(copyTimerRef.current)
         copyTimerRef.current = window.setTimeout(() => setCopied(false), 2000)
       },
       () => setCopied(false),
     )
-  }, [state])
+  }
 
   /**
    * 结果区键盘：焦点在结果区且没有选中文本时，Ctrl/Cmd+C 复制当前选中版本
    * （06 §6）。有选区时不拦截，让浏览器复制用户实际选中的片段。
    */
-  const onResultKeyDown = useCallback(
-    (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
-      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'c') return
-      // 结果区是可编辑 textarea，选区走 selectionStart/End；有选区时不拦截，交给浏览器复制。
-      const field = event.currentTarget
-      if (field.selectionStart !== field.selectionEnd) return
-      event.preventDefault()
-      copy()
-    },
-    [copy],
-  )
+  const onResultKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+    if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'c') return
+    // 结果区是可编辑 textarea，选区走 selectionStart/End；有选区时不拦截，交给浏览器复制。
+    const field = event.currentTarget
+    if (field.selectionStart !== field.selectionEnd) return
+    event.preventDefault()
+    copyText(selectedVersion(state)?.text)
+  }
 
   /** 宿主是否提供写回能力；缺失时只保留复制与手动粘贴提示（FR-38 降级路径）。 */
   const canSetDraft = typeof inputActions.setDraft === 'function'
@@ -635,11 +635,17 @@ export function Card(props: CardProps) {
   // 生成中（含 STOPPING 过渡）：沿用同一结果视图，避免停止瞬间内容闪空。
   const generating = state.phase === 'running' || state.phase === 'stopping'
   // 运行期（RUNNING/STOPPING）只锁定可交互性与 aria-disabled；不改任何 open（跨相位同构，计划 D1）。
-  const regionsLocked = state.phase === 'running' || state.phase === 'stopping'
+  const regionsLocked = generating
   // 受控折叠：摘要点击一律 preventDefault 阻止 <summary> 的原生开合，改由 React state
   // 决定 open —— 否则浏览器「先重渲染再执行默认动作」会把 open 再翻一次，与 state 脱钩。
   // 锁定态不改 state，open 自然保持不变；各 <details> 的 onToggle 守卫是唯一复位手段，
   // 只兜住 jsdom:27 这类无视 preventDefault、且把 toggle 事件异步排队的宿主（测试等一拍）。
+  /** 锁定时把被宿主翻开的 `<details>` 复位回受控 open（三处共用）。 */
+  const detailsLockProps = (locked: boolean, isOpen: boolean) => ({
+    onToggle: (event: { currentTarget: HTMLDetailsElement }) => {
+      if (locked && event.currentTarget.open !== isOpen) event.currentTarget.open = isOpen
+    },
+  })
   const regionToggleProps = (
     locked: boolean,
     isOpen: boolean,
@@ -653,15 +659,9 @@ export function Card(props: CardProps) {
     },
   })
   const countdownRemaining =
-    state.phase === 'countdown' && state.countdownEndsAt !== undefined
-      ? countdownRemainingSeconds(state.countdownEndsAt, now)
-      : 0
+    countdownDeadline === undefined ? 0 : countdownRemainingSeconds(countdownDeadline, now)
   const preview = generating ? state.streamBuffer : (version?.text ?? '')
   const replaced = state.replacedAt !== undefined && clock - state.replacedAt < 2000
-  const historyReplaceLabel = (groupId: string): string =>
-    historyReplaced === groupId ? t('action.replaced') : t('action.replace')
-  const historyCopyLabel = (groupId: string): string =>
-    historyCopied === groupId ? t('action.copied') : t('action.copy')
 
   /**
    * 版本 chip 统一渲染（t31）：始终显示、按 version 降序 vn…v1；
@@ -724,9 +724,7 @@ export function Card(props: CardProps) {
       className="dsh-po-original"
       data-dsh-po-original=""
       open={originalExpanded}
-      onToggle={(event) => {
-        if (regionsLocked) event.currentTarget.open = originalExpanded
-      }}
+      {...detailsLockProps(regionsLocked, originalExpanded)}
     >
       <summary
         className="dsh-po-card__label"
@@ -752,37 +750,26 @@ export function Card(props: CardProps) {
 
   /** 底部主操作区。用分支代替嵌套三元，相位一多才读得顺。 */
   const footerActions = (): ReactNode => {
-    if (state.phase === 'countdown') {
+    // 倒计时与运行期同一个「停止」按钮，只是相位不同。
+    if (state.phase === 'countdown' || running) {
       return (
         <button type="button" className="dsh-po-btn" onClick={stop}>
           {t('action.stop')}
         </button>
       )
     }
-    if (state.phase === 'stopping') {
-      return (
-        <button type="button" className="dsh-po-btn" disabled>
-          {t('state.stopping')}
-        </button>
-      )
-    }
-    if (running) {
-      return (
-        <button type="button" className="dsh-po-btn" onClick={stop}>
-          {t('action.stop')}
-        </button>
-      )
-    }
-    if (state.phase === 'done') {
+    if (state.phase === 'stopping' || state.phase === 'done') {
       // 复制/替换/继续优化已移入结果区右下角（FR-19、06 §4）；底部只留主按钮「优化」，
       // 对齐原型 v3 的 primary lg，点击仍走 start（新建组），行为不变。
+      const done = state.phase === 'done'
       return (
         <button
           type="button"
-          className="dsh-po-btn dsh-po-btn--primary dsh-po-btn--lg"
-          onClick={() => void start()}
+          className={done ? 'dsh-po-btn dsh-po-btn--primary dsh-po-btn--lg' : 'dsh-po-btn'}
+          disabled={!done}
+          onClick={done ? () => void start() : undefined}
         >
-          {t('action.optimize')}
+          {done ? t('action.optimize') : t('state.stopping')}
         </button>
       )
     }
@@ -802,25 +789,25 @@ export function Card(props: CardProps) {
    * 本次结果右下角三动作：复制 → 替换（宿主支持写回时）→ 继续优化，固定顺序，
    * 全部作用于当前显示版本（FR-19、FR-40、06 §4）。
    */
-  const resultActions = (): ResultAction[] => {
-    const actions: ResultAction[] = [
-      {
-        kind: 'copy',
-        label: copied ? t('action.copied') : t('action.copy'),
-        onClick: copy,
-        // 宿主没有写回能力时替换缺席，复制接任唯一主按钮。
-        variant: canSetDraft ? 'secondary' : 'primary',
-      },
-    ]
-    if (canSetDraft) {
-      actions.push({
-        kind: 'replace',
-        label: replaced ? t('action.replaced') : t('action.replace'),
-        onClick: replace,
-        variant: 'primary',
-      })
-    }
-    actions.push({
+  const resultActions = (): ResultAction[] => [
+    {
+      kind: 'copy',
+      label: copied ? t('action.copied') : t('action.copy'),
+      onClick: () => copyText(selectedVersion(state)?.text),
+      // 宿主没有写回能力时替换缺席，复制接任唯一主按钮。
+      variant: canSetDraft ? 'secondary' : 'primary',
+    },
+    ...(canSetDraft
+      ? [
+          {
+            kind: 'replace' as const,
+            label: replaced ? t('action.replaced') : t('action.replace'),
+            onClick: replace,
+            variant: 'primary' as const,
+          },
+        ]
+      : []),
+    {
       kind: 'continueOptimize',
       label: t('action.continueOptimize'),
       onClick: () => {
@@ -829,9 +816,8 @@ export function Card(props: CardProps) {
       },
       buttonRef: continueButtonRef,
       variant: 'secondary',
-    })
-    return actions
-  }
+    },
+  ]
 
   /** DONE 顶部横幅：失败优先，其次「已停止」提示。 */
   const resultBanner = (): ReactNode => {
@@ -853,22 +839,23 @@ export function Card(props: CardProps) {
   }
 
   // 矮视口走居中弹层：宽 min(520,100vw-32)、高 min(680,80vh)、四周留白（06 §12）。
+  // 两分支共用的尺寸：量到自然高度就写显式 height，高度变化才有可过渡的两端（06 §8）；
+  // 量不到时保持 maxHeight 的自适应，不写死高度。
+  const cardSize: CSSProperties = {
+    width: layout.width,
+    maxHeight: layout.maxHeight,
+    ...(contentHeight === null ? {} : { height: contentHeight }),
+  }
   const cardStyle: CSSProperties =
     layout.centered === true
       ? {
           left: '50%',
           top: '50%',
-          width: layout.width,
-          maxHeight: layout.maxHeight,
-          ...(contentHeight === null ? {} : { height: contentHeight }),
+          ...cardSize,
         }
       : {
           left: layout.left,
-          width: layout.width,
-          maxHeight: layout.maxHeight,
-          // 量到自然高度就用显式 height：高度变化才有可过渡的两端（06 §8）；
-          // 量不到时保持 maxHeight 的自适应，不写死高度。
-          ...(contentHeight === null ? {} : { height: contentHeight }),
+          ...cardSize,
           ...(layout.bottom === undefined ? {} : { bottom: layout.bottom }),
           ...(layout.top === undefined ? {} : { top: layout.top }),
         }
@@ -881,34 +868,6 @@ export function Card(props: CardProps) {
     .join(' ')
 
   /**
-   * new-group 运行期的旧当前组：**原地不动**，仍留在「当前」位只读渲染，
-   * 不搬进历史（#64）。它不属于结果区，所以不挂 --result 类，避免与流式结果区混。
-   */
-  const heldCurrentGroup = () =>
-    group === undefined ? null : (
-      <div className="dsh-po-compare__result">
-        <div className="dsh-po-group-title" data-dsh-po-group-title="">
-          <span>
-            {t('result.group')} · {t('result.groupLabel', { n: groupNumber })}
-          </span>
-          <span className="dsh-po-status" data-dsh-po-status="done">
-            {t('state.done')}
-          </span>
-        </div>
-        {renderVersionChips({
-          versions: group.versions,
-          selectedId: group.selectedVersionId,
-          disabled: true,
-        })}
-        <div className="dsh-po-card__label">{t('result.current')}</div>
-        <pre className="dsh-po-preview" data-dsh-po-held-version="">
-          {version?.text ?? ''}
-        </pre>
-        <p className="dsh-po-card__hint">{t('history.readonly')}</p>
-      </div>
-    )
-
-  /**
    * 历史优化区：DONE/ERROR/READY 可折叠；运行期（locked）锁定折叠与条目操作（06 §4）。
    * 06 §4：位于结果区下方、按时间倒序；运行期只展示条目，不显示只读/写回提示与动作行。
    */
@@ -919,9 +878,7 @@ export function Card(props: CardProps) {
         className="dsh-po-details"
         data-dsh-po-history=""
         open={historyExpanded}
-        onToggle={(event) => {
-          if (locked) event.currentTarget.open = historyExpanded
-        }}
+        {...detailsLockProps(locked, historyExpanded)}
       >
         <summary
           className="dsh-po-card__label"
@@ -934,6 +891,7 @@ export function Card(props: CardProps) {
             const ordinal = state.groups.findIndex((group) => group.id === item.id) + 1
             const selected = historySelection[item.id] ?? item.selectedVersionId
             const selectedText = item.versions.find((entry) => entry.id === selected)?.text
+            const isReplaced = historyReplaced === item.id
             return (
               <div key={item.id} className="dsh-po-history" data-dsh-po-history-group="">
                 <div className="dsh-po-group-title" data-dsh-po-group-title="">
@@ -977,7 +935,7 @@ export function Card(props: CardProps) {
                       actions={[
                         {
                           kind: 'copy',
-                          label: historyCopyLabel(item.id),
+                          label: t(historyCopied === item.id ? 'action.copied' : 'action.copy'),
                           variant: canSetDraft ? 'secondary' : 'primary',
                           onClick: () => {
                             if (selectedText === undefined) return
@@ -1005,7 +963,7 @@ export function Card(props: CardProps) {
                           ? [
                               {
                                 kind: 'replace' as const,
-                                label: historyReplaceLabel(item.id),
+                                label: t(isReplaced ? 'action.replaced' : 'action.replace'),
                                 variant: 'primary' as const,
                                 onClick: () => {
                                   if (selectedText === undefined) return
@@ -1035,8 +993,6 @@ export function Card(props: CardProps) {
     </div>
   )
 
-  const pendingNewGroup = state.pendingRun?.kind === 'new-group'
-
   /**
    * 优化工作区：运行期与 DONE 共用一套外壳与三行（跨相位同构，06 §4）。
    * locked 只影响可交互性与 aria-disabled，不改变任何 open、不增删任何行。
@@ -1047,11 +1003,7 @@ export function Card(props: CardProps) {
         className="dsh-po-details dsh-po-opt-details"
         open={optExpanded}
         data-dsh-po-opt-details=""
-        onToggle={(event) => {
-          if (locked && event.currentTarget.open !== optExpanded) {
-            event.currentTarget.open = optExpanded
-          }
-        }}
+        {...detailsLockProps(locked, optExpanded)}
       >
         <summary
           className="dsh-po-region-head"
@@ -1162,8 +1114,6 @@ export function Card(props: CardProps) {
             </>
           )}
         </div>
-        {/* new-group 运行期旧当前组原地不动（#64）：仍渲染在「当前」位，不搬进历史。 */}
-        {locked && pendingNewGroup ? heldCurrentGroup() : null}
       </details>
     </div>
   )
@@ -1351,16 +1301,7 @@ export function Card(props: CardProps) {
                           'button:not([disabled]), textarea:not([disabled]), select:not([disabled]), [href], [tabindex]:not([tabindex="-1"])',
                         ) ?? [],
                       )
-                      const first = list[0]
-                      const last = list[list.length - 1]
-                      if (first === undefined || last === undefined) return
-                      if (event.shiftKey && document.activeElement === first) {
-                        event.preventDefault()
-                        last.focus()
-                      } else if (!event.shiftKey && document.activeElement === last) {
-                        event.preventDefault()
-                        first.focus()
-                      }
+                      trapTabFocus(event, list)
                     }}
                   >
                     <div className="dsh-po-modal__title">

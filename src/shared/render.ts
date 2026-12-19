@@ -14,6 +14,9 @@ const EVIDENCE_OPEN = '<evidence>'
 /** `<evidence>` 闭标记。 */
 const EVIDENCE_CLOSE = '</evidence>'
 
+/** 模板标记：转义字面量 `\{{` 或变量 `{{name}}`，两处扫描共用同一套匹配。 */
+const TEMPLATE_TOKEN = /\\\{\{|\{\{(.*?)\}\}/gs
+
 /** 一个待渲染片段；`inEvidence` 决定变量值的转义方式。 */
 interface Segment {
   readonly text: string
@@ -57,34 +60,25 @@ function renderSegment(
   variables: Record<string, string>,
 ): string {
   let out = ''
-  let i = 0
-  while (i < text.length) {
-    const char = text[i]
-    if (char === '\\' && text.startsWith('{{', i + 1)) {
-      out += '{{'
-      i += 3
-      continue
-    }
-    if (char === '{' && text[i + 1] === '{') {
-      const close = text.indexOf('}}', i + 2)
-      if (close < 0) {
-        out += text.slice(i)
-        break
+  let last = 0
+  for (const hit of text.matchAll(TEMPLATE_TOKEN)) {
+    out += text.slice(last, hit.index)
+    const name = hit[1]
+    if (name === undefined) {
+      out += inEvidence ? escapeJsonInner('{{') : '{{'
+    } else {
+      const trimmed = name.trim()
+      if (trimmed.length === 0) {
+        const kept = `{{${name}}}`
+        out += inEvidence ? escapeJsonInner(kept) : kept
+      } else {
+        const value = variables[trimmed] ?? ''
+        out += inEvidence ? escapeJsonInner(value) : value
       }
-      const name = text.slice(i + 2, close).trim()
-      if (name.length === 0) {
-        out += text.slice(i, close + 2)
-        i = close + 2
-        continue
-      }
-      const value = variables[name] ?? ''
-      out += inEvidence ? escapeJsonInner(value) : value
-      i = close + 2
-      continue
     }
-    out += char
-    i += 1
+    last = hit.index + hit[0].length
   }
+  out += text.slice(last)
   return out
 }
 
@@ -98,21 +92,10 @@ export function renderText(content: string, variables: Record<string, string>): 
 /** 从正文里提取 `{{name}}` 变量名，去重保序。 */
 export function extractVariables(content: string): string[] {
   const names: string[] = []
-  let i = 0
-  while (i < content.length) {
-    if (content[i] === '\\' && content.startsWith('{{', i + 1)) {
-      i += 3
-      continue
-    }
-    if (content[i] === '{' && content[i + 1] === '{') {
-      const close = content.indexOf('}}', i + 2)
-      if (close < 0) break
-      const name = content.slice(i + 2, close).trim()
-      if (name.length > 0 && !names.includes(name)) names.push(name)
-      i = close + 2
-      continue
-    }
-    i += 1
+  for (const hit of content.matchAll(TEMPLATE_TOKEN)) {
+    if (hit[1] === undefined) continue
+    const name = hit[1].trim()
+    if (name.length > 0 && !names.includes(name)) names.push(name)
   }
   return names
 }

@@ -29,7 +29,7 @@ export interface OptimizeDeps {
 }
 
 /** 走到「可以调模型」这一步的结果。 */
-export interface PreparedOptimize {
+interface PreparedOptimize {
   readonly ok: true
   readonly requestId: string
   /** 实际命中的模板 id。 */
@@ -42,18 +42,18 @@ export interface PreparedOptimize {
 }
 
 /** 管线错误：错误码与文案与 HTTP 错误体同源，两侧共用一个形状。 */
-export interface OptimizeError {
+interface OptimizeError {
   readonly code: ErrorCode
   readonly message: string
 }
 
 /** 管线失败。 */
-export interface OptimizeFailure extends OptimizeError {
+interface OptimizeFailure extends OptimizeError {
   readonly ok: false
 }
 
 /** 模板/模型解析结果。 */
-export type PrepareOutcome = PreparedOptimize | OptimizeFailure
+type PrepareOutcome = PreparedOptimize | OptimizeFailure
 
 /**
  * 解析模板与模型，准备一次模型调用。
@@ -102,7 +102,7 @@ export async function prepareOptimize(
 }
 
 /** 聚合后的文本与用量。 */
-export interface CollectedCompletion {
+interface CollectedCompletion {
   readonly text: string
   readonly usage?: { readonly inputTokens?: number; readonly outputTokens?: number }
   /** 流内失败；正常结束为 undefined。 */
@@ -155,7 +155,7 @@ export async function collectCompletion(
 }
 
 /** 把宿主 `finish` 分块解释成失败信息；正常结束返回 undefined。 */
-export function failureOf(chunk: LlmStreamChunk): OptimizeError | undefined {
+function failureOf(chunk: LlmStreamChunk): OptimizeError | undefined {
   const kind = chunk.reason?.kind
   if (kind !== 'error' && kind !== 'aborted') return undefined
   return {

@@ -6,7 +6,11 @@
  * 2. 注册 `GET /templates`、`POST /reload`、`POST /optimize` 三条业务路由；
  * 3. 保留 issue #1 的两条只读契约探针路由；
  * 4. 注册模型工具 `optimize_prompt`，与 `/optimize` 共用一条优化管线；
- * 5. 把宿主的 `llm` / `agentDefaultModel` / `connection` 服务适配成依赖。
+ * 5. 把宿主的 `llm` / `agentDefaultModel` / `connection` 服务适配成工具与探针依赖。
+ *
+ * HTTP 鉴权不在此做：所有路由注册为 `auth: 'required'`，由宿主 WebServer 在
+ * 进入 handler 前完成准入，插件不再自检（宿主 0.3.0-rc.4 已移除插件原先依赖
+ * 的 `connection.requestRejection`）。
  */
 
 import { readFileSync } from 'node:fs'
@@ -15,7 +19,6 @@ import z from '@deepseek-ai/schemastery'
 
 import { OPTIMIZE_PATH, RELOAD_PATH, TEMPLATES_PATH } from './shared/api.ts'
 import { CONFIG_DEFAULTS, CONFIG_KEYS, type PromptOptimizerConfig } from './shared/config.ts'
-import type { ProbeResult } from './shared/probes.ts'
 import { runServerProbes } from './server/probes.ts'
 import { sendJson } from './server/http.ts'
 import type { AgentDefaultModelLike, LlmLike } from './server/host.ts'
@@ -68,8 +71,14 @@ export interface HostContext {
  */
 export const name = 'prompt-optimizer'
 
-/** 服务端需要的宿主服务；缺少时插件不加载，避免半可用状态。 */
-export const inject = ['webServer', 'connection']
+/**
+ * 服务端需要的宿主服务；缺少时插件不加载，避免半可用状态。
+ *
+ * `connection` 不再放进 `inject`：它只被探针可选读取（核对宿主准入句柄 `admit`
+ * 存在），缺失时探针判 fail，不影响插件加载。HTTP 鉴权由宿主 WebServer 的
+ * `auth: 'required'` 在路由层完成。
+ */
+export const inject = ['webServer']
 
 /** 探针路由：一次返回全部服务端探针结果。 */
 export const PROBE_PATH = '/dsh-prompt-optimizer/probe'
@@ -80,67 +89,41 @@ export const PROBE_STREAM_PATH = '/dsh-prompt-optimizer/probe/stream'
 /** 配置类型与 {@link PromptOptimizerConfig} 同形；单独声明便于宿主生成表单。 */
 export type Config = PromptOptimizerConfig
 
+/** 给一项 schema 补齐默认值、描述与 volatile 包装。 */
+function describe<T>(schema: Schemastery<any, T, any>, defaultValue: T, description: string) {
+  return schema.default(defaultValue).description(description).volatile()
+}
+
 /** 六项配置的 schemastery 描述；默认值来自共享常量。 */
 export const Config = z.object({
-  defaultTemplateId: z
-    .string()
-    .default(CONFIG_DEFAULTS.defaultTemplateId)
-    .description('新建优化组时预选的模板 id')
-    .volatile(),
-  templateDir: z
-    .string()
-    .default(CONFIG_DEFAULTS.templateDir)
-    .description('用户模板目录；~ 在读取时展开')
-    .volatile(),
-  maxInputChars: z
-    .natural()
-    .min(1000)
-    .max(200_000)
-    .default(CONFIG_DEFAULTS.maxInputChars)
-    .description('单次优化的草稿长度上限（字符）')
-    .volatile(),
-  stream: z
-    .boolean()
-    .default(CONFIG_DEFAULTS.stream)
-    .description('是否默认使用 SSE 流式返回')
-    .volatile(),
-  modelOverride: z
-    .union([z.string(), z.const(null)])
-    .default(CONFIG_DEFAULTS.modelOverride)
-    .description('固定模型选择；null 表示跟随 agentDefaultModel')
-    .volatile(),
-  countdownSeconds: z
-    .natural()
-    .min(0)
-    .max(60)
-    .default(CONFIG_DEFAULTS.countdownSeconds)
-    .description('首次打开卡片时的倒计时秒数')
-    .volatile(),
+  defaultTemplateId: describe(
+    z.string(),
+    CONFIG_DEFAULTS.defaultTemplateId,
+    '新建优化组时预选的模板 id',
+  ),
+  templateDir: describe(z.string(), CONFIG_DEFAULTS.templateDir, '用户模板目录；~ 在读取时展开'),
+  maxInputChars: describe(
+    z.natural().min(1000).max(200_000),
+    CONFIG_DEFAULTS.maxInputChars,
+    '单次优化的草稿长度上限（字符）',
+  ),
+  stream: describe(z.boolean(), CONFIG_DEFAULTS.stream, '是否默认使用 SSE 流式返回'),
+  modelOverride: describe(
+    z.union([z.string(), z.const(null)]),
+    CONFIG_DEFAULTS.modelOverride,
+    '固定模型选择；null 表示跟随 agentDefaultModel',
+  ),
+  countdownSeconds: describe(
+    z.natural().min(0).max(60),
+    CONFIG_DEFAULTS.countdownSeconds,
+    '首次打开卡片时的倒计时秒数',
+  ),
 })
 
 /** 从 Context 读取服务；服务未加载时返回 undefined。 */
 function readService(ctx: HostContext, serviceName: string): unknown {
   const carrier = ctx as unknown as { get?: (name: string) => unknown }
   return carrier.get?.(serviceName)
-}
-
-/**
- * 同源鉴权。
- *
- * 返回 401/403 表示宿主拒绝了这次请求；返回 503 表示鉴权能力本身不可用。
- * 探针路由按「默认拒绝」处理：拿不到 `requestRejection` 时不能放行。
- */
-function rejectRequest(ctx: HostContext, req: IncomingMessage): 401 | 403 | 503 | undefined {
-  const connection = readService(ctx, 'connection') as
-    { requestRejection?: (request: IncomingMessage) => 401 | 403 | undefined } | undefined
-  const reject = connection?.requestRejection
-  if (typeof reject !== 'function') return 503
-  try {
-    // 宿主的方法依赖 `this`（内部读 `this.ctx`、`this.admit`）；取出后必须带 receiver 调用。
-    return reject.call(connection, req)
-  } catch {
-    return 503
-  }
 }
 
 /** 只读路由的方法校验：非 GET 直接 405。 */
@@ -220,20 +203,7 @@ function collectProbeInput(ctx: HostContext) {
 /** 探针路由处理器。 */
 function probeHandler(ctx: HostContext) {
   return (req: IncomingMessage, res: ServerResponse): void => {
-    // 与业务路由一致：先鉴权、再判方法，未认证的写方法不该拿到 405。
-    const rejection = rejectRequest(ctx, req)
-    if (rejection === 503) {
-      sendJson(res, 503, {
-        rejected: 503,
-        reason: 'connection.requestRejection 不可用',
-        probes: [],
-      })
-      return
-    }
-    if (rejection !== undefined) {
-      sendJson(res, rejection, { rejected: rejection, probes: [] satisfies ProbeResult[] })
-      return
-    }
+    // 鉴权由宿主 WebServer 在路由层完成，这里只保留方法校验。
     if (rejectMethod(req, res)) return
     const probes = runServerProbes(collectProbeInput(ctx))
     sendJson(res, 200, { generatedAt: new Date().toISOString(), probes })
@@ -241,18 +211,9 @@ function probeHandler(ctx: HostContext) {
 }
 
 /** SSE 探针处理器：三帧、间隔 120ms，用于观察首帧到达时间。 */
-function streamHandler(ctx: HostContext) {
+function streamHandler() {
   return (req: IncomingMessage, res: ServerResponse): void => {
-    // 与探针路由一致：先鉴权、再判方法。
-    const rejection = rejectRequest(ctx, req)
-    if (rejection === 503) {
-      sendJson(res, 503, { rejected: 503, reason: 'connection.requestRejection 不可用' })
-      return
-    }
-    if (rejection !== undefined) {
-      sendJson(res, rejection, { rejected: rejection })
-      return
-    }
+    // 鉴权由宿主 WebServer 在路由层完成，这里只保留方法校验。
     if (rejectMethod(req, res)) return
     res.writeHead(200, {
       'content-type': 'text/event-stream; charset=utf-8',
@@ -276,11 +237,13 @@ data: ${JSON.stringify({ index, at: Date.now() })}
   }
 }
 
-/** 宿主 webServer 的最小面。 */
+/** 宿主 webServer 的最小面。与宿主 `WebRoute` 对齐：仅声明插件实际用到的字段。 */
 interface WebServerLike {
   register: (route: {
     kind: 'exact'
     path: string
+    /** 准入策略；未提供时宿主默认 `required`，插件显式写出以防默认值漂移。 */
+    auth?: 'required'
     handler: (req: IncomingMessage, res: ServerResponse) => void
   }) => () => void
 }
@@ -295,7 +258,6 @@ export function apply(ctx: HostContext, config?: unknown): void {
     templates,
     llm: () => readService(ctx, 'llm') as LlmLike | undefined,
     defaultModel: () => readService(ctx, 'agentDefaultModel') as AgentDefaultModelLike | undefined,
-    reject: (req) => rejectRequest(ctx, req),
   }
 
   // 工具与 HTTP 路由解耦：没有 webServer 时工具照旧注册，反之亦然。
@@ -309,7 +271,7 @@ export function apply(ctx: HostContext, config?: unknown): void {
 
   const routes: { path: string; handler: (req: IncomingMessage, res: ServerResponse) => void }[] = [
     { path: PROBE_PATH, handler: probeHandler(ctx) },
-    { path: PROBE_STREAM_PATH, handler: streamHandler(ctx) },
+    { path: PROBE_STREAM_PATH, handler: streamHandler() },
     { path: TEMPLATES_PATH, handler: templatesHandler(deps) },
     { path: RELOAD_PATH, handler: reloadHandler(deps) },
     { path: OPTIMIZE_PATH, handler: optimizeHandler(deps) },
@@ -317,7 +279,14 @@ export function apply(ctx: HostContext, config?: unknown): void {
 
   for (const route of routes) {
     ctx.effect(
-      () => webServer.register({ kind: 'exact', path: route.path, handler: route.handler }),
+      // 全部路由统一要求宿主准入；未登录由宿主在进入 handler 前拒绝。
+      () =>
+        webServer.register({
+          kind: 'exact',
+          path: route.path,
+          auth: 'required',
+          handler: route.handler,
+        }),
       `prompt-optimizer: ${route.path}`,
     )
   }

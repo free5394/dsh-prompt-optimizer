@@ -24,15 +24,10 @@
  */
 
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
+import { failProblems, repoRootFromHere, rootFromArgv, runMain } from './check-lib.mjs'
 
-const scriptDir = dirname(fileURLToPath(import.meta.url))
-const rootArgIndex = process.argv.indexOf('--root')
-const repoRoot =
-  rootArgIndex > -1 && process.argv[rootArgIndex + 1]
-    ? resolve(process.cwd(), process.argv[rootArgIndex + 1])
-    : resolve(scriptDir, '..')
+const repoRoot = rootFromArgv(repoRootFromHere())
 
 /** 只有这三棵树在检查范围内：`docs/` 里的自引用会互相递归，`locale/`、`icon/` 由构建校验。 */
 const CHECKED_PREFIXES = ['src/', 'test/', 'scripts/']
@@ -98,23 +93,15 @@ function main() {
     }
   }
 
-  if (problems.length > 0) {
-    for (const problem of problems) console.error(`[check-spec-paths] ${problem}`)
-    console.error(
-      '[check-spec-paths] 规格与代码布局漂移了：路径不存在就改成实际位置（确实尚未创建才加「（未创建）」标记）；' +
-        '带「（未创建）」/「（计划）」标记但文件已存在的，请移除该标记。',
-    )
-    process.exit(1)
-  }
+  failProblems(
+    problems,
+    '[check-spec-paths] 规格与代码布局漂移了：路径不存在就改成实际位置（确实尚未创建才加「（未创建）」标记）；' +
+      '带「（未创建）」/「（计划）」标记但文件已存在的，请移除该标记。',
+  )
 
   console.log(
     `[check-spec-paths] docs/spec 下 ${files.length} 篇规格里的 ${checked} 处源码路径全部存在`,
   )
 }
 
-try {
-  main()
-} catch (error) {
-  console.error(`[check-spec-paths] 未预期的失败：${error.stack ?? error.message}`)
-  process.exit(1)
-}
+runMain(main, 'check-spec-paths')

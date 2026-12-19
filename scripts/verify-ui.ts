@@ -1,7 +1,7 @@
 #!/usr/bin/env -S node --import tsx
 /**
- * 真实宿主界面验收的强制入口：跑 `ui-optimize-probe` 与 `ui-config-probe`，再用
- * `ui-probe-assert` / `ui-config-assert` 判定证据。
+ * 真实宿主验收的强制入口：跑 `ui-optimize-probe`、`ui-config-probe` 与纯 HTTP 的
+ * `host-smoke`，再用 `ui-probe-assert` / `ui-config-assert` / `host-smoke-assert` 判定证据。
  *
  * 探针本身只记录；退出码由本脚本决定——证据有一条不成立就以 1 退出，避免「脚本跑完
  * 了、JSON 里全是 false、CI/人却都以为过了」。
@@ -9,6 +9,11 @@
  * 为什么两条探针都在这里：`ui-config-probe` 早就存在，但只写 JSON、没有断言，设置页
  * 控件形态（06 §11：默认模板下拉、两个数字字段「滑块 + 数字输入」）改回文本框时
  * `verify:full` 与 `verify:ui` 全绿。只记录不判定等于没验。
+ *
+ * 为什么还要第三条 host-smoke：两条界面探针都会把 `/dsh-prompt-optimizer/templates`
+ * 拦截成桩响应，插件真正注册在宿主上的路由从没被访问过。0.3.0-rc.4 移除
+ * `connection.requestRejection` 时界面探针全绿、模板接口 503。host-smoke 不带浏览器，
+ * 直连真实路由验证宿主准入、模板清单与 `/probe` 探针项。
  *
  * 用法：DSH_UI_URL=http://127.0.0.1:3099/?token=... node --import tsx scripts/verify-ui.ts
  *       node --import tsx scripts/verify-ui.ts --url=<url> [--out=<dir>]
@@ -18,6 +23,8 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 
+import { argValue } from './check-lib.mjs'
+import { evaluateHostSmokeEvidence, type HostSmokeEvidence } from './host-smoke-assert.ts'
 import { evaluateConfigEvidence, type ConfigEvidence } from './ui-config-assert.ts'
 import {
   evaluateOptimizeEvidence,
@@ -39,12 +46,6 @@ class Veto extends Error {
 
 function fail(message: string, code = 2): never {
   throw new Veto(code, message)
-}
-
-function argValue(name: string): string | undefined {
-  const prefix = `--${name}=`
-  const hit = process.argv.slice(2).find((one) => one.startsWith(prefix))
-  return hit === undefined ? undefined : hit.slice(prefix.length)
 }
 
 /** 取 HEAD 短 sha 作为证据目录名，方便把证据对回提交。 */
@@ -77,8 +78,8 @@ function assertFreshBundle(): void {
 /**
  * 跑一条探针、读它写出的证据、判定，返回是否通过。
  *
- * 两条探针的流程逐行相同（spawn → 缺文件即失败 → 解析 → 判定 → 打印），差别只有脚本名、
- * 证据文件名与判定函数，所以抽在这里；以后再加第三条探针只需多调一次。
+ * 三条探针的流程逐行相同（spawn → 缺文件即失败 → 解析 → 判定 → 打印），差别只有脚本名、
+ * 证据文件名与判定函数，所以抽在这里；以后再加探针只需多调一次。
  */
 function judgeProbe<T>(options: {
   url: string
@@ -166,14 +167,24 @@ async function main(): Promise<void> {
     label: '配置',
     evaluate: evaluateConfigEvidence,
   })
+  // 真实宿主接口冒烟：界面探针把 /templates 桩成固定响应，这里不带浏览器直连插件注册的路由，
+  // 验证宿主准入、内置模板清单与 /probe 探针项（鉴权契约迁移时界面全绿、接口 503 的缺口）。
+  const host = judgeProbe<HostSmokeEvidence>({
+    url,
+    outDir,
+    script: 'scripts/host-smoke.mjs',
+    file: 'host-smoke-evidence.json',
+    label: '接口',
+    evaluate: evaluateHostSmokeEvidence,
+  })
 
-  if (!optimize || !config) {
+  if (!optimize || !config || !host) {
     process.exitCode = 1
     return
   }
   console.log(
-    `[verify-ui] PASS 关键界面行为与设置页控件形态全部成立；证据 ${resolve(outDir, 'evidence.json')}、` +
-      `${resolve(outDir, 'config-evidence.json')}`,
+    `[verify-ui] PASS 关键界面行为、设置页控件形态与真实宿主接口全部成立；证据 ${resolve(outDir, 'evidence.json')}、` +
+      `${resolve(outDir, 'config-evidence.json')}、${resolve(outDir, 'host-smoke-evidence.json')}`,
   )
 }
 

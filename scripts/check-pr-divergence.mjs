@@ -10,7 +10,7 @@
  * 两个常量里，觉得吵就改这里。
  */
 
-import { spawnSync } from 'node:child_process'
+import { gitOutput } from './check-lib.mjs'
 
 /** 超过这个提交数就提醒。 */
 const COMMIT_WARN = 10
@@ -18,17 +18,10 @@ const COMMIT_WARN = 10
 /** 超过这个改动文件数就提醒。 */
 const FILE_WARN = 20
 
-/** 跑一条 git 命令，失败返回 null（调用方自己决定是跳过还是记 0）。 */
-function git(...args) {
-  const result = spawnSync('git', args, { encoding: 'utf8' })
-  if (result.status !== 0) return null
-  return result.stdout.trim()
-}
-
 /** 优先比 origin/main；没有远端时就退到本地 main。 */
 function resolveBase() {
   for (const candidate of ['origin/main', 'main']) {
-    const commit = git('rev-parse', '--verify', '--quiet', `${candidate}^{commit}`)
+    const commit = gitOutput(['rev-parse', '--verify', '--quiet', `${candidate}^{commit}`])
     if (commit !== null && commit !== '') return candidate
   }
   return null
@@ -40,9 +33,9 @@ function main() {
     console.log('[check-pr-divergence] 找不到 origin/main 与 main，跳过分叉量统计')
     return
   }
-  const ahead = Number(git('rev-list', '--count', `${base}..HEAD`) ?? '0')
-  const behind = Number(git('rev-list', '--count', `HEAD..${base}`) ?? '0')
-  const changed = git('diff', '--name-only', `${base}...HEAD`)
+  const ahead = Number(gitOutput(['rev-list', '--count', `${base}..HEAD`]) ?? '0')
+  const behind = Number(gitOutput(['rev-list', '--count', `HEAD..${base}`]) ?? '0')
+  const changed = gitOutput(['diff', '--name-only', `${base}...HEAD`])
   const files = changed === null || changed === '' ? 0 : changed.split('\n').length
   const behindNote = behind > 0 ? `，落后 ${behind} 个提交` : ''
   console.log(

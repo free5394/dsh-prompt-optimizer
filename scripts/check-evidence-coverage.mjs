@@ -16,7 +16,8 @@
  */
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
+import { abort, failProblems, rootFromArgv } from './check-lib.mjs'
 
 /** 只认成对的探针：`ui-<中段>-probe` 对应同中段的 `-assert` 模块。 */
 const PROBE_PATTERN = /^ui-.+-probe\.mjs$/
@@ -83,21 +84,16 @@ function isJudged(assertSource, leaf) {
 }
 
 function main() {
-  const rootArg = process.argv.indexOf('--root')
-  const root = resolve(rootArg === -1 ? '.' : (process.argv[rootArg + 1] ?? '.'))
+  const root = rootFromArgv('.')
   const scriptsDir = join(root, 'scripts')
-  if (!existsSync(scriptsDir)) {
-    console.error(`[check-evidence-coverage] 找不到 ${scriptsDir}：检查器自己失效了`)
-    process.exit(1)
-  }
+  if (!existsSync(scriptsDir))
+    abort(`[check-evidence-coverage] 找不到 ${scriptsDir}：检查器自己失效了`)
   const probes = readdirSync(scriptsDir, { withFileTypes: true })
     .filter((entry) => entry.isFile() && PROBE_PATTERN.test(entry.name))
     .map((entry) => entry.name)
     .sort()
-  if (probes.length === 0) {
-    console.error(`[check-evidence-coverage] ${scriptsDir} 下没有 ui-*-probe.mjs：检查器自己失效了`)
-    process.exit(1)
-  }
+  if (probes.length === 0)
+    abort(`[check-evidence-coverage] ${scriptsDir} 下没有 ui-*-probe.mjs：检查器自己失效了`)
 
   const problems = []
   let scanned = 0
@@ -138,10 +134,7 @@ function main() {
     }
   }
 
-  if (problems.length > 0) {
-    for (const problem of problems) console.error(`[check-evidence-coverage] ${problem}`)
-    process.exit(1)
-  }
+  failProblems(problems)
   console.log(
     `[check-evidence-coverage] ${scanned} 个探针写出 ${judged + recorded} 个证据键：` +
       `${judged} 个有判定，${recorded} 个登记为仅供人工核对`,

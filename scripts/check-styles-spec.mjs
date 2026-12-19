@@ -38,17 +38,13 @@
  */
 
 import { readFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
 
 import { readStyleLines } from './styles-source.mjs'
+import { abort, failProblems, fileFromArgv, repoRootFromHere, runMain } from './check-lib.mjs'
 
-const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const fileArgIndex = process.argv.indexOf('--file')
-const filePath =
-  fileArgIndex > -1 && process.argv[fileArgIndex + 1]
-    ? resolve(process.cwd(), process.argv[fileArgIndex + 1])
-    : join(repoRoot, 'src/client/styles.ts')
+const repoRoot = repoRootFromHere()
+const filePath = fileFromArgv(join(repoRoot, 'src/client/styles.ts'))
 
 const MAX_ANIMATION_MS = 150
 const COLOR_PROPERTIES =
@@ -390,8 +386,7 @@ function main() {
   try {
     source = readFileSync(filePath, 'utf8')
   } catch (error) {
-    console.error(`[check-styles-spec] 读不出 ${filePath}：${error.message}`)
-    process.exit(1)
+    abort(`[check-styles-spec] 读不出 ${filePath}：${error.message}`)
   }
 
   const css = readStyleLines(source, 'check-styles-spec')
@@ -496,11 +491,7 @@ function main() {
     )
   }
 
-  if (problems.length > 0) {
-    for (const problem of problems) console.error(`[check-styles-spec] ${problem}`)
-    console.error('[check-styles-spec] 见 docs/spec/06-ui.md §8「样式约束」。')
-    process.exit(1)
-  }
+  failProblems(problems, '[check-styles-spec] 见 docs/spec/06-ui.md §8「样式约束」。')
 
   console.log(
     `[check-styles-spec] ${checked} 条 CSS 声明符合 06 §8` +
@@ -508,9 +499,4 @@ function main() {
   )
 }
 
-try {
-  main()
-} catch (error) {
-  console.error(`[check-styles-spec] 未预期的失败：${error.stack ?? error.message}`)
-  process.exit(1)
-}
+runMain(main, 'check-styles-spec')

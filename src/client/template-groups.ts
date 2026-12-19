@@ -7,9 +7,6 @@
 
 import type { TemplateSummary } from '../shared/api.ts'
 
-/** 卡片与设置页下拉都只展示这两类模板；`iterate` 不进主下拉。 */
-export type TemplateGroupMode = 'user' | 'system'
-
 /** 一组模板：`labelKey` 是组标题文案键，由调用方翻译。 */
 export interface TemplateGroup {
   readonly labelKey: 'template.group.user' | 'template.group.system'
@@ -47,15 +44,9 @@ export function groupTemplates(
         language === 'zh' ? 'zh-Hans-CN' : 'en',
       )
     })
-  const groups: TemplateGroup[] = [
-    {
-      labelKey: 'template.group.user',
-      items: order(templates.filter((item) => item.mode === 'user')),
-    },
-    {
-      labelKey: 'template.group.system',
-      items: order(templates.filter((item) => item.mode === 'system')),
-    },
-  ]
+  const groups: TemplateGroup[] = (['user', 'system'] as const).map((mode) => ({
+    labelKey: `template.group.${mode}`,
+    items: order(templates.filter((item) => item.mode === mode)),
+  }))
   return groups.filter((group) => group.items.length > 0)
 }

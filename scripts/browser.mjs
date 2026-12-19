@@ -9,6 +9,7 @@
  */
 
 import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { chromium } from 'playwright-core'
 
 const DEFAULT_PATHS = [
@@ -58,4 +59,30 @@ export function requireBaseUrl() {
     process.exit(2)
   }
   return baseUrl
+}
+
+/** 第二个位置参数作为探针输出目录（缺省用 defaultDir），相对 cwd 解析。 */
+export function probeDir(defaultDir) {
+  return resolve(process.argv[3] ?? defaultDir)
+}
+
+/**
+ * 开一个探针页面：起浏览器、建页面/上下文、挂 console 与 pageerror 日志，返回 `{ browser, page, logs }`。
+ *
+ * `contextOptions` 给了就 `newContext`（需要剪贴板权限时），没给就 `browser.newPage`；
+ * `pageOptions` 一律传给新建的页面。调用方自己写 evidence、收尾写文件与关浏览器。
+ */
+export async function openProbePage({ launchOptions = {}, contextOptions, pageOptions = {} }) {
+  const browser = await launchBrowser(launchOptions)
+  const logs = []
+  let page
+  if (contextOptions === undefined) {
+    page = await browser.newPage(pageOptions)
+  } else {
+    const context = await browser.newContext(contextOptions)
+    page = await context.newPage(pageOptions)
+  }
+  page.on('console', (message) => logs.push(`${message.type()}: ${message.text()}`))
+  page.on('pageerror', (error) => logs.push(`pageerror: ${error.message}`))
+  return { browser, page, logs }
 }

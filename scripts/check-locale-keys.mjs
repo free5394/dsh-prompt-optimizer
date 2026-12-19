@@ -32,14 +32,13 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { abort, argValue, failProblems, readOrFail, runMain } from './check-lib.mjs'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 /** `--zh` / `--en` / `--doc` / `--src` 覆盖默认路径，便于用夹具验证检查器本身。 */
 function argPath(flag, fallback) {
-  const index = process.argv.indexOf(flag)
-  if (index === -1 || !process.argv[index + 1]) return fallback
-  return resolve(process.cwd(), process.argv[index + 1])
+  return resolve(process.cwd(), argValue(flag.slice(2), fallback))
 }
 
 /**
@@ -167,10 +166,7 @@ function listSourceFiles(root) {
 /** 仓库内被跟踪的源码与夹具，POSIX 相对路径；用来证明扫描根是闭集。 */
 function trackedSourceFiles() {
   const result = spawnSync('git', ['ls-files', ...SOURCE_SCAN], { cwd: repoRoot, encoding: 'utf8' })
-  if (result.status !== 0) {
-    console.error(`[check-locale-keys] git ls-files 失败：${result.stderr ?? ''}`)
-    process.exit(1)
-  }
+  if (result.status !== 0) abort(`[check-locale-keys] git ls-files 失败：${result.stderr ?? ''}`)
   return result.stdout
     .split('\n')
     .filter((line) => SOURCE_EXT_RE.test(line))
@@ -195,21 +191,11 @@ function walkLeaves(source, prefix = '') {
 }
 
 function readJson(path) {
-  try {
-    return JSON.parse(readFileSync(path, 'utf8'))
-  } catch (error) {
-    console.error(`[check-locale-keys] 读不出 ${path}：${error.message}`)
-    process.exit(1)
-  }
+  return JSON.parse(readOrFail(path, path))
 }
 
 function readDoc() {
-  try {
-    return readFileSync(docPath, 'utf8')
-  } catch (error) {
-    console.error(`[check-locale-keys] 读不出 ${docPath}：${error.message}`)
-    process.exit(1)
-  }
+  return readOrFail(docPath, docPath)
 }
 
 /**
@@ -249,26 +235,36 @@ function collectDocumentedValues(text) {
   const rows = []
   const malformed = []
   for (let i = start; i < end; i += 1) {
-    const line = lines[i]
-    if (!line.startsWith('|')) continue
-    const cells = line
-      .split('|')
-      .slice(1, -1)
-      .map((cell) => cell.trim())
-    const key = cells[0]?.match(/^`([^`]+)`$/)?.[1]
-    if (key === undefined || !KEY_RE.test(key)) continue
-    if (cells.length !== 3) {
-      malformed.push({ key, line: i + 1, cells: cells.length })
+    const row = tableRow(lines[i], i + 1)
+    if (row === undefined) continue
+    if ('malformed' in row) {
+      malformed.push(row.malformed)
       continue
     }
-    rows.push({
-      key,
-      line: i + 1,
-      zh: cells[1].replace(/\\\|/g, '|'),
-      en: cells[2].replace(/\\\|/g, '|'),
-    })
+    rows.push(row.ok)
   }
   return { rows, malformed }
+}
+
+/**
+ * 一行文案表格：合法行返回 `{ ok }`，键对但列数不对返回 `{ malformed }`，不是文案行返回
+ * undefined（表头、分隔行、正文都不算）。
+ *
+ * 单元格里的 `\\|` 是转义后的竖线，还原后再比值——文档表里「选项 A | 选项 B」很常见。
+ */
+function tableRow(line, lineNumber) {
+  if (!line.startsWith('|')) return undefined
+  const cells = line
+    .split('|')
+    .slice(1, -1)
+    .map((cell) => cell.trim())
+  const key = cells[0]?.match(/^`([^`]+)`$/)?.[1]
+  if (key === undefined || !KEY_RE.test(key)) return undefined
+  if (cells.length !== 3) return { malformed: { key, line: lineNumber, cells: cells.length } }
+  const unescape = (cell) => cell.replace(/\\\|/g, '|')
+  return {
+    ok: { key, line: lineNumber, zh: unescape(cells[1]), en: unescape(cells[2]) },
+  }
 }
 
 function main() {
@@ -381,11 +377,7 @@ function main() {
     }
   }
 
-  if (problems.length > 0) {
-    for (const problem of problems) console.error(`[check-locale-keys] ${problem}`)
-    console.error('[check-locale-keys] 文案键与规格文档、源码引用对不上，先补齐再提交。')
-    process.exit(1)
-  }
+  failProblems(problems, '[check-locale-keys] 文案键与规格文档、源码引用对不上，先补齐再提交。')
 
   const noted = zhKeys.size - [...zhKeys].filter((key) => !documented.has(key)).length
   console.log(
@@ -413,9 +405,4 @@ function main() {
   }
 }
 
-try {
-  main()
-} catch (error) {
-  console.error(`[check-locale-keys] 未预期的失败：${error.stack ?? error.message}`)
-  process.exit(1)
-}
+runMain(main, 'check-locale-keys')

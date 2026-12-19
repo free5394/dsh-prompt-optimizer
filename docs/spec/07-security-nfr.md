@@ -20,17 +20,17 @@
 
 ## 2. 鉴权与会话
 
-| 控制     | 实现                                                                                                                                                                                                                           |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 会话校验 | 每个 HTTP 请求先调用 `ctx.get('connection').requestRejection(req)`；非 `undefined` 时直接结束响应                                                                                                                              |
-| Cookie   | 复用宿主 `HttpOnly` + `SameSite=Strict` 会话 cookie；插件不读取、不写入、不下发新 cookie                                                                                                                                       |
-| Token    | 不使用 URL query、localStorage、sessionStorage 传递任何凭据                                                                                                                                                                    |
-| CSRF     | 三重约束：`SameSite=Strict` cookie + **仅 `POST /optimize` 校验 `application/json` 请求体**（`GET /templates`、`POST /reload` 无请求体，不校验）+ 不返回 CORS 头；跨源表单无法构造 JSON 请求                                   |
-| 方法限制 | 对外：仅 `GET /dsh-prompt-optimizer/templates`、`POST /dsh-prompt-optimizer/optimize`、`POST /dsh-prompt-optimizer/reload`；探针：仅 `GET /dsh-prompt-optimizer/probe`、`GET /dsh-prompt-optimizer/probe/stream`；其余方法 405 |
-| 路径     | 5 条路由均为 `kind: 'exact'`（3 条对外 + 2 条只读探针），不接受通配或前缀匹配，避免误接管宿主其他路径                                                                                                                          |
-| 错误信息 | 鉴权失败不区分「无 cookie」与「cookie 失效」，统一文案，避免探测                                                                                                                                                               |
+| 控制     | 实现                                                                                                                                                                                                                               |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 会话校验 | 5 条路由均以 `auth: 'required'` 注册，由宿主 WebServer 在进入 handler 前完成准入；无会话回 401、无权限回 403、宿主鉴权能力不可用回 503。插件 handler 不再自检（原先调用的 `connection.requestRejection` 已被宿主 0.3.0-rc.4 移除） |
+| Cookie   | 复用宿主 `HttpOnly` + `SameSite=Strict` 会话 cookie；插件不读取、不写入、不下发新 cookie                                                                                                                                           |
+| Token    | 不使用 URL query、localStorage、sessionStorage 传递任何凭据                                                                                                                                                                        |
+| CSRF     | 三重约束：`SameSite=Strict` cookie + **仅 `POST /optimize` 校验 `application/json` 请求体**（`GET /templates`、`POST /reload` 无请求体，不校验）+ 不返回 CORS 头；跨源表单无法构造 JSON 请求                                       |
+| 方法限制 | 对外：仅 `GET /dsh-prompt-optimizer/templates`、`POST /dsh-prompt-optimizer/optimize`、`POST /dsh-prompt-optimizer/reload`；探针：仅 `GET /dsh-prompt-optimizer/probe`、`GET /dsh-prompt-optimizer/probe/stream`；其余方法 405     |
+| 路径     | 5 条路由均为 `kind: 'exact'`（3 条对外 + 2 条只读探针），不接受通配或前缀匹配，避免误接管宿主其他路径                                                                                                                              |
+| 错误信息 | 鉴权失败由宿主 WebServer 在准入阶段返回原生响应（401/403/503 空体或宿主文本），插件不产出、也不控制其文案；插件自身的 405 仍用统一错误体                                                                                           |
 
-**假设 OQ-02**：`requestRejection` 在插件路由中可用且行为与官方插件一致。**本插件按 fail-closed 处理该假设**：拿不到 `requestRejection` 时直接拒绝请求，不降级到「校验同源 `Origin`/`Referer` 头 + 宿主 cookie 存在性」——该退化链本期未实现（理由见 §8）。假设本身的状态仍记在 `11-open-questions.md`。
+**假设 OQ-02（2026-12-19 修订）**：宿主 WebServer 的 `auth: 'required'` 准入在插件路由上可用，行为与官方插件一致（`dsh-host-open-in-app` 同样依赖该选项）。**插件按 fail-closed 依赖宿主**：宿主准入判定失败时请求在进入 handler 前即被拒绝，插件不降级到「校验同源 `Origin`/`Referer` 头 + 宿主 cookie 存在性」——该退化链本期未实现（理由见 §8）。`connection` 不再参与鉴权，只保留 `admit` 句柄供探针 `connection.admit` 核对存在性。假设本身的状态仍记在 `11-open-questions.md`。
 
 ## 3. 输入校验与限额
 
@@ -100,15 +100,15 @@
 
 ## 8. 错误边界与降级
 
-| 场景                        | 降级策略                                                                                                                                                                                                    |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Client 组件渲染异常         | React Error Boundary 捕获，卡片位置显示一行 `error.boundary` 文案（`06-ui.md` §7），slot 其余内容正常（NFR-08、FR-29）                                                                                      |
-| `GET /templates` 失败       | 卡片进入 `ERROR`，底部为「开始优化」；可换模板后重发；不阻塞输入框使用                                                                                                                                      |
-| `POST /optimize` 返回非 SSE | 按 JSON 错误体解析；无 JSON 时按网络错误处理                                                                                                                                                                |
-| SSE 不被中间层支持          | 客户端可请求 `stream=false` 降级为一次性 JSON。**本期不实现「失败后自动重试一次非流式」**：流式失败即按错误码上报，由用户手动重试                                                                           |
-| `setDraft` 不可用           | 隐藏「替换」，保留「复制」+ 手动粘贴提示（OQ-04 退路）                                                                                                                                                      |
-| `requestRejection` 不可用   | **fail-closed，不降级**：对外路由回 `E_INTERNAL`（503「鉴权能力不可用」），探针路由回 503 `requestRejection 不可用`。本期不实现同源 `Origin`/`Referer` 退化链，也不切换为「禁用 HTTP 路由、只保留工具入口」 |
-| 用户模板全部损坏            | 使用内置 7 个模板，`errors[]` 在设置页与卡片内提示                                                                                                                                                          |
+| 场景                        | 降级策略                                                                                                                                                                                                                    |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Client 组件渲染异常         | React Error Boundary 捕获，卡片位置显示一行 `error.boundary` 文案（`06-ui.md` §7），slot 其余内容正常（NFR-08、FR-29）                                                                                                      |
+| `GET /templates` 失败       | 卡片进入 `ERROR`，底部为「开始优化」；可换模板后重发；不阻塞输入框使用                                                                                                                                                      |
+| `POST /optimize` 返回非 SSE | 按 JSON 错误体解析；无 JSON 时按网络错误处理                                                                                                                                                                                |
+| SSE 不被中间层支持          | 客户端可请求 `stream=false` 降级为一次性 JSON。**本期不实现「失败后自动重试一次非流式」**：流式失败即按错误码上报，由用户手动重试                                                                                           |
+| `setDraft` 不可用           | 隐藏「替换」，保留「复制」+ 手动粘贴提示（OQ-04 退路）                                                                                                                                                                      |
+| 宿主鉴权能力不可用          | **fail-closed，不降级**：宿主 WebServer 在准入阶段回 `503`（`authentication unavailable`）；插件 handler 不再自检、不产出统一错误体。本期不实现同源 `Origin`/`Referer` 退化链，也不切换为「禁用 HTTP 路由、只保留工具入口」 |
+| 用户模板全部损坏            | 使用内置 7 个模板，`errors[]` 在设置页与卡片内提示                                                                                                                                                                          |
 
 ## 9. 性能
 
@@ -150,7 +150,7 @@
 | 许可污染         | AGPL 传染                  | §7 的隔离与审查                                            |
 | 依赖供应链       | 恶意第三方包               | 零第三方运行时依赖；构建依赖锁定版本并审计                 |
 
-**单请求互斥（FR-17）**：同一张卡片同时只允许一次在途请求，由客户端状态机 `canStart`（`src/shared/card.ts`）保证——只有 READY / DONE / ERROR 三个相位可以发起，RUNNING / STOPPING / COUNTDOWN 期间按钮不可用。服务端**不设并发闸门**：HTTP 路由无按会话的互斥计数，鉴权由宿主 `requestRejection` 负责。因此这一条不是资源耗尽类威胁的服务端缓解措施，未列入上表。
+**单请求互斥（FR-17）**：同一张卡片同时只允许一次在途请求，由客户端状态机 `canStart`（`src/shared/card.ts`）保证——只有 READY / DONE / ERROR 三个相位可以发起，RUNNING / STOPPING / COUNTDOWN 期间按钮不可用。服务端**不设并发闸门**：HTTP 路由无按会话的互斥计数，鉴权由宿主 WebServer 的 `auth: 'required'` 准入负责。因此这一条不是资源耗尽类威胁的服务端缓解措施，未列入上表。
 
 ## 12. 与 NFR 的对应
 

@@ -22,25 +22,20 @@
  * 只要暂存区里的提交处于这些进行中的操作，本脚本直接放行。
  */
 
-import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { abort, argValue, gitResult, runMain } from './check-lib.mjs'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
-function arg(name) {
-  const index = process.argv.indexOf(name)
-  return index > -1 ? process.argv[index + 1] : undefined
-}
-
-const messageArg = arg('--message')
+const messageArg = argValue('message')
 // commit-msg 钩子把消息文件当首个位置参数传进来；取「首个不以 - 开头的参数」，
 // 否则 `--staged-file X` 这种只用 flag 的调用会把 flag 名当文件名、静默按「读不到」放行。
 const messageFile =
   messageArg === undefined ? process.argv.slice(2).find((each) => !each.startsWith('-')) : undefined
-const stagedFile = arg('--staged-file')
-const rootArg = arg('--root')
+const stagedFile = argValue('staged-file')
+const rootArg = argValue('root')
 const root = rootArg === undefined ? repoRoot : resolve(process.cwd(), rootArg)
 
 const CONSTRAINTS = {
@@ -64,15 +59,10 @@ const IN_PROGRESS_MARKERS = [
   'MERGE_HEAD',
 ]
 
-function git(args) {
-  const result = spawnSync('git', args, { cwd: root, encoding: 'utf8' })
-  return { status: result.status, output: `${result.stdout ?? ''}${result.stderr ?? ''}` }
-}
-
 /** 提交信息的第一行；`commit-msg` 钩子传进来的文件还带注释行，得跳过。 */
 function subject() {
   if (messageArg !== undefined) return messageArg.split('\n')[0].trim()
-  if (messageFile === undefined) return git(['log', '-1', '--pretty=%s']).output.trim()
+  if (messageFile === undefined) return gitResult(['log', '-1', '--pretty=%s']).output.trim()
   let text
   try {
     text = readFileSync(resolve(process.cwd(), messageFile), 'utf8')
@@ -96,13 +86,12 @@ function stagedPaths() {
         .map((each) => each.trim())
         .filter((each) => each !== '')
     } catch (error) {
-      console.error(`[check-commit-scope] 读不出暂存清单：${error.message}`)
-      process.exit(1)
+      abort(`[check-commit-scope] 读不出暂存清单：${error.message}`)
     }
   }
   // 不给 --diff-filter：删除（D）也要判，否则「docs 提交里顺手删掉 src/ 一行」就漏过去了；
   // 加 --no-renames 让改名拆成 D+A，跨类别改名时两侧路径都出现在清单里。
-  const list = git(['diff', '--cached', '--name-only', '--no-renames']).output
+  const list = gitResult(['diff', '--cached', '--name-only', '--no-renames']).output
   return list
     .split(/\r?\n/)
     .map((each) => each.trim().split('\\').join('/'))
@@ -111,10 +100,10 @@ function stagedPaths() {
 
 /** 进行中的回放操作：只复用既有信息，不重判。 */
 function inProgress() {
-  const detached = git(['symbolic-ref', '-q', 'HEAD']).status !== 0
+  const detached = gitResult(['symbolic-ref', '-q', 'HEAD']).status !== 0
   const stale = []
   for (const marker of IN_PROGRESS_MARKERS) {
-    const where = git(['rev-parse', '--git-path', marker])
+    const where = gitResult(['rev-parse', '--git-path', marker], { cwd: root })
     if (where.status !== 0) continue
     const path = resolve(root, where.output.trim())
     if (!existsSync(path)) continue
@@ -190,9 +179,4 @@ function main() {
   console.log(`[check-commit-scope] ${type} 类提交的 ${paths.length} 个路径都在类别内`)
 }
 
-try {
-  main()
-} catch (error) {
-  console.error(`[check-commit-scope] 未预期的失败：${error.stack ?? error.message}`)
-  process.exit(1)
-}
+runMain(main, 'check-commit-scope')

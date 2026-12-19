@@ -14,7 +14,7 @@
 | 传输     | HTTP/1.1，请求与响应均为 UTF-8                                                                                                                                                                                                                                                                                                      |
 | 请求体   | `Content-Type: application/json`；整体 ≤ 256 KiB（防止超大自定义模板对象）                                                                                                                                                                                                                                                          |
 | 响应缓存 | 所有响应带 `Cache-Control: no-store`                                                                                                                                                                                                                                                                                                |
-| 鉴权     | 每个请求先调用 `ctx.get('connection').requestRejection(req)`；宿主返回 401/403 时原样结束响应；宿主鉴权能力不可用（取不到 `requestRejection` 或调用抛错）时返回 `503` + `E_INTERNAL`（§6「码表之外的状态」）                                                                                                                        |
+| 鉴权     | 5 条路由均以 `auth: 'required'` 注册，由宿主 WebServer 在进入 handler 前完成准入（无会话 401、无权限 403、宿主鉴权能力不可用 503），这些拒绝响应不经过插件统一错误体（§6「码表之外的状态」）；插件 handler 不再自检，仅在方法不符时返回统一错误体 `405`                                                                             |
 | 跨源     | 不实现 CORS 响应头；仅接受同源请求                                                                                                                                                                                                                                                                                                  |
 | Cookie   | 依赖宿主 `HttpOnly` 会话 cookie（`dsh-auth-<hash>`，`Path=/`、`SameSite=Strict`），同源 `fetch` 自动携带，插件不读取也不写入 cookie                                                                                                                                                                                                 |
 | 方法限制 | 仅允许表中列出的方法；其余方法返回 `405`，不做隐式兜底                                                                                                                                                                                                                                                                              |
@@ -162,7 +162,7 @@ X-Accel-Buffering: no
 
 ### 4.4 服务端处理顺序
 
-1. `requestRejection(req)` 鉴权。
+1. 宿主 WebServer 已按 `auth: 'required'` 完成准入（进入 handler 前）；插件侧从校验 `Content-Type` 开始。
 2. 校验 `Content-Type: application/json`；不匹配 → `E_BAD_REQUEST`（CSRF 约束之一，先于读体；**仅 `POST /optimize` 有此校验**，`GET /templates` 与 `POST /reload` 不带请求体）。
 3. 读取并解析 JSON；请求体超过 256 KiB → `E_BAD_REQUEST`；非法 JSON → `E_BAD_REQUEST`。
 4. 校验字段类型、枚举、长度；`prompt` 按 `trim()` 后的**码点数**超过 `maxInputChars` → `E_TOO_LONG`；`direction` 按 `trim()` 后的**码点数**超过 500 → `E_BAD_REQUEST`。
@@ -205,19 +205,19 @@ X-Accel-Buffering: no
 { "code": "E_TOO_LONG", "message": "内容超出 20000 字符上限", "requestId": "req_..." }  // `requestId` 可选
 ```
 
-| 错误码           | HTTP  | 触发条件                                                                                       | 可原样重发                  | 客户端文案键          |
-| ---------------- | ----- | ---------------------------------------------------------------------------------------------- | --------------------------- | --------------------- |
-| `E_BAD_REQUEST`  | `400` | JSON 非法、字段缺失/类型错误、枚举越界、模板不存在                                             | 否                          | `error.badRequest`    |
-| `E_AUTH`         | `403` | 宿主 `requestRejection` 判定会话无效（原样返回宿主状态码，不带统一错误体；客户端按状态码映射） | 否（刷新页面）              | `error.auth`          |
-| `E_NO_MODEL`     | `409` | 无可用模型，或 `modelOverride` 指向不可用模型                                                  | 否（去设置）                | `error.noModel`       |
-| `E_TOO_LONG`     | `413` | `prompt` 按 `trim()` 后的码点数超过 `maxInputChars`，或渲染后消息总字节超过 128 KiB            | 否                          | `error.tooLong`       |
-| `E_ABORTED`      | `499` | 客户端主动停止或断开                                                                           | —（非错误，用户可重新开始） | —（静默丢弃，不展示） |
-| `E_MODEL_FAILED` | `502` | 模型调用失败、流中断、上游 4xx/5xx                                                             | 是（原样重发）              | `error.modelFailed`   |
-| `E_INTERNAL`     | `500` | 插件内部未预期异常（兜底，不属于六类用户错误）                                                 | 是                          | `error.internal`      |
+| 错误码           | HTTP  | 触发条件                                                                                                      | 可原样重发                  | 客户端文案键          |
+| ---------------- | ----- | ------------------------------------------------------------------------------------------------------------- | --------------------------- | --------------------- |
+| `E_BAD_REQUEST`  | `400` | JSON 非法、字段缺失/类型错误、枚举越界、模板不存在                                                            | 否                          | `error.badRequest`    |
+| `E_AUTH`         | `403` | 宿主 WebServer 的 `auth: 'required'` 准入判定会话无效（返回宿主 401/403，不带统一错误体；客户端按状态码映射） | 否（刷新页面）              | `error.auth`          |
+| `E_NO_MODEL`     | `409` | 无可用模型，或 `modelOverride` 指向不可用模型                                                                 | 否（去设置）                | `error.noModel`       |
+| `E_TOO_LONG`     | `413` | `prompt` 按 `trim()` 后的码点数超过 `maxInputChars`，或渲染后消息总字节超过 128 KiB                           | 否                          | `error.tooLong`       |
+| `E_ABORTED`      | `499` | 客户端主动停止或断开                                                                                          | —（非错误，用户可重新开始） | —（静默丢弃，不展示） |
+| `E_MODEL_FAILED` | `502` | 模型调用失败、流中断、上游 4xx/5xx                                                                            | 是（原样重发）              | `error.modelFailed`   |
+| `E_INTERNAL`     | `500` | 插件内部未预期异常（兜底，不属于六类用户错误）                                                                | 是                          | `error.internal`      |
 
-**错误优先级**：鉴权 > 参数 > 长度 > 模板解析与渲染 > 模型解析 > 模型调用。一次请求只返回第一个命中的错误。
+**错误优先级**：鉴权（宿主 WebServer 准入，先于 handler）> 参数 > 长度 > 模板解析与渲染 > 模型解析 > 模型调用。一次请求只返回第一个命中的错误。
 
-**码表之外的状态**：`405`（方法不允许）与 `503`（宿主鉴权能力不可用）仍返回统一错误体，但状态码取协议语义、不套用上表——前者用 `E_BAD_REQUEST` 表示请求本身不可处理，后者用 `E_INTERNAL` 表示插件依赖缺失。
+**码表之外的状态**：`405`（方法不允许）由插件 handler 返回统一错误体，状态码取协议语义、不套用上表，用 `E_BAD_REQUEST` 表示请求本身不可处理。`401` / `403` / `503` 由宿主 WebServer 在准入阶段直接返回（空体或宿主文本），不经过插件统一错误体；插件原先的 `503`「鉴权能力不可用」分支已随自检一起删除。
 
 **流内错误**：已发送 `start` 后失败，HTTP 状态码已固定为 200，错误只能通过 `error` 事件传达；此时以事件中的 `code` 为准，不再改写状态码。
 
@@ -354,15 +354,16 @@ X-Accel-Buffering: no
 
 ## 10. 依赖的宿主接口清单
 
-| 宿主接口                                   | 用途                                         | 稳定性                                 |
-| ------------------------------------------ | -------------------------------------------- | -------------------------------------- |
-| `ctx.webServer.register`                   | 注册 5 条路由（3 条对外业务 + 2 条只读探针） | 假设 OQ-02（exact 路由匹配）           |
-| `ctx.get('connection').requestRejection`   | 鉴权                                         | 假设 OQ-02                             |
-| `ctx.tools.register`                       | 注册 `optimize_prompt`                       | 稳定（0.2.2-rc.5 已导出 `defineTool`） |
-| `ctx.llm.stream`                           | 模型流式调用                                 | 稳定（`GenerateOptions` 含 `signal`）  |
-| `ctx.agentDefaultModel.currentSelection()` | 读取默认模型                                 | 稳定                                   |
-| `ctx.logger`                               | 结构化日志（不写正文）                       | 稳定                                   |
-| `ctx.storageDomain`                        | **本期不使用**                               | 预留：若后续需持久化历史               |
+| 宿主接口                                   | 用途                                                                                 | 稳定性                                                                                     |
+| ------------------------------------------ | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| `ctx.webServer.register`                   | 注册 5 条路由（3 条对外业务 + 2 条只读探针），均 `kind: 'exact'`、`auth: 'required'` | 假设 OQ-02（exact 路由匹配；`auth` 选项 0.3.0-rc.4 实测）                                  |
+| `ctx.webServer.register` 的 `auth` 准入    | 鉴权（宿主在进入 handler 前完成 401/403/503）                                        | 稳定（0.3.0-rc.4；`connection.requestRejection` 在 0.2.2-rc.5 存在、已于 0.3.0-rc.4 移除） |
+| `ctx.get('connection').admit`              | 探针 `connection.admit` 仅核对句柄存在性，不参与路由鉴权                             | 稳定（0.3.0-rc.4 实测存在）                                                                |
+| `ctx.tools.register`                       | 注册 `optimize_prompt`                                                               | 稳定（0.2.2-rc.5 已导出 `defineTool`）                                                     |
+| `ctx.llm.stream`                           | 模型流式调用                                                                         | 稳定（`GenerateOptions` 含 `signal`）                                                      |
+| `ctx.agentDefaultModel.currentSelection()` | 读取默认模型                                                                         | 稳定                                                                                       |
+| `ctx.logger`                               | 结构化日志（不写正文）                                                               | 稳定                                                                                       |
+| `ctx.storageDomain`                        | **本期不使用**                                                                       | 预留：若后续需持久化历史                                                                   |
 
 ## 11. 客户端调用伪代码（仅用于说明，不用于实现）
 

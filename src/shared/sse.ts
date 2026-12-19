@@ -142,11 +142,8 @@ function usageOf(record: Record<string, unknown>, name: SseEventName): SseDone['
   if (usage === undefined) return undefined
   const source = asRecord(usage, name)
   const out: { inputTokens?: number; outputTokens?: number } = {}
-  if (source.inputTokens !== undefined) {
-    out.inputTokens = numberOf(source, 'inputTokens', name)
-  }
-  if (source.outputTokens !== undefined) {
-    out.outputTokens = numberOf(source, 'outputTokens', name)
+  for (const key of ['inputTokens', 'outputTokens'] as const) {
+    if (source[key] !== undefined) out[key] = numberOf(source, key, name)
   }
   return out
 }

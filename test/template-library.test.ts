@@ -54,6 +54,16 @@ function userTemplate(overrides: Record<string, unknown> = {}): Record<string, u
   }
 }
 
+/** 建一个临时目录、写入若干模板文件、再建库；等价于原先手写的三段式。 */
+function libraryFrom(files: Array<[string, unknown]>): {
+  dir: string
+  library: ReturnType<typeof createTemplateLibrary>
+} {
+  const dir = templateDir()
+  for (const [file, value] of files) writeTemplate(dir, file, value)
+  return { dir, library: createTemplateLibrary({ dir }) }
+}
+
 after(() => {
   for (const dir of dirs) {
     rmSync(dir, { recursive: true, force: true })
@@ -68,9 +78,7 @@ describe('createTemplateLibrary', () => {
   })
 
   it('加载合法用户模板并标记为非内置', () => {
-    const dir = templateDir()
-    writeTemplate(dir, 'custom.json', userTemplate())
-    const library = createTemplateLibrary({ dir })
+    const { library } = libraryFrom([['custom.json', userTemplate()]])
     const custom = library.list().find((template) => template.id === 'user-custom')
     assert.ok(custom !== undefined)
     assert.equal(custom.builtin, false)
@@ -165,23 +173,18 @@ describe('createTemplateLibrary', () => {
   })
 
   it('id 不合法时拒绝整个文件', () => {
-    const dir = templateDir()
-    writeTemplate(dir, 'bad-id.json', userTemplate({ id: 'Bad_ID' }))
-    const library = createTemplateLibrary({ dir })
+    const { library } = libraryFrom([['bad-id.json', userTemplate({ id: 'Bad_ID' })]])
     assert.equal(library.list().length, BUILTIN_TEMPLATES.length)
     assert.match(library.errors()[0]?.message ?? '', /id 不合法/)
   })
 
   it('mode 只接受三种取值', () => {
-    const dir = templateDir()
-    writeTemplate(dir, 'bad-mode.json', userTemplate({ mode: 'both' }))
-    const library = createTemplateLibrary({ dir })
+    const { library } = libraryFrom([['bad-mode.json', userTemplate({ mode: 'both' })]])
     assert.match(library.errors()[0]?.message ?? '', /user、system 或 iterate/)
   })
 
   it('新增文件后下一次读取自动重扫', () => {
-    const dir = templateDir()
-    const library = createTemplateLibrary({ dir })
+    const { dir, library } = libraryFrom([])
     assert.equal(
       library.list().some((template) => template.id === 'user-custom'),
       false,
@@ -194,9 +197,7 @@ describe('createTemplateLibrary', () => {
   })
 
   it('reload 幂等且只统计用户模板', () => {
-    const dir = templateDir()
-    writeTemplate(dir, 'custom.json', userTemplate())
-    const library = createTemplateLibrary({ dir })
+    const { library } = libraryFrom([['custom.json', userTemplate()]])
     const first = library.reload()
     const second = library.reload()
     assert.equal(first.count, 1)
@@ -245,9 +246,7 @@ describe('createTemplateLibrary', () => {
   })
 
   it('缺省 version 为 1.0.0', () => {
-    const dir = templateDir()
-    writeTemplate(dir, 'custom.json', userTemplate())
-    const library = createTemplateLibrary({ dir })
+    const { library } = libraryFrom([['custom.json', userTemplate()]])
     assert.equal(library.list().find((item) => item.id === 'user-custom')?.version, '1.0.0')
   })
 
@@ -357,9 +356,7 @@ describe('模板体积上限', () => {
 
 describe('resolve', () => {
   it('按 id 命中用户模板', () => {
-    const dir = templateDir()
-    writeTemplate(dir, 'custom.json', userTemplate())
-    const library = createTemplateLibrary({ dir })
+    const { library } = libraryFrom([['custom.json', userTemplate()]])
     const resolved = library.resolve('user-custom', 'user', 'user-basic')
     assert.equal(resolved?.id, 'user-custom')
   })

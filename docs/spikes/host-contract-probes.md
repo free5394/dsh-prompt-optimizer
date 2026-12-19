@@ -103,3 +103,15 @@ node scripts/ui-config-probe.mjs "http://127.0.0.1:3099/?token=<TOKEN>" .scratch
 ```
 
 改完插件代码必须重来一遍：`pnpm run build` → 结束旧实例 → 重新 `dsh --profile po-web --port 3099 --no-open`。宿主加载的是 profile 里 link 指向的 `dist/`，不重建就还是旧产物；端口被旧进程占着时新实例会直接退出，表现为页面还是老样子。
+
+---
+
+## 6. 宿主 0.3.0-rc.4 契约变化（2026-12-19 追加，不改上文）
+
+> 环境：DSH `0.3.0-rc.4`，profile `web-po`，临时诊断实例 `dsh --profile web-po --port 3097 --no-open`（与 3099 同配置）。
+
+- **`connection.requestRejection` 已移除**：`@deepseek-ai/dsh@0.3.0-rc.4` 安装包源码与 `lib` 构建产物均搜不到该符号；`HostConnectionService`（`@deepseek-ai/dsh-client-connection/src/rpc-host.ts:58`）公开的是 `admit(request)`，返回 `{ peer }` 或 `{ rejection: 401 | 403 | 503 }`。
+- **宿主 WebServer 已在 handler 前完成准入**：`@deepseek-ai/dsh-host-webserver/src/index.ts:635-643` 先 `authorize()`，拒绝时写 401/403/503；`:781` 的 `auth` 缺省即 `'required'`。官方 `dsh-host-open-in-app` 同样只注册 `auth: 'required'` 路由、不自检。
+- **现象复现**（带启动日志 `?token=` 登录后的 cookie）：`GET /dsh-prompt-optimizer/templates` → `503 {"code":"E_INTERNAL","message":"鉴权能力不可用"}`；`GET /dsh-prompt-optimizer/probe` → `503 {"rejected":503,"reason":"connection.requestRejection 不可用","probes":[]}`；不带 cookie 时宿主先回 `401 unauthorized`。
+- **修复口径**：5 条路由显式 `auth: 'required'`，删除插件自检；探针项 `connection.requestRejection` 改为 `connection.admit`（只核对句柄存在性）。上文 §1–§5 是 0.2.2-rc.5 的历史记录，原样保留。
+- **修复后复验**（2026-12-19，web-po profile 重装 `file:` 依赖、重启临时实例 3097）：未登录 `GET /dsh-prompt-optimizer/templates` → `401`；带启动日志 `?token=` 换来的会话 → `200`，`templates` 共 7 个内置模板（`user-plan`、`system-analytical`、`system-basic`、`user-basic`、`iterate-general`、`system-format`、`user-pro`），`errors` 为空；`GET /dsh-prompt-optimizer/probe` → `200`，7 项中 `connection.admit` 为 `pass`（`ctx.connection.admit 为函数`）、`llmModels` 为 `fail`、其余 5 项 `pass`；未登录 `GET /probe` → `401`。验证后临时实例已关闭。

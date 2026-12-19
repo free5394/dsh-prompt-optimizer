@@ -16,6 +16,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { argValue } from './check-lib.mjs'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const logDir = join(repoRoot, '.scratch')
@@ -24,21 +25,13 @@ const hostErrLog = join(logDir, 'verify-ui-host.err.log')
 const dsh = process.env.DSH_CLI ?? 'dsh'
 const WINDOWS = process.platform === 'win32'
 
-function arg(name) {
-  const prefix = `--${name}=`
-  const equal = process.argv.slice(2).find((one) => one.startsWith(prefix))
-  if (equal !== undefined) return equal.slice(prefix.length)
-  const index = process.argv.indexOf(`--${name}`)
-  return index === -1 ? undefined : process.argv[index + 1]
-}
-
 function defaultProfile() {
   const name = basename(repoRoot)
   return name.startsWith('dsh-') ? `po-${name.slice(4)}` : `po-${name}`
 }
 
-const profile = arg('profile') ?? defaultProfile()
-const portArg = arg('port') ?? '3099'
+const profile = argValue('profile') ?? defaultProfile()
+const portArg = argValue('port') ?? '3099'
 const port = Number.parseInt(portArg, 10)
 if (!Number.isInteger(port) || port <= 0 || port > 65535) {
   console.error(`[verify-ui-host] 非法端口：${portArg}`)
@@ -65,12 +58,32 @@ function sleep(ms) {
   return new Promise((done) => setTimeout(done, ms))
 }
 
+/**
+ * 取当前安装的 dsh 版本。
+ *
+ * profile 里补的 `@deepseek-ai/dsh-web-app` 必须与宿主同版本：写死 0.2.2-rc.5 时，
+ * 宿主升到 0.3.0-rc.4 会因 `dsh-shell-env` 版本不符直接禁用 web-runtime，宿主起不来。
+ */
+function hostVersion() {
+  const out = spawnSync(dsh, ['--version'], { encoding: 'utf8', shell: WINDOWS })
+  const version = (out.stdout ?? '').trim().split(/\r?\n/).pop()?.trim() ?? ''
+  if (out.status !== 0 || !/^\d+\.\d+\.\d+/.test(version)) {
+    throw new Error(`读不出 dsh 版本：${(out.stderr ?? '').trim() || version || '无输出'}`)
+  }
+  return version
+}
+
 /** 把 profile 的 package.json 补齐为真实宿主可启动的样子（手改过的字段原样保留）。 */
 function patchProfilePackage(profileDir) {
   const pkgPath = join(profileDir, 'package.json')
   const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'))
   pkg.dependencies ??= {}
-  pkg.dependencies['@deepseek-ai/dsh-web-app'] ??= '0.2.2-rc.5'
+  const version = hostVersion()
+  const previous = pkg.dependencies['@deepseek-ai/dsh-web-app']
+  if (previous !== undefined && previous !== version) {
+    log(`@deepseek-ai/dsh-web-app ${previous} → ${version}（跟随宿主版本）`)
+  }
+  pkg.dependencies['@deepseek-ai/dsh-web-app'] = version
   pkg.dependencies['dsh-update-checker'] ??= '^1.8.0'
   pkg.dependencies['dsh-prompt-optimizer'] = `file:${repoRoot.replaceAll('\\', '/')}`
   pkg.dsh ??= {}
@@ -93,11 +106,14 @@ function patchProfilePackage(profileDir) {
 function patchPnpmWorkspace(profileDir) {
   const path = join(profileDir, 'pnpm-workspace.yaml')
   const text = existsSync(path) ? readFileSync(path, 'utf8') : 'packages:\n  - .\n'
-  if (text.includes('dangerouslyAllowAllBuilds')) return
-  writeFileSync(
-    path,
-    `${text.trimEnd()}\n\n dangerouslyAllowAllBuilds: true\n`.replace('\n ', '\n'),
-  )
+  // 顶层键必须顶格：带前导空格会被 YAML 当成上一行标量的续行，pnpm 报 invalid boolean。
+  const existing = /^[ \t]*dangerouslyAllowAllBuilds:.*$/m
+  if (existing.test(text)) {
+    const repaired = text.replace(existing, 'dangerouslyAllowAllBuilds: true')
+    if (repaired !== text) writeFileSync(path, repaired)
+    return
+  }
+  writeFileSync(path, `${text.trimEnd()}\n\ndangerouslyAllowAllBuilds: true\n`)
 }
 
 function prepareProfile() {

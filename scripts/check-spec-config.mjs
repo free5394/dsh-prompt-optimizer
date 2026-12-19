@@ -20,38 +20,17 @@
  * `--root <dir>` 覆盖仓库根，便于 `probe:quality` 造夹具验证检查器本身。
  */
 
-import { readFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
+import { readOrNull, repoRootFromHere, rootFromArgv, runMain, section } from './check-lib.mjs'
+import { abort, failProblems } from './check-lib.mjs'
 
-const rootArgIndex = process.argv.indexOf('--root')
-const repoRoot =
-  rootArgIndex > -1 && process.argv[rootArgIndex + 1]
-    ? resolve(process.cwd(), process.argv[rootArgIndex + 1])
-    : resolve(dirname(fileURLToPath(import.meta.url)), '..')
-
-function readOrNull(path) {
-  try {
-    return readFileSync(path, 'utf8')
-  } catch {
-    return null
-  }
-}
+const repoRoot = rootFromArgv(repoRootFromHere())
 
 /** 从 `src/shared/config.ts` 抽出 `CONFIG_KEYS = [ 'a', 'b' ]` 的键名。 */
 function configKeysFromSource(text) {
   const arrayMatch = text.match(/CONFIG_KEYS[^=]*=\s*\[([\s\S]*?)\]/)
   if (arrayMatch === null) return null
   return [...arrayMatch[1].matchAll(/'([^']+)'|"([^"]+)"/g)].map((m) => m[1] ?? m[2])
-}
-
-/** 取某个 `## ...` 小节正文（到下一个二级标题为止）；找不到返回 null。 */
-function section(text, heading) {
-  const start = text.indexOf(heading)
-  if (start < 0) return null
-  const rest = text.slice(start + heading.length)
-  const next = rest.search(/\n##\s/)
-  return next < 0 ? rest : rest.slice(0, next)
 }
 
 /** 按行正则收集表格里的键（命中组的第 1 个捕获组）。 */
@@ -76,39 +55,24 @@ function diff(name, actual, expected) {
 
 function main() {
   const srcText = readOrNull(join(repoRoot, 'src', 'shared', 'config.ts'))
-  if (srcText === null) {
-    console.error('[check-spec-config] 读不到 src/shared/config.ts')
-    process.exit(1)
-  }
+  if (srcText === null) abort('[check-spec-config] 读不到 src/shared/config.ts')
   const keys = configKeysFromSource(srcText)
-  if (keys === null) {
-    console.error('[check-spec-config] src/shared/config.ts 里找不到 CONFIG_KEYS 数组')
-    process.exit(1)
-  }
+  if (keys === null) abort('[check-spec-config] src/shared/config.ts 里找不到 CONFIG_KEYS 数组')
 
   const problems = []
 
   // 03 数据结构 §1 配置项表（必需）
   const dataModel = readOrNull(join(repoRoot, 'docs', 'spec', '03-data-model.md'))
-  if (dataModel === null) {
-    console.error('[check-spec-config] 读不到 docs/spec/03-data-model.md')
-    process.exit(1)
-  }
+  if (dataModel === null) abort('[check-spec-config] 读不到 docs/spec/03-data-model.md')
   const sec1 = section(dataModel, '## 1. 配置项')
-  if (sec1 === null) {
-    console.error('[check-spec-config] 03-data-model.md 找不到「## 1. 配置项」小节')
-    process.exit(1)
-  }
+  if (sec1 === null) abort('[check-spec-config] 03-data-model.md 找不到「## 1. 配置项」小节')
   problems.push(...diff('03-data-model §1', tableKeys(sec1, /^\|\s*`([A-Za-z0-9_-]+)`/), keys))
 
   // 01 需求 FR-24（存在则校验；文件存在但缺 FR-24 行即失败）
   const requirements = readOrNull(join(repoRoot, 'docs', 'spec', '01-requirements.md'))
   if (requirements !== null) {
     const fr24 = requirements.split('\n').find((line) => /^\|\s*FR-24\s*\|/.test(line))
-    if (fr24 === undefined) {
-      console.error('[check-spec-config] 01-requirements.md 找不到 FR-24 行')
-      process.exit(1)
-    }
+    if (fr24 === undefined) abort('[check-spec-config] 01-requirements.md 找不到 FR-24 行')
     const listed = [...fr24.matchAll(/`([A-Za-z0-9_-]+)`/g)]
       .map((m) => m[1])
       .filter((token) => /^[a-z]/.test(token))
@@ -119,31 +83,20 @@ function main() {
   const ui = readOrNull(join(repoRoot, 'docs', 'spec', '06-ui.md'))
   if (ui !== null) {
     const sec11 = section(ui, '## 11. 设置页')
-    if (sec11 === null) {
-      console.error('[check-spec-config] 06-ui.md 找不到「## 11. 设置页」小节')
-      process.exit(1)
-    }
+    if (sec11 === null) abort('[check-spec-config] 06-ui.md 找不到「## 11. 设置页」小节')
     problems.push(
       ...diff('06-ui §11', tableKeys(sec11, /^\|\s*\d+\s*\|\s*`([A-Za-z0-9_-]+)`/), keys),
     )
   }
 
-  if (problems.length > 0) {
-    for (const problem of problems) console.error(`[check-spec-config] ${problem}`)
-    console.error(
-      '[check-spec-config] 规格里的配置项清单和 src/shared/config.ts 的 CONFIG_KEYS 不一致：改配置后回写规格三处。',
-    )
-    process.exit(1)
-  }
+  failProblems(
+    problems,
+    '[check-spec-config] 规格里的配置项清单和 src/shared/config.ts 的 CONFIG_KEYS 不一致：改配置后回写规格三处。',
+  )
 
   console.log(
     `[check-spec-config] 配置项一致：${keys.length} 项（03 §1 / 01 FR-24 / 06 §11 与 CONFIG_KEYS 对齐）`,
   )
 }
 
-try {
-  main()
-} catch (error) {
-  console.error(`[check-spec-config] 未预期的失败：${error.stack ?? error.message}`)
-  process.exit(1)
-}
+runMain(main, 'check-spec-config')

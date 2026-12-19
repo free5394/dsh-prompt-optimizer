@@ -13,32 +13,11 @@
  * `--root <dir>` 覆盖仓库根，便于 `probe:quality` 造夹具。
  */
 
-import { readFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
+import { readOrNull, repoRootFromHere, rootFromArgv, runMain, section } from './check-lib.mjs'
+import { abort, failProblems } from './check-lib.mjs'
 
-const rootArgIndex = process.argv.indexOf('--root')
-const repoRoot =
-  rootArgIndex > -1 && process.argv[rootArgIndex + 1]
-    ? resolve(process.cwd(), process.argv[rootArgIndex + 1])
-    : resolve(dirname(fileURLToPath(import.meta.url)), '..')
-
-function readOrNull(path) {
-  try {
-    return readFileSync(path, 'utf8')
-  } catch {
-    return null
-  }
-}
-
-/** 取某个 `## ...` 小节正文（到下一个二级标题为止）。 */
-function section(text, heading) {
-  const start = text.indexOf(heading)
-  if (start < 0) return null
-  const rest = text.slice(start + heading.length)
-  const next = rest.search(/\n##\s/)
-  return next < 0 ? rest : rest.slice(0, next)
-}
+const repoRoot = rootFromArgv(repoRootFromHere())
 
 /** 取 ```ts 代码块正文（第一个）。 */
 function codeBlock(block) {
@@ -79,20 +58,12 @@ function diff(name, specSet, codeSet) {
 function main() {
   const specText = readOrNull(join(repoRoot, 'docs', 'spec', '03-data-model.md'))
   const srcText = readOrNull(join(repoRoot, 'src', 'shared', 'card.ts'))
-  if (specText === null || srcText === null) {
-    console.error('[check-spec-card-state] 读不到 03-data-model.md 或 src/shared/card.ts')
-    process.exit(1)
-  }
+  if (specText === null || srcText === null)
+    abort('[check-spec-card-state] 读不到 03-data-model.md 或 src/shared/card.ts')
   const sec = section(specText, '## 2. ')
-  if (sec === null) {
-    console.error('[check-spec-card-state] 03-data-model.md 找不到「## 2.」小节')
-    process.exit(1)
-  }
+  if (sec === null) abort('[check-spec-card-state] 03-data-model.md 找不到「## 2.」小节')
   const specCode = codeBlock(sec)
-  if (specCode === null) {
-    console.error('[check-spec-card-state] 03-data-model.md §2 找不到 ts 代码块')
-    process.exit(1)
-  }
+  if (specCode === null) abort('[check-spec-card-state] 03-data-model.md §2 找不到 ts 代码块')
 
   const problems = []
   for (const name of ['CardState', 'PendingRun', 'DraftSnapshot']) {
@@ -116,21 +87,13 @@ function main() {
       if (!specPhase.has(p)) problems.push(`CardPhase.${p}（代码有、规格未写）`)
   }
 
-  if (problems.length > 0) {
-    for (const problem of problems) console.error(`[check-spec-card-state] ${problem}`)
-    console.error(
-      '[check-spec-card-state] 规格 §2 的状态模型与 src/shared/card.ts 不一致：改字段后回写规格。',
-    )
-    process.exit(1)
-  }
+  failProblems(
+    problems,
+    '[check-spec-card-state] 规格 §2 的状态模型与 src/shared/card.ts 不一致：改字段后回写规格。',
+  )
   console.log(
     '[check-spec-card-state] 状态模型一致：CardState / PendingRun / DraftSnapshot 字段与 CardPhase 与 card.ts 对齐',
   )
 }
 
-try {
-  main()
-} catch (error) {
-  console.error(`[check-spec-card-state] 未预期的失败：${error.stack ?? error.message}`)
-  process.exit(1)
-}
+runMain(main, 'check-spec-card-state')

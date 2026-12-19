@@ -28,15 +28,10 @@
  */
 
 import { readFileSync, readdirSync, statSync } from 'node:fs'
-import { dirname, join, relative, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join, relative } from 'node:path'
+import { failProblems, repoRootFromHere, rootFromArgv, runMain } from './check-lib.mjs'
 
-const scriptDir = dirname(fileURLToPath(import.meta.url))
-const rootArgIndex = process.argv.indexOf('--root')
-const repoRoot =
-  rootArgIndex > -1 && process.argv[rootArgIndex + 1]
-    ? resolve(process.cwd(), process.argv[rootArgIndex + 1])
-    : resolve(scriptDir, '..')
+const repoRoot = rootFromArgv(repoRootFromHere())
 
 /** 宿主命名空间；只在这个前缀下做一致性检查。 */
 const HOST_SCOPE = '@deepseek-ai/'
@@ -160,13 +155,10 @@ function main() {
     }
   }
 
-  if (problems.length > 0) {
-    for (const problem of problems) console.error(`[check-host-deps] ${problem}`)
-    console.error(
-      '[check-host-deps] 宿主包声明不一致，先修 package.json 或 scripts/build.mjs 再提交。',
-    )
-    process.exit(1)
-  }
+  failProblems(
+    problems,
+    '[check-host-deps] 宿主包声明不一致，先修 package.json 或 scripts/build.mjs 再提交。',
+  )
 
   const names = [...value.keys()].sort()
   console.log(
@@ -176,9 +168,4 @@ function main() {
   )
 }
 
-try {
-  main()
-} catch (error) {
-  console.error(`[check-host-deps] 未预期的失败：${error.stack ?? error.message}`)
-  process.exit(1)
-}
+runMain(main, 'check-host-deps')

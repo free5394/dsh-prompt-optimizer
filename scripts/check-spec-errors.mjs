@@ -14,31 +14,11 @@
  * `--root <dir>` 覆盖仓库根，便于 `probe:quality`。
  */
 
-import { readFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
+import { readOrNull, repoRootFromHere, rootFromArgv, runMain, section } from './check-lib.mjs'
+import { abort, failProblems } from './check-lib.mjs'
 
-const rootArgIndex = process.argv.indexOf('--root')
-const repoRoot =
-  rootArgIndex > -1 && process.argv[rootArgIndex + 1]
-    ? resolve(process.cwd(), process.argv[rootArgIndex + 1])
-    : resolve(dirname(fileURLToPath(import.meta.url)), '..')
-
-function readOrNull(path) {
-  try {
-    return readFileSync(path, 'utf8')
-  } catch {
-    return null
-  }
-}
-
-function section(text, heading) {
-  const start = text.indexOf(heading)
-  if (start < 0) return null
-  const rest = text.slice(start + heading.length)
-  const next = rest.search(/\n##\s/)
-  return next < 0 ? rest : rest.slice(0, next)
-}
+const repoRoot = rootFromArgv(repoRootFromHere())
 
 /** `ERROR_CODES` 的项数。 */
 function errorCodeCount(text) {
@@ -66,28 +46,16 @@ function claimedCount(line) {
 
 function main() {
   const srcText = readOrNull(join(repoRoot, 'src', 'shared', 'errors.ts'))
-  if (srcText === null) {
-    console.error('[check-spec-errors] 读不到 src/shared/errors.ts')
-    process.exit(1)
-  }
+  if (srcText === null) abort('[check-spec-errors] 读不到 src/shared/errors.ts')
   const n = errorCodeCount(srcText)
-  if (n === null) {
-    console.error('[check-spec-errors] src/shared/errors.ts 里找不到 ERROR_CODES 数组')
-    process.exit(1)
-  }
+  if (n === null) abort('[check-spec-errors] src/shared/errors.ts 里找不到 ERROR_CODES 数组')
 
   const problems = []
 
   const dataModel = readOrNull(join(repoRoot, 'docs', 'spec', '03-data-model.md'))
-  if (dataModel === null) {
-    console.error('[check-spec-errors] 读不到 docs/spec/03-data-model.md')
-    process.exit(1)
-  }
+  if (dataModel === null) abort('[check-spec-errors] 读不到 docs/spec/03-data-model.md')
   const sec5 = section(dataModel, '## 5. ')
-  if (sec5 === null) {
-    console.error('[check-spec-errors] 03-data-model.md 找不到「## 5.」小节')
-    process.exit(1)
-  }
+  if (sec5 === null) abort('[check-spec-errors] 03-data-model.md 找不到「## 5.」小节')
   const rows03 = errorTableRows(sec5)
   if (rows03 !== n)
     problems.push(`03-data-model §5 错误码表 ${rows03} 行，源码 ERROR_CODES ${n} 项`)
@@ -122,21 +90,13 @@ function main() {
     else if (claimed !== n) problems.push(`${label} 写 ${claimed} 个错误码，源码是 ${n} 个`)
   }
 
-  if (problems.length > 0) {
-    for (const problem of problems) console.error(`[check-spec-errors] ${problem}`)
-    console.error(
-      '[check-spec-errors] 错误码数量口径与 src/shared/errors.ts 不一致：统一成同一数字。',
-    )
-    process.exit(1)
-  }
+  failProblems(
+    problems,
+    '[check-spec-errors] 错误码数量口径与 src/shared/errors.ts 不一致：统一成同一数字。',
+  )
   console.log(
     `[check-spec-errors] 错误码口径一致：${n} 个（03 §5 / 04 §6 表行数与 00/01/09 表述对齐）`,
   )
 }
 
-try {
-  main()
-} catch (error) {
-  console.error(`[check-spec-errors] 未预期的失败：${error.stack ?? error.message}`)
-  process.exit(1)
-}
+runMain(main, 'check-spec-errors')

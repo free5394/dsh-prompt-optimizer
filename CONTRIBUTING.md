@@ -172,7 +172,7 @@ CI 在 `verify` 之后单独跑这一步，所以「门禁在 CI 上也能咬住
 node scripts/verify-ui-host.mjs --profile po-<worktree 后缀> --port 3099
 ```
 
-`--profile` 省略时按 worktree 目录名推导（`dsh-<后缀>` → `po-<后缀>`）；`--port` 默认 3099。脚本会补齐 profile 的 `@deepseek-ai/dsh-web-app`、bundles 与 `pnpm-workspace.yaml` 的 `dangerouslyAllowAllBuilds: true`，`pnpm install` 后从日志里取 token（不打印），`finally` 里停监听并带包名 `remove dsh-prompt-optimizer`（不删 profile 目录）。
+`--profile` 省略时按 worktree 目录名推导（`dsh-<后缀>` → `po-<后缀>`）；`--port` 默认 3099。脚本会补齐 profile 的 `@deepseek-ai/dsh-web-app`（版本取 `dsh --version`，与宿主对齐）、bundles 与 `pnpm-workspace.yaml` 的 `dangerouslyAllowAllBuilds: true`，`pnpm install` 后从日志里取 token（不打印），`finally` 里停监听并带包名 `remove dsh-prompt-optimizer`（不删 profile 目录）。
 
 等价的手工步骤（排查脚本失败时逐段照做，`<DIR>` 是 worktree 绝对路径）：
 
@@ -188,7 +188,7 @@ $env:DSH_UI_URL="http://127.0.0.1:3099/?token=<TOKEN>"; pnpm run verify:ui
 Get-NetTCPConnection -LocalPort 3099 -State Listen | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }
 ```
 
-`scripts/ui-*.mjs` 用本机浏览器打开真实宿主页面做验收，不进发布产物，也不进 `verify`（CI 上没有宿主与浏览器）。但**改过 `src/client/**`、`scripts/ui-*` 或 `test/ui-*` 的推送必须过 `verify:ui`**：
+`scripts/ui-*.mjs` 用本机浏览器打开真实宿主页面做验收，不进发布产物，也不进 `verify`（CI 上没有宿主与浏览器）。但**改过前端、服务端路由/宿主契约、验收脚本或其判定单测的推送必须过 `verify:ui`**（完整触发面见下方 `pre-push-ui-guard.ts` 条目）：
 
 ```bash
 pnpm run build
@@ -206,12 +206,12 @@ Select-String -Path .scratch/host3099.log -Pattern 'token='
 
 token 由宿主的 `processLaunchToken()` 现生成、只写进横幅与 `authenticatedUrl()`，**没有配置文件可查**——不要在 `node_modules` 里搜它的来源（2026-12-08 实测白搜一轮）。前台交互 shell 里起宿主会被后续 `pre-push` 卡住，自动化一律走后台 + 重定向。
 
-**宿主一直停在 `waiting for services: webServer, connection`、3099 不监听、日志里也没提缺什么**：新建的 profile 只带 `dsh-base`，没有 `@deepseek-ai/dsh-web-app`，服务等不到就永远 pending（2026-12-15 实测；日志里没有「缺 bundle」这类字样，最容易往 token、端口、构建上白查一轮）。在 profile 的 `package.json` 里补依赖与 bundle，装完重启宿主：
+**宿主一直停在 `waiting for services: webServer, connection`、3099 不监听、日志里也没提缺什么**：新建的 profile 只带 `dsh-base`，没有 `@deepseek-ai/dsh-web-app`，服务等不到就永远 pending（2026-12-15 实测；日志里没有「缺 bundle」这类字样，最容易往 token、端口、构建上白查一轮）。在 profile 的 `package.json` 里补依赖与 bundle，装完重启宿主。**版本必须与 `dsh --version` 一致**（2026-12-19 实测宿主 0.3.0-rc.4：写死 `0.2.2-rc.5` 会被判与宿主不兼容，`web-runtime` 整行被禁用，stderr 报 `disabling profile plugin row "web-runtime"`，宿主同样起不来）：
 
 ```json
 {
   "dependencies": {
-    "@deepseek-ai/dsh-web-app": "0.2.2-rc.5"
+    "@deepseek-ai/dsh-web-app": "<dsh --version 的输出>"
   },
   "dsh": {
     "profile": {
@@ -225,13 +225,14 @@ token 由宿主的 `processLaunchToken()` 现生成、只写进横幅与 `authen
 cd ~/.dsh/profiles/po-<worktree 后缀>; pnpm install
 ```
 
-本机还要在同一个 profile 的 `pnpm-workspace.yaml` 写 `dangerouslyAllowAllBuilds: true`：`koffi` 的原生构建默认被拦，装不上就还是停在同一处。
+本机还要在同一个 profile 的 `pnpm-workspace.yaml` 写 `dangerouslyAllowAllBuilds: true`：`koffi` 的原生构建默认被拦，装不上就还是停在同一处。这一行必须**顶格**写——带前导空格会被 YAML 当成上一行标量的续行，`pnpm install` 直接报 `ERR_PNPM_INVALID_SETTING` / `invalid boolean`（2026-12-19 实测）。
 
-- `pre-push` 的 `scripts/pre-push-ui-guard.ts` 用 `merge-base HEAD origin/main` 判改动面：命中 `src/client/**`、`scripts/ui-*`、`test/ui-*` 任一类，且没有 `DSH_UI_URL` 时**拒绝推送**；确无宿主可用时 `DSH_UI_SKIP=1` 才放行，并在 PR 描述里写明「ui-probe 未跑」及原因。
+- `pre-push` 的 `scripts/pre-push-ui-guard.ts` 用 `merge-base HEAD origin/main` 判改动面：命中 `src/client/**`、`src/index.ts`、`src/server/**`、`src/shared/api.ts`、`src/shared/probes.ts`、`scripts/ui-*`、`scripts/host-smoke*`、`scripts/verify-ui.ts`、`scripts/verify-ui-host.mjs`、`test/ui-probe-assert.test.ts`、`test/ui-config-assert.test.ts`、`test/host-smoke-assert.test.ts` 任一类，且没有 `DSH_UI_URL` 时**拒绝推送**；确无宿主可用时 `DSH_UI_SKIP=1` 才放行，并在 PR 描述里写明「ui-probe 未跑」及原因。服务端也算进来的原因：界面探针把 `/templates` 拦截成桩响应，只改路由/鉴权时界面全绿（0.3.0-rc.4 移除 `connection.requestRejection` 就是这样漏掉的），`host-smoke` 才直连真实路由。
 - **worktree 里这条路径同样成立**：`add .` 装的就是当前 worktree 的构建产物，先 `pnpm run build` 再 `add`。profile 必须按 worktree 取名（`po-<worktree 后缀>`，例如 `po-65`），不要共用 `po-web`——共用会把上一个 worktree 的构建当成当前产物验收。跑完 `dsh plugin --profile po-<worktree 后缀> remove dsh-prompt-optimizer` 收口（不带包名会报 `ERR_PNPM_MUST_REMOVE_SOMETHING`）。
-- `verify:ui` = `build` + `ui-optimize-probe` + `ui-probe-assert` 判定 + `ui-config-probe` + `ui-config-assert` 判定。探针只负责记录证据，**退出码由断言决定**（`scripts/ui-probe-assert.ts`）：首次打开无倒计时、倒计时里冒出「开始优化」、结果为空或结果动作行缺「复制」「替换」「继续优化」、复制/替换不一致、关闭或中止后卡片仍在、空草稿打开卡片或缺少提示语、optimize 非 200，任一成立即 1。证据写到 `.scratch/ui-probe/verify-<sha>/evidence.json`。
+- `verify:ui` = `build` + `ui-optimize-probe` + `ui-probe-assert` 判定 + `ui-config-probe` + `ui-config-assert` 判定 + `host-smoke` + `host-smoke-assert` 判定。探针只负责记录证据，**退出码由断言决定**（`scripts/ui-probe-assert.ts`）：首次打开无倒计时、倒计时里冒出「开始优化」、结果为空或结果动作行缺「复制」「替换」「继续优化」、复制/替换不一致、关闭或中止后卡片仍在、空草稿打开卡片或缺少提示语、optimize 非 200，任一成立即 1。证据写到 `.scratch/ui-probe/verify-<sha>/evidence.json`。
 - **跨相位几何统一用相对共享锚点**：`getBoundingClientRect().top` 是视口绝对坐标，两态内容高度不同会让底部锚定的整张卡片平移（跨相位样式稳定实测：5 条 `top` 断言全正好差 90px，被误判为布局漂移）。比较前先减去 `[data-dsh-po-compare]` 的 `top`，把各节点 `top` 折算成相对 compare 顶的偏移，并固定视口与滚动位置；`left`/`width` 严格相等，折算后的 `top` 容差 ≤0.5px。做法见 `scripts/ui-optimize-probe.mjs` 的 `readCrossPhaseFrame()`。
 - 设置页由 `scripts/ui-config-assert.ts` 判定（06 §11 控件形态）：配置区没渲染、默认模板退回 `<input>`、下拉缺「用户提示词/系统提示词」分组或分组顺序与卡片不一致、下拉混入 `iterate-*`、两个数字字段不是数字输入框（`input[type=number]` 数不等于 2，或出现 `input[type=range]`）、`maxInputChars` 越界仍能保存、`modelOverride` 非法格式仍能保存、保存后没有回写输入上限，任一成立即 1。证据写到同一目录的 `config-evidence.json`。**只记录不判定等于没验**——这条断言是补上「设置页控件形态改回文本框而门禁全绿」的缺口。
+- 真实宿主接口由 `scripts/host-smoke.mjs` + `scripts/host-smoke-assert.ts` 判定（纯 HTTP，不起浏览器）：未带会话访问 `/dsh-prompt-optimizer/templates` 与 `/dsh-prompt-optimizer/probe` 都应 401；用启动地址的 `?token=` 换会话 cookie 后，`/templates` 应 200 且 `templates.length > 0`（内置模板真的读得到），`/probe` 应 200 且 `webServer.register`、`connection.admit`、`llm.stream`、`agentDefaultModel.currentSelection`、`tools.register`、`schemastery.Config` 为 pass、`llmModels` 允许 fail，任一不成立即 1。证据写到同一目录的 `host-smoke-evidence.json`。**为什么需要它**：两条界面探针都会把 `/templates` 拦截成桩响应，真实路由 503 时界面照样全绿。
 - 手工逐项验收仍用原命令：
 
 ```bash
@@ -241,7 +242,7 @@ node scripts/ui-config-probe.mjs http://127.0.0.1:3080 .scratch/ui-probe
 
 - 浏览器路径按 `EDGE_PATH` → 常见 Microsoft Edge 安装位置解析，找不到时脚本以退出码 2 列出候选路径；换 Chrome 时把 `EDGE_PATH` 指向其可执行文件。
 - 宿主文案集中在脚本顶部的 `TEXT` 表；宿主改文案后用 `--text=<键>=<值>` 覆盖，`--text=<值>` 单独覆盖「继续」。
-- 证据写到 `outDir` 下的 `evidence.json`（或 `config-evidence.json`）与截图，只读操作，不改宿主数据。
+- 证据写到 `outDir` 下的 `evidence.json`（或 `config-evidence.json`、`host-smoke-evidence.json`）与截图，只读操作，不改宿主数据。
 - `ui-probe` 覆盖卡片五态、原始提示词展开、错误分支、焦点陷阱与卡片/输入区重叠；`ui-config-probe` 覆盖配置表单字段、越界拒绝与保存，其证据由 `ui-config-assert` 判定控件形态（06 §11）。
 
 ## 格式边界

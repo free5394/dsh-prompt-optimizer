@@ -25,14 +25,10 @@
  */
 
 import { readdirSync, readFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
+import { abort, repoRootFromHere, rootFromArgv } from './check-lib.mjs'
 
-const rootArgIndex = process.argv.indexOf('--root')
-const repoRoot =
-  rootArgIndex > -1 && process.argv[rootArgIndex + 1]
-    ? resolve(process.cwd(), process.argv[rootArgIndex + 1])
-    : resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const repoRoot = rootFromArgv(repoRootFromHere())
 
 const specDir = join(repoRoot, 'docs', 'spec')
 
@@ -42,8 +38,7 @@ function specFiles(dir) {
   try {
     entries = readdirSync(dir, { withFileTypes: true })
   } catch (error) {
-    console.error(`[check-spec-tables] 读不出 ${dir}：${error.message}`)
-    process.exit(1)
+    abort(`[check-spec-tables] 读不出 ${dir}：${error.message}`)
   }
   const files = []
   for (const entry of entries) {
@@ -153,10 +148,7 @@ function findProblems(lines) {
 
 function main() {
   const files = specFiles(specDir)
-  if (files.length === 0) {
-    console.error('[check-spec-tables] docs/spec 下没有 Markdown，检查面无意义')
-    process.exit(1)
-  }
+  if (files.length === 0) abort('[check-spec-tables] docs/spec 下没有 Markdown，检查面无意义')
   const failures = []
   for (const file of files) {
     const lines = readFileSync(file, 'utf8').split(/\r?\n/)

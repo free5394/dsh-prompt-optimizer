@@ -11,28 +11,19 @@
  *
  * `--root <dir>` 覆盖仓库根，便于 `probe:quality` 造夹具。
  */
-import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { abort, readOrNull, rootFromArgv } from './check-lib.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const argRoot = process.argv.indexOf('--root')
-const root = argRoot === -1 ? ROOT : resolve(process.argv[argRoot + 1])
+const root = rootFromArgv(ROOT)
 
 const SPEC_FILE = 'docs/spec/02-flows.md'
 const SOURCE_FILE = 'src/shared/card.ts'
 
-function read(relative) {
-  try {
-    return readFileSync(resolve(root, relative), 'utf8')
-  } catch {
-    return undefined
-  }
-}
-
 function codePhases() {
-  const source = read(SOURCE_FILE)
-  if (source === undefined) return undefined
+  const source = readOrNull(resolve(root, SOURCE_FILE))
+  if (source === null) return undefined
   // 联合类型常换行写：`export type CardPhase =\n  | 'ready'\n  | 'done'`。
   // 先截到类型别名的主体（下一个空行或下一个顶层声明之前），再扫单引号里的成员。
   const match = /export type CardPhase =([\s\S]*?)(?:\n\s*\n|\nexport |$)/.exec(source)
@@ -76,14 +67,15 @@ const code = codePhases()
 // 词表 = 代码里的相位 ∪ 已移除的历史相位（`EMPTY` 这类，允许继续留在散文里）。
 const KNOWN_RETIRED = new Set(['empty'])
 const universe = code === undefined ? undefined : new Set([...code, ...KNOWN_RETIRED])
-const spec = universe === undefined ? undefined : specPhases(read(SPEC_FILE) ?? '', universe)
+const spec =
+  universe === undefined
+    ? undefined
+    : specPhases(readOrNull(resolve(root, SPEC_FILE)) ?? '', universe)
 
-if (code === undefined || spec === undefined || code.size === 0) {
-  console.error(
+if (code === undefined || spec === undefined || code.size === 0)
+  abort(
     `[check-spec-card-transitions] 读不到 ${SOURCE_FILE} 的 CardPhase，或 ${SPEC_FILE} 缺 §8 状态迁移表`,
   )
-  process.exit(1)
-}
 
 const missingInSpec = [...code].filter((phase) => !spec.found.has(phase)).sort()
 const missingInCode = [...spec.ghosts].sort()

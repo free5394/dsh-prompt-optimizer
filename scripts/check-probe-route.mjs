@@ -18,16 +18,10 @@
  */
 
 import { readFileSync, readdirSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
+import { abort, failProblems, repoRootFromHere, rootFromArgv, runMain } from './check-lib.mjs'
 
-const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-
-const rootArgIndex = process.argv.indexOf('--root')
-const root =
-  rootArgIndex > -1 && process.argv[rootArgIndex + 1]
-    ? resolve(process.cwd(), process.argv[rootArgIndex + 1])
-    : repoRoot
+const root = rootFromArgv(repoRootFromHere())
 
 const scriptDir = join(root, 'scripts')
 
@@ -44,8 +38,7 @@ function main() {
   try {
     files = readdirSync(scriptDir).filter((name) => /^ui-.*\.mjs$/.test(name))
   } catch (error) {
-    console.error(`[check-probe-route] 读不出 scripts/：${error.message}`)
-    process.exit(1)
+    abort(`[check-probe-route] 读不出 scripts/：${error.message}`)
   }
 
   const problems = []
@@ -74,22 +67,14 @@ function main() {
     })
   }
 
-  if (problems.length > 0) {
-    for (const problem of problems) console.error(`[check-probe-route] ${problem}`)
-    console.error(
-      '[check-probe-route] page.route 只认 URL、glob 或谓词；裸路径会静默不命中，探针假绿。改成 `**/…` 或以 http(s):// 开头的地址。',
-    )
-    process.exit(1)
-  }
+  failProblems(
+    problems,
+    '[check-probe-route] page.route 只认 URL、glob 或谓词；裸路径会静默不命中，探针假绿。改成 `**/…` 或以 http(s):// 开头的地址。',
+  )
 
   console.log(
     `[check-probe-route] ${files.length} 个探针脚本里 ${routes} 处 page.route 均用通配符或 URL`,
   )
 }
 
-try {
-  main()
-} catch (error) {
-  console.error(`[check-probe-route] 未预期的失败：${error.stack ?? error.message}`)
-  process.exit(1)
-}
+runMain(main, 'check-probe-route')

@@ -17,29 +17,15 @@
  *    且位置在它们之前——这条兜住直接 `node --test test/x.test.ts` 的路径。
  */
 
-import { readFileSync, readdirSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { failProblems, readOrFail, repoRootFromHere, rootFromArgv, runMain } from './check-lib.mjs'
+import { abort } from './check-lib.mjs'
 
-const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-
-const rootArgIndex = process.argv.indexOf('--root')
-const root =
-  rootArgIndex > -1 && process.argv[rootArgIndex + 1]
-    ? resolve(process.cwd(), process.argv[rootArgIndex + 1])
-    : repoRoot
+const root = rootFromArgv(repoRootFromHere())
 
 const PRELOAD = '--import ./test/jsdom.ts'
 const SCRIPTS = ['test', 'test:one', 'test:list', 'test:dot']
-
-function readOrFail(path, label) {
-  try {
-    return readFileSync(path, 'utf8')
-  } catch (error) {
-    console.error(`[check-jsdom-preload] 读不出 ${label}：${error.message}`)
-    process.exit(1)
-  }
-}
 
 /**
  * 把源码切成「模块说明符 + 起始行号」的列表，覆盖这几种形态：
@@ -106,8 +92,7 @@ function main() {
   try {
     files = readdirSync(testDir).filter((name) => name.endsWith('.test.ts'))
   } catch (error) {
-    console.error(`[check-jsdom-preload] 读不出 test/ 目录：${error.message}`)
-    process.exit(1)
+    abort(`[check-jsdom-preload] 读不出 test/ 目录：${error.message}`)
   }
   if (files.length === 0) {
     problems.push('test/ 下没有任何 *.test.ts')
@@ -133,22 +118,14 @@ function main() {
     }
   }
 
-  if (problems.length > 0) {
-    for (const problem of problems) console.error(`[check-jsdom-preload] ${problem}`)
-    console.error(
-      '[check-jsdom-preload] jsdom 全局必须早于 react-dom 求值，否则 React 退回 IE9 polyfill、测试仍绿只是刷噪音。',
-    )
-    process.exit(1)
-  }
+  failProblems(
+    problems,
+    '[check-jsdom-preload] jsdom 全局必须早于 react-dom 求值，否则 React 退回 IE9 polyfill、测试仍绿只是刷噪音。',
+  )
 
   console.log(
     `[check-jsdom-preload] ${SCRIPTS.length} 条测试命令都预加载 test/jsdom.ts；${files.length} 个测试文件里 import react/react-dom 的，jsdom 均在前`,
   )
 }
 
-try {
-  main()
-} catch (error) {
-  console.error(`[check-jsdom-preload] 未预期的失败：${error.stack ?? error.message}`)
-  process.exit(1)
-}
+runMain(main, 'check-jsdom-preload')

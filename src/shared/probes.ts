@@ -8,36 +8,13 @@
 /** 单条探针的判定结果。`skipped` 表示需要人工触发，尚未运行。 */
 export type ProbeStatus = 'pass' | 'fail' | 'unknown' | 'skipped'
 
-/** 探针编号；同时也是文档 `docs/spikes/host-contract-probes.md` 的行标识。 */
-export type ProbeId =
-  | 'webServer.register'
-  | 'connection.requestRejection'
-  | 'llm.stream'
-  | 'llmModels'
-  | 'agentDefaultModel.currentSelection'
-  | 'tools.register'
-  | 'schemastery.Config'
-  | 'slot.conversation.input.left'
-  | 'slot.shell.overlay'
-  | 'useInput.draft'
-  | 'useInput.draftRev'
-  | 'inputActions.setDraft'
-  | 'portal.card'
-  | 'card.positioning'
-  | 'sse.stream'
-
-/** 一条探针记录。`evidence` 必须能让人复核，不能只写「正常」。 */
-export interface ProbeResult {
-  readonly id: ProbeId
-  readonly title: string
-  readonly status: ProbeStatus
-  readonly evidence: string
-}
-
-/** 服务端结果的中文标题与兼容回退；客户端卡片已改用 locale 键。 */
-export const PROBE_TITLES: Record<ProbeId, string> = {
+/**
+ * 探针编号与中文标题；编号同时也是文档 `docs/spikes/host-contract-probes.md`
+ * 的行标识。编号由标题表的键推导，避免两处各写一份后漂移。
+ */
+export const PROBE_TITLES = {
   'webServer.register': 'webServer.register 路由注册',
-  'connection.requestRejection': 'connection.requestRejection 鉴权',
+  'connection.admit': 'connection.admit 鉴权准入',
   'llm.stream': 'llm.stream 流式调用',
   llmModels: 'llmModels 服务',
   'agentDefaultModel.currentSelection': 'agentDefaultModel.currentSelection',
@@ -51,36 +28,33 @@ export const PROBE_TITLES: Record<ProbeId, string> = {
   'portal.card': '卡片 portal 到 document.body',
   'card.positioning': '卡片不遮挡输入区',
   'sse.stream': 'SSE 在宿主开发服务器下的分块到达',
-}
+} as const satisfies Record<string, string>
 
-/** 服务端探针编号；客户端拉取失败时按此列表逐项标记 unknown。 */
-export const SERVER_PROBE_IDS = [
-  'webServer.register',
-  'connection.requestRejection',
-  'llm.stream',
-  'llmModels',
-  'agentDefaultModel.currentSelection',
-  'tools.register',
-  'schemastery.Config',
-] as const satisfies readonly ProbeId[]
+/** 探针编号。 */
+export type ProbeId = keyof typeof PROBE_TITLES
+
+/** 一条探针记录。`evidence` 必须能让人复核，不能只写「正常」。 */
+export interface ProbeResult {
+  readonly id: ProbeId
+  readonly title: string
+  readonly status: ProbeStatus
+  readonly evidence: string
+}
 
 /** 构造一条探针记录；标题缺省取 {@link PROBE_TITLES}。 */
 export function probeResult(
   id: ProbeId,
   status: ProbeStatus,
   evidence: string,
-  title = PROBE_TITLES[id],
+  title: string = PROBE_TITLES[id],
 ): ProbeResult {
   return { id, title, status, evidence }
 }
 
-/** 汇总计数，用于卡片头部与服务端日志。 */
-export function summarizeProbes(results: readonly ProbeResult[]): {
-  pass: number
-  fail: number
-  unknown: number
-  skipped: number
-} {
+/** 探针计数汇总，用于卡片头部与服务端日志。 */
+export type ProbeSummary = { pass: number; fail: number; unknown: number; skipped: number }
+
+export function summarizeProbes(results: readonly ProbeResult[]): ProbeSummary {
   const summary = { pass: 0, fail: 0, unknown: 0, skipped: 0 }
   for (const result of results) summary[result.status] += 1
   return summary

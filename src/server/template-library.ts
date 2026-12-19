@@ -19,6 +19,7 @@ import type {
   TemplateSummary,
 } from '../shared/api.ts'
 import { byteCount } from '../shared/text.ts'
+import { messageOf } from '../shared/errors.ts'
 import type { TemplateDescriptor, TemplateMessage } from './templates.ts'
 
 import { BUILTIN_TEMPLATES } from './builtin-templates.ts'
@@ -79,7 +80,7 @@ interface ScanState {
 }
 
 /** 一次扫描的完整视图；`GET /templates` 用一次快照避免重复扫盘。 */
-export interface TemplateSnapshot {
+interface TemplateSnapshot {
   readonly templates: TemplateSummary[]
   readonly errors: TemplateLoadError[]
   readonly directoryExists: boolean
@@ -106,7 +107,7 @@ export interface TemplateLibrary {
 }
 
 /** 模板库选项。 */
-export interface TemplateLibraryOptions {
+interface TemplateLibraryOptions {
   /** 用户模板目录；不存在时按空目录处理。 */
   dir: string
   /** 宿主 logger；同名 id 只告警一次。 */
@@ -132,29 +133,25 @@ export function createTemplateLibrary(options: TemplateLibraryOptions): Template
     return [...builtins, ...users].sort(compareTemplates)
   }
 
+  /** 刷新后的完整视图；四个只读方法每次调用都走同一次刷新与同一份拷贝。 */
+  const view = (): TemplateSnapshot => {
+    refresh()
+    return { templates: list(), errors: [...state.errors], directoryExists: state.exists }
+  }
+
   return {
-    snapshot(): TemplateSnapshot {
-      refresh()
-      return {
-        templates: list(),
-        errors: [...state.errors],
-        directoryExists: state.exists,
-      }
-    },
+    snapshot: view,
 
     list(): TemplateSummary[] {
-      refresh()
-      return list()
+      return view().templates
     },
 
     errors(): TemplateLoadError[] {
-      refresh()
-      return [...state.errors]
+      return view().errors
     },
 
     directoryExists(): boolean {
-      refresh()
-      return state.exists
+      return view().directoryExists
     },
 
     resolve(templateId, mode, defaultTemplateId) {
@@ -188,21 +185,15 @@ export function createTemplateLibrary(options: TemplateLibraryOptions): Template
  * 需要给出不同答案，签名相同会让新建的空目录永远不被重扫。
  */
 function directorySignature(dir: string): string {
-  let names: string[]
+  const names = jsonNames(dir)
 
-  try {
-    names = readdirSync(dir)
-  } catch {
+  if (names === undefined) {
     return 'missing'
   }
 
   const parts: string[] = []
 
-  for (const name of names.sort()) {
-    if (!name.endsWith('.json')) {
-      continue
-    }
-
+  for (const name of names) {
     try {
       if (isSymlink(join(dir, name))) {
         continue
@@ -219,6 +210,19 @@ function directorySignature(dir: string): string {
   return `ok:${parts.join('|')}`
 }
 
+/** 列出目录顶层的 `*.json`（按文件名排序）；目录不存在时返回 `undefined`。 */
+function jsonNames(dir: string): string[] | undefined {
+  let names: string[]
+
+  try {
+    names = readdirSync(dir)
+  } catch {
+    return undefined
+  }
+
+  return names.filter((name) => name.endsWith('.json')).sort()
+}
+
 /** 扫描目录；单个文件失败不影响其余文件。 */
 function scan(
   dir: string,
@@ -226,11 +230,9 @@ function scan(
   warned: Set<string>,
   logger: { warn?(message: string): void } | undefined,
 ): ScanState {
-  let names: string[]
+  const names = jsonNames(dir)
 
-  try {
-    names = readdirSync(dir)
-  } catch {
+  if (names === undefined) {
     return { signature, exists: false, templates: [], errors: [] }
   }
 
@@ -238,11 +240,7 @@ function scan(
   const errors: TemplateLoadError[] = []
   const seen = new Set(BUILTIN_IDS)
 
-  for (const name of names.sort()) {
-    if (!name.endsWith('.json')) {
-      continue
-    }
-
+  for (const name of names) {
     const path = join(dir, name)
     let text: string
 
@@ -259,7 +257,7 @@ function scan(
       }
       text = readFileSync(path, 'utf8')
     } catch (error) {
-      errors.push({ file: name, message: errorMessage(error) })
+      errors.push({ file: name, message: messageOf(error) })
       continue
     }
 
@@ -277,7 +275,7 @@ function scan(
       seen.add(template.id)
       templates.push(template)
     } catch (error) {
-      errors.push({ file: name, message: errorMessage(error) })
+      errors.push({ file: name, message: messageOf(error) })
     }
   }
 
@@ -306,7 +304,7 @@ function parseTemplate(input: unknown): TemplateDescriptor {
   }
 
   const raw = input as Record<string, unknown>
-  const id = readString(raw.id, 'id')
+  const id = readText(raw.id, 'id')
 
   if (!TEMPLATE_ID_PATTERN.test(id)) {
     throw new TemplateFileError(`模板 id 不合法：${id}`)
@@ -320,21 +318,16 @@ function parseTemplate(input: unknown): TemplateDescriptor {
 
   // 单数组与字符串形态让 zh/en 共用同一份消息数组（同一引用）；按引用去重后
   // 再计字节，64 KiB 约束的是「正文总量」，不是「两种语言各算一遍」。
-  const uniqueContents = [...new Set([content.zh, content.en])]
-
-  for (const messages of uniqueContents) {
+  let total = 0
+  for (const messages of new Set([content.zh, content.en])) {
     for (const message of messages) {
-      if (byteCount(message.text) > MAX_MESSAGE_BYTES) {
+      const bytes = byteCount(message.text)
+      if (bytes > MAX_MESSAGE_BYTES) {
         throw new TemplateFileError(`content 单条消息不能超过 ${String(MAX_MESSAGE_BYTES)} 字节`)
       }
+      total += bytes
     }
   }
-
-  const total = uniqueContents.reduce(
-    (sum, messages) =>
-      messages.reduce((bytes, message) => bytes + byteCount(message.text), 0) + sum,
-    0,
-  )
   if (total > MAX_TEMPLATE_BYTES) {
     throw new TemplateFileError(`模板正文合计不能超过 ${String(MAX_TEMPLATE_BYTES)} 字节`)
   }
@@ -360,20 +353,12 @@ function parseTemplate(input: unknown): TemplateDescriptor {
   return { id, mode, name, description, version, content }
 }
 
-/** 读取正文：保留首尾空白（模板正文可能有意换行），但拒绝全空白。 */
-function readBody(value: unknown, field: string): string {
+/** 读取非空字符串；`trim` 为假时保留首尾空白（模板正文可能有意换行）。 */
+function readText(value: unknown, field: string, trim = true): string {
   if (typeof value !== 'string' || value.trim() === '') {
     throw new TemplateFileError(`${field} 必须是非空字符串`)
   }
-  return value
-}
-
-/** 读取非空字符串并去首尾空白。 */
-function readString(value: unknown, field: string): string {
-  if (typeof value !== 'string' || value.trim() === '') {
-    throw new TemplateFileError(`${field} 必须是非空字符串`)
-  }
-  return value.trim()
+  return trim ? value.trim() : value
 }
 
 /** 读取版本号；缺省 `1.0.0`。 */
@@ -381,7 +366,7 @@ function readVersion(value: unknown): string {
   if (value === undefined) {
     return DEFAULT_VERSION
   }
-  return readString(value, 'version')
+  return readText(value, 'version')
 }
 
 /** 读取双语文本。 */
@@ -391,8 +376,8 @@ function readLocalized(value: unknown, field: string, max: number): LocalizedTex
   }
 
   const record = value as Record<string, unknown>
-  const zh = readString(record.zh, `${field}.zh`)
-  const en = readString(record.en, `${field}.en`)
+  const zh = readText(record.zh, `${field}.zh`)
+  const en = readText(record.en, `${field}.en`)
 
   for (const text of [zh, en]) {
     if ([...text].length > max) {
@@ -421,7 +406,7 @@ function readMode(value: unknown): OptimizeMode {
 function readContent(value: unknown): Record<TemplateLanguage, TemplateMessage[]> {
   if (typeof value === 'string') {
     // 05 §4.1：字符串型模板 = system 正文 + 原文单独作为 user 消息。
-    const text = readBody(value, 'content')
+    const text = readText(value, 'content', false)
     const messages: TemplateMessage[] = [
       { role: 'system', text },
       { role: 'user', text: '{{originalPrompt}}' },
@@ -465,15 +450,7 @@ function readMessages(value: unknown, field: string): TemplateMessage[] {
     }
 
     const raw = record.content ?? record.text
-    const text = readBody(raw, `${field}[${String(index)}].content`)
+    const text = readText(raw, `${field}[${String(index)}].content`, false)
     return { role, text }
   })
-}
-
-/** 把任意异常转成可直接展示的消息。 */
-function errorMessage(error: unknown): string {
-  if (error instanceof Error) {
-    return error.message
-  }
-  return String(error)
 }

@@ -1,9 +1,10 @@
 /**
  * 探针路由的单元测试。
  *
- * 意图：两条诊断探针路由必须「默认拒绝」——只接受 GET，鉴权能力缺失时返回 503，
- * 而不是静默放行。这里用 fake ctx 捕获 `webServer.register` 注册的 handler，
- * 再喂入构造出来的 req/res，验证状态码与响应头。
+ * 意图：两条诊断探针路由必须「默认拒绝」——路由以 `auth: 'required'` 注册，由宿主
+ * WebServer 在进入 handler 前完成准入；插件自身只接受 GET，非 GET 返回 405。
+ * 这里用 fake ctx 捕获 `webServer.register` 注册的 handler 与 `auth`，再喂入构造
+ * 出来的 req/res，验证状态码、响应头与注册的准入策略。
  */
 
 import assert from 'node:assert/strict'
@@ -11,6 +12,7 @@ import { EventEmitter } from 'node:events'
 import { describe, it } from 'node:test'
 
 import { apply, PROBE_PATH, PROBE_STREAM_PATH, type HostContext } from '../src/index.ts'
+import { OPTIMIZE_PATH, RELOAD_PATH, TEMPLATES_PATH } from '../src/shared/api.ts'
 
 interface CapturedResponse {
   status: number
@@ -21,6 +23,7 @@ interface CapturedResponse {
 
 interface Handler {
   path: string
+  auth?: string
   run: (req: FakeRequest, res: FakeResponse) => void
 }
 
@@ -69,8 +72,12 @@ class FakeResponse {
 function fakeCtx(services: Record<string, unknown>): { ctx: HostContext; handlers: Handler[] } {
   const handlers: Handler[] = []
   const webServer = {
-    register(route: { path: string; handler: (req: never, res: never) => void }) {
-      handlers.push({ path: route.path, run: route.handler as unknown as Handler['run'] })
+    register(route: { path: string; auth?: string; handler: (req: never, res: never) => void }) {
+      handlers.push({
+        path: route.path,
+        auth: route.auth,
+        run: route.handler as unknown as Handler['run'],
+      })
       return () => {}
     },
   }
@@ -105,13 +112,18 @@ function invoke(handler: Handler, method: string): { req: FakeRequest; res: Fake
   return { req, res }
 }
 
+/** 跑一条探针路由：建 fake ctx、apply、取 handler 并 invoke，返回 res。 */
+function callRoute(services: Record<string, unknown>, path: string, method: string): FakeResponse {
+  const { ctx, handlers } = fakeCtx(services)
+  apply(ctx)
+  return invoke(handlerFor(handlers, path), method).res
+}
+
 describe('探针路由：方法收紧', () => {
   for (const path of [PROBE_PATH, PROBE_STREAM_PATH]) {
     for (const method of ['POST', 'PUT', 'DELETE']) {
       it(`${path} 拒绝 ${method} 并声明 allow: GET`, () => {
-        const { ctx, handlers } = fakeCtx({ connection: { requestRejection: () => undefined } })
-        apply(ctx)
-        const { res } = invoke(handlerFor(handlers, path), method)
+        const res = callRoute({ connection: { admit: () => ({}) } }, path, method)
         const snapshot = res.snapshot()
 
         assert.equal(snapshot.status, 405)
@@ -124,82 +136,72 @@ describe('探针路由：方法收紧', () => {
   }
 
   it('HEAD 同样不是 GET，返回 405', () => {
-    const { ctx, handlers } = fakeCtx({ connection: { requestRejection: () => undefined } })
-    apply(ctx)
-    const { res } = invoke(handlerFor(handlers, PROBE_PATH), 'HEAD')
+    const res = callRoute({ connection: { admit: () => ({}) } }, PROBE_PATH, 'HEAD')
     assert.equal(res.status, 405)
   })
 })
 
-describe('探针路由：鉴权能力缺失即拒绝', () => {
-  for (const path of [PROBE_PATH, PROBE_STREAM_PATH]) {
-    it(`${path} 在 connection 缺失时返回 503`, () => {
-      const { ctx, handlers } = fakeCtx({})
-      apply(ctx)
-      const { res } = invoke(handlerFor(handlers, path), 'GET')
-      const snapshot = res.snapshot()
-
-      assert.equal(snapshot.status, 503)
-      assert.equal(snapshot.headers['cache-control'], 'no-store')
-      assert.match(JSON.parse(snapshot.body).reason, /requestRejection 不可用/)
-    })
-
-    it(`${path} 在 requestRejection 抛错时返回 503`, () => {
-      const { ctx, handlers } = fakeCtx({
-        connection: {
-          requestRejection() {
-            throw new Error('boom')
-          },
-        },
-      })
-      apply(ctx)
-      const { res } = invoke(handlerFor(handlers, path), 'GET')
-      assert.equal(res.status, 503)
-    })
-  }
+describe('探针路由：路由注册显式声明 auth: required', () => {
+  it('五条路由都注册为 auth: required', () => {
+    const { ctx, handlers } = fakeCtx({ connection: { admit: () => ({}) } })
+    apply(ctx)
+    assert.deepEqual(
+      handlers.map((handler) => [handler.path, handler.auth]),
+      [
+        [PROBE_PATH, 'required'],
+        [PROBE_STREAM_PATH, 'required'],
+        [TEMPLATES_PATH, 'required'],
+        [RELOAD_PATH, 'required'],
+        [OPTIMIZE_PATH, 'required'],
+      ],
+    )
+  })
 })
 
-describe('探针路由：鉴权正常时行为不变', () => {
-  for (const path of [PROBE_PATH, PROBE_STREAM_PATH]) {
-    it(`${path} 透传 requestRejection 的 401`, () => {
-      const { ctx, handlers } = fakeCtx({ connection: { requestRejection: () => 401 } })
-      apply(ctx)
-      const { res } = invoke(handlerFor(handlers, path), 'GET')
-      const snapshot = res.snapshot()
+describe('探针路由：不再自检鉴权，由宿主准入把关', () => {
+  it('connection 缺失时插件不返回 503，GET probe 仍产出七项探针（admit 项 fail）', () => {
+    const res = callRoute({}, PROBE_PATH, 'GET')
+    const snapshot = res.snapshot()
 
-      assert.equal(snapshot.status, 401)
-      assert.equal(snapshot.headers['cache-control'], 'no-store')
-      assert.equal(JSON.parse(snapshot.body).rejected, 401)
-    })
-  }
+    assert.equal(snapshot.status, 200)
+    const body = JSON.parse(snapshot.body) as { probes: Array<{ id: string; status: string }> }
+    assert.equal(body.probes.length, 7)
+    const admit = body.probes.find((probe) => probe.id === 'connection.admit')
+    assert.equal(admit?.status, 'fail')
+  })
 
-  it('GET probe 同源放行时返回 200 与七项探针', () => {
-    // 不覆盖 webServer：注册桩本身就带 register 方法，正好让该项探针判 pass。
-    const { ctx, handlers } = fakeCtx({ connection: { requestRejection: () => undefined } })
+  it('connection 缺失时 GET stream 仍进入 SSE 响应', () => {
+    const { ctx, handlers } = fakeCtx({})
     apply(ctx)
-    const { res } = invoke(handlerFor(handlers, PROBE_PATH), 'GET')
+    const { req, res } = invoke(handlerFor(handlers, PROBE_STREAM_PATH), 'GET')
+
+    assert.equal(res.status, 200)
+    assert.equal(res.headers['content-type'], 'text/event-stream; charset=utf-8')
+    req.emit('close')
+  })
+})
+
+describe('探针路由：正常行为不变', () => {
+  it('GET probe 返回 200 与七项探针', () => {
+    // 不覆盖 webServer：注册桩本身就带 register 方法，正好让该项探针判 pass。
+    const res = callRoute({ connection: { admit: () => ({}) } }, PROBE_PATH, 'GET')
     const snapshot = res.snapshot()
 
     assert.equal(snapshot.status, 200)
     assert.equal(snapshot.headers['content-type'], 'application/json; charset=utf-8')
     assert.equal(snapshot.headers['cache-control'], 'no-store')
-    const body = JSON.parse(snapshot.body) as { probes: Array<{ id: string }> }
+    const body = JSON.parse(snapshot.body) as {
+      probes: Array<{ id: string; status: string; evidence: string }>
+    }
     assert.equal(body.probes.length, 7)
     assert.equal(body.probes[0]?.id, 'webServer.register')
+    const admit = body.probes.find((probe) => probe.id === 'connection.admit')
+    assert.equal(admit?.status, 'pass')
+    assert.equal(admit?.evidence, 'ctx.connection.admit 为函数')
   })
 
-  it('未认证的 POST 返回 403 而不是 405', () => {
-    const { ctx, handlers } = fakeCtx({ connection: { requestRejection: () => 403 } })
-    apply(ctx)
-    const { res } = invoke(handlerFor(handlers, PROBE_PATH), 'POST')
-    const snapshot = res.snapshot()
-
-    assert.equal(snapshot.status, 403)
-    assert.equal(JSON.parse(snapshot.body).rejected, 403)
-  })
-
-  it('GET stream 放行时返回 SSE 响应头', () => {
-    const { ctx, handlers } = fakeCtx({ connection: { requestRejection: () => undefined } })
+  it('GET stream 返回 SSE 响应头', () => {
+    const { ctx, handlers } = fakeCtx({ connection: { admit: () => ({}) } })
     apply(ctx)
     const { req, res } = invoke(handlerFor(handlers, PROBE_STREAM_PATH), 'GET')
 
