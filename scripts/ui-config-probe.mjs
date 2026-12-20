@@ -20,6 +20,13 @@ const TEMPLATES_ROUTE = '**/dsh-prompt-optimizer/templates'
 /** 模型清单接口；降级路径靠拦截它返回空清单来触发。 */
 const MODELS_ROUTE = '**/dsh-prompt-optimizer/models'
 
+/** 优化接口；保存模型与等级后驱动入口按钮，拦截请求体取证（AC-M3）。 */
+const OPTIMIZE_ROUTE = '**/dsh-prompt-optimizer/optimize'
+
+/** 驱动入口按钮时往输入框里打的草稿。 */
+const OPTIMIZE_PROBE_PROMPT =
+  '帮我写一封给客户的邮件，说明项目延期一周，语气诚恳并给出新的交付时间。'
+
 /** 数字字段：一个数字输入框，用 `#dsh-po-config-*` 定位（探针白名单里的 id 形态）。 */
 const NUMBER_FIELDS = ['maxInputChars']
 
@@ -31,6 +38,8 @@ const TEXT = readTextTable({
   continue: '继续',
   pluginsTab: '插件',
   pluginTitle: '提示词优化器',
+  workspace: '选择工作区',
+  workspaceItem: 'dsh-prompt-optimizer',
 })
 
 await mkdir(outDir, { recursive: true })
@@ -39,8 +48,8 @@ const { browser, page, logs } = await openProbePage({
 })
 const evidence = {}
 
-/** 关掉引导弹窗、进「插件」页并打开本插件详情，返回配置区 locator。 */
-async function openConfig() {
+/** 关掉引导弹窗：优先点「继续」，没有就点最后一个按钮。 */
+async function dismissDialogs() {
   for (let attempt = 0; attempt < 6; attempt += 1) {
     const hasDialog = await page.evaluate(() => document.querySelector('[role="dialog"]') !== null)
     if (!hasDialog) {
@@ -54,6 +63,73 @@ async function openConfig() {
     }, TEXT.continue)
     await page.waitForTimeout(700)
   }
+}
+
+/**
+ * 保存模型与等级后打开会话页，驱动入口按钮打开卡片并拦截 `/optimize` 请求体。
+ * 请求由探针用一次性 JSON 结果拦下，不会真的调模型；取不到请求体时返回 null。
+ */
+async function captureOptimizeRequest() {
+  await page.goto(baseUrl, { waitUntil: 'networkidle' })
+  await page.waitForTimeout(800)
+  await dismissDialogs()
+
+  const chooseWorkspace = page.getByRole('button', { name: TEXT.workspace, exact: true })
+  if (await chooseWorkspace.count()) {
+    await chooseWorkspace.first().click()
+    const item = page.getByRole('menuitem', { name: TEXT.workspaceItem, exact: true })
+    if (await item.count()) await item.first().click()
+    await page.waitForTimeout(600)
+  }
+
+  const editor = page.locator('[data-composer-input][contenteditable="true"]')
+  await editor.waitFor({ timeout: 20_000 })
+  await editor.click()
+  await page.keyboard.type(OPTIMIZE_PROBE_PROMPT)
+  await page.waitForTimeout(400)
+
+  let resolveBody
+  const captured = new Promise((resolve) => {
+    resolveBody = resolve
+  })
+  await page.route(OPTIMIZE_ROUTE, async (route) => {
+    let body = null
+    try {
+      body = route.request().postDataJSON()
+    } catch {
+      body = null
+    }
+    resolveBody(body)
+    const mode = typeof body?.mode === 'string' ? body.mode : 'user'
+    const templateId = typeof body?.templateId === 'string' ? body.templateId : ''
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        requestId: 'probe_optimize',
+        templateId,
+        mode,
+        text: '探针拦截的优化结果',
+        durationMs: 1,
+        model: { provider: 'probe', model: 'mock' },
+      }),
+    })
+  })
+
+  const entry = page.locator('[data-dsh-po-entry]')
+  await entry.first().waitFor({ timeout: 15_000 })
+  await entry.first().click()
+  await page.waitForSelector('[data-dsh-po-card]', { timeout: 15_000 })
+  const timeout = new Promise((resolve) => setTimeout(() => resolve(undefined), 20_000))
+  const optimizeRequestBody = (await Promise.race([captured, timeout])) ?? null
+  await page.waitForTimeout(300)
+  await page.unroute(OPTIMIZE_ROUTE)
+  return { optimizeRequestBody }
+}
+
+/** 关掉引导弹窗、进「插件」页并打开本插件详情，返回配置区 locator。 */
+async function openConfig() {
+  await dismissDialogs()
 
   await page.getByRole('button', { name: TEXT.pluginsTab, exact: true }).first().click()
   await page.waitForTimeout(1200)
@@ -169,11 +245,6 @@ try {
         evidence.savedModelValue = await model.inputValue().catch(() => null)
         evidence.savedEffortValue = await effort.inputValue().catch(() => null)
       }
-      // 切回「跟随主会话默认」并保存，恢复初始配置再测其它字段。
-      await model.selectOption('')
-      await page.waitForTimeout(80)
-      await section.locator('[data-dsh-po-config-save]').click()
-      await page.waitForTimeout(300)
     }
 
     const maxInput = section.locator('#dsh-po-config-maxInputChars')
@@ -197,6 +268,30 @@ try {
       await page.waitForTimeout(1200)
       evidence.savedMessage = await section.locator('[role="status"]').allInnerTexts()
       evidence.maxInputAfterSave = await maxInput.inputValue()
+    }
+
+    // 模型与等级仍处于已保存状态：驱动入口按钮，拦截真实宿主 /optimize 请求体（AC-M3）。
+    if (typeof evidence.savedEffortValue === 'string' && evidence.savedEffortValue !== '') {
+      Object.assign(evidence, await captureOptimizeRequest())
+
+      // 回设置页切回「跟随主会话默认」并保存，把配置恢复默认再走降级路径。
+      await page.goto(baseUrl, { waitUntil: 'networkidle' })
+      const restored = await openConfig()
+      if ((await restored.count()) > 0) {
+        const restoredSection = restored.first()
+        const restoredModel = restoredSection.locator('#dsh-po-config-modelOverride')
+        if ((await restoredModel.count()) === 1) {
+          await restoredModel.selectOption('')
+          await page.waitForTimeout(80)
+          await restoredSection.locator('[data-dsh-po-config-save]').click()
+          await page.waitForTimeout(400)
+          evidence.restoredModelValue = await restoredModel.inputValue().catch(() => null)
+          evidence.restoredEffortValue = await restoredSection
+            .locator('#dsh-po-config-reasoningEffort')
+            .inputValue()
+            .catch(() => null)
+        }
+      }
     }
   }
 

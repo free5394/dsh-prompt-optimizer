@@ -55,6 +55,24 @@ export interface ConfigEvidence {
   savedEffortValue?: string | null
   degradeModelTag?: string | null
   degradeEffortTag?: string | null
+  /** 保存模型与等级后驱动入口按钮捕获到的真实宿主 `/optimize` 请求体（AC-M3）。 */
+  optimizeRequestBody?: OptimizeRequestEvidence | null
+  /** 切回「跟随主会话默认」保存后的回写值（AC-M4）。 */
+  restoredModelValue?: string | null
+  restoredEffortValue?: string | null
+}
+
+/** 真实宿主 `/optimize` 请求体里本任务关心的字段。 */
+export interface OptimizeRequestEvidence {
+  readonly prompt?: string
+  readonly mode?: string
+  readonly templateId?: string
+  readonly reasoningEffort?: string
+  readonly sessionModel?: {
+    readonly provider?: string
+    readonly model?: string
+    readonly reasoningEffort?: string
+  }
 }
 
 /** 逐个具体模型切过去后记录到的等级下拉状态。 */
@@ -289,6 +307,51 @@ export function evaluateConfigEvidence(evidence: ConfigEvidence): AssertionResul
       `选择具体模型与等级保存后没有回写推理等级：实际 ${String(
         evidence.savedEffortValue ?? '未记录',
       )}（AC-M3）`,
+    )
+  }
+
+  // AC-M3：保存模型与等级后打开卡片，真实宿主请求体必须带上该等级并透传主会话选择。
+  if (typeof evidence.savedEffortValue === 'string' && evidence.savedEffortValue !== '') {
+    const request = evidence.optimizeRequestBody
+    if (request === undefined || request === null) {
+      failures.push('保存模型与推理等级后没有捕获到 /optimize 请求体（AC-M3）')
+    } else {
+      if (typeof request.prompt !== 'string' || request.prompt.trim() === '') {
+        failures.push('/optimize 请求体缺少 prompt（AC-M3）')
+      }
+      if (request.reasoningEffort !== evidence.savedEffortValue) {
+        failures.push(
+          `/optimize 请求体的 reasoningEffort 应等于配置保存的等级 ${evidence.savedEffortValue}：实际 ${String(
+            request.reasoningEffort ?? '未携带',
+          )}（AC-M3）`,
+        )
+      }
+      // 新会话还没有模型选择时投影为 null，请求体合法地不带 sessionModel；
+      // 带了就必须是合法的 provider/model（AC-M3）。
+      const sessionModel = request.sessionModel
+      if (
+        sessionModel !== undefined &&
+        sessionModel !== null &&
+        (typeof sessionModel.provider !== 'string' ||
+          sessionModel.provider === '' ||
+          typeof sessionModel.model !== 'string' ||
+          sessionModel.model === '')
+      ) {
+        failures.push(
+          `/optimize 请求体的 sessionModel 缺少 provider/model：${JSON.stringify(
+            sessionModel,
+          )}（AC-M3）`,
+        )
+      }
+    }
+  }
+
+  // AC-M4：切回「跟随主会话默认」保存后，模型与等级应回写为空。
+  if (evidence.restoredModelValue !== '' || evidence.restoredEffortValue !== '') {
+    failures.push(
+      `切回「跟随主会话默认」保存后模型与等级应回写为空：实际 模型=${String(
+        evidence.restoredModelValue ?? '未记录',
+      )} 等级=${String(evidence.restoredEffortValue ?? '未记录')}（AC-M4）`,
     )
   }
 

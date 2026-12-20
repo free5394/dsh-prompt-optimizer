@@ -50,6 +50,15 @@ function passEvidence(): ConfigEvidence {
     ],
     savedModelValue: 'deepseek-official/deepseek-reasoner',
     savedEffortValue: 'high',
+    optimizeRequestBody: {
+      prompt: '帮我写一封给客户的邮件，说明项目延期一周，语气诚恳并给出新的交付时间。',
+      mode: 'user',
+      templateId: 'user-plan',
+      reasoningEffort: 'high',
+      sessionModel: { provider: 'deepseek-official', model: 'deepseek-flash' },
+    },
+    restoredModelValue: '',
+    restoredEffortValue: '',
     degradeModelTag: 'INPUT',
     degradeEffortTag: null,
   }
@@ -297,6 +306,53 @@ test('无等级模型只剩「模型默认」选项且置灰 → PASS', () => {
     ],
   })
   assert.deepStrictEqual(result, { ok: true, failures: [] })
+})
+
+test('没有捕获到 /optimize 请求体 → 失败', () => {
+  expectFail({ ...passEvidence(), optimizeRequestBody: null }, '请求体')
+})
+
+test('请求体的 reasoningEffort 与保存的等级不一致 → 失败', () => {
+  expectFail(
+    {
+      ...passEvidence(),
+      optimizeRequestBody: { ...passEvidence().optimizeRequestBody, reasoningEffort: 'low' },
+    },
+    'reasoningEffort',
+  )
+})
+
+test('新会话无模型选择、请求体不带 sessionModel → PASS', () => {
+  const result = evaluateConfigEvidence({
+    ...passEvidence(),
+    optimizeRequestBody: {
+      prompt: 'p',
+      mode: 'user',
+      templateId: 'user-plan',
+      reasoningEffort: 'high',
+    },
+  })
+  assert.deepEqual(result, { ok: true, failures: [] })
+})
+
+test('sessionModel 缺 provider/model → 失败', () => {
+  expectFail(
+    {
+      ...passEvidence(),
+      optimizeRequestBody: {
+        ...passEvidence().optimizeRequestBody,
+        sessionModel: { provider: '', model: 'x' },
+      },
+    },
+    'provider/model',
+  )
+})
+
+test('切回跟随主会话默认后没有回写为空 → 失败', () => {
+  expectFail(
+    { ...passEvidence(), restoredModelValue: 'deepseek-official/deepseek-flash' },
+    '回写为空',
+  )
 })
 
 test('保存后没有回写模型值 → 失败', () => {
