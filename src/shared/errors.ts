@@ -48,6 +48,20 @@ export function isErrorCode(value: unknown): value is ErrorCode {
   return typeof value === 'string' && (ERROR_CODES as readonly string[]).includes(value)
 }
 
+/**
+ * 没有错误体时按 HTTP 状态码兜底。
+ *
+ * 502 / 499 两个分叉维持现状（502 → `E_INTERNAL`、499 → `E_BAD_REQUEST`），
+ * 不按 {@link ERROR_STATUS} 逆查；`docs/analysis/20261220-…重构方案…md` §4.5 D-1 已裁决。
+ */
+export function codeForStatus(status: number): ErrorCode {
+  if (status === 401 || status === 403) return 'E_AUTH'
+  if (status === 409) return 'E_NO_MODEL'
+  if (status === 413) return 'E_TOO_LONG'
+  if (status >= 500) return 'E_INTERNAL'
+  return 'E_BAD_REQUEST'
+}
+
 /** 从任意异常里取可读信息；HTTP 错误体与工具错误共用同一份取法。 */
 export function messageOf(error: unknown): string {
   if (error instanceof Error) return error.message
