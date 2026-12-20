@@ -30,6 +30,8 @@ pnpm install
 
 装完再跑门禁。同理，worktree 里也不共享 `.scratch/`、`dist/`、`.husky/_`（钩子由 `pnpm install` 的 `prepare` 重新生成）。
 
+**没网或不想装时**：软链一个已装好的同级 worktree 的 `node_modules`（`ln -s ../<另一个 worktree>/node_modules node_modules`）。这一步**必须**先确认 `.gitignore` 里有一行**无斜杠**的 `node_modules`——带斜杠的 `node_modules/` 只匹配目录、不匹配符号链接，一次 `git add -A` 就会把它带进索引（2026-12-20 实测，之后另用一次提交才从树里移除）。
+
 **开工前先把 worktree 快进到 `origin/main`。** worktree 的检出点是创建那一刻的 `main`，之后 `main` 再往前走，worktree 不会自己跟上——读到的是旧树。2026-12-08 就是这样读了落后 30 个提交的 `Card.tsx`，半小时后才发现白读一遍。装依赖后、动手前先做这一步：
 
 ```sh
