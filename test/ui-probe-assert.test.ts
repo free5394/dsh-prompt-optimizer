@@ -69,7 +69,7 @@ function regionBody(region: string): RegionBodyStyle {
     marginTop: '6px',
     whiteSpace: 'pre-wrap',
     overflowWrap: 'anywhere',
-    minHeight: region === 'optimize' ? '160px' : 'none',
+    minHeight: region === 'optimize' ? '160px' : '0px',
   }
 }
 
@@ -96,7 +96,8 @@ function passEvidence(): OptimizeEvidence {
     firstRunHits: 1,
     historyEmpty: {
       present: true,
-      title: '历史优化（0）',
+      title: '历史优化',
+      count: '（0）',
       emptyText: '暂无历史优化',
       open: false,
     },
@@ -274,7 +275,8 @@ test('无历史组时隐藏历史区 → 失败', () => {
       ...passEvidence(),
       historyEmpty: {
         present: false,
-        title: '历史优化（0）',
+        title: '历史优化',
+        count: '（0）',
         emptyText: '暂无历史优化',
         open: false,
       },
@@ -289,12 +291,13 @@ test('无历史时标题计数不是 0 或缺少空态文案 → 失败', () => 
       ...passEvidence(),
       historyEmpty: {
         present: true,
-        title: '历史优化（1）',
+        title: '历史优化',
+        count: '（1）',
         emptyText: '没有内容',
         open: false,
       },
     },
-    '历史优化（0）',
+    '区域头计数应为「（0）」',
     '暂无历史优化',
   )
 })

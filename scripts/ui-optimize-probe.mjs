@@ -80,10 +80,11 @@ async function readRegion(selector) {
     const details = document.querySelector(sel)
     if (!(details instanceof HTMLDetailsElement)) return null
     const summary = details.querySelector('summary')
+    const arrow = details.querySelector('[data-dsh-po-region-arrow]')
     return {
       open: details.open === true,
       locked: summary !== null && summary.getAttribute('aria-disabled') === 'true',
-      arrow: summary === null ? '' : window.getComputedStyle(summary, '::before').transform,
+      arrow: arrow === null ? '' : window.getComputedStyle(arrow).transform,
     }
   }, selector)
 }
@@ -195,9 +196,9 @@ async function readRegionLayout() {
         return node.querySelector('[data-dsh-po-original-text]')
       }
       if (node.hasAttribute('data-dsh-po-opt-region')) {
-        return node.querySelector('[data-dsh-po-result]')
+        return node.querySelector('pre[data-dsh-po-result]')
       }
-      return node.querySelector('[data-dsh-po-history-group] [data-dsh-po-result]')
+      return node.querySelector('[data-dsh-po-history-group] pre[data-dsh-po-result]')
     })
     const bodies = nodes.map((node, index) => {
       const body = bodyNodes[index]
@@ -522,6 +523,7 @@ try {
     return {
       present: true,
       title: details.querySelector('[data-dsh-po-region-title]')?.textContent?.trim() ?? null,
+      count: details.querySelector('[data-dsh-po-region-meta]')?.textContent?.trim() ?? null,
       emptyText: details.querySelector('[data-dsh-po-history-empty]')?.textContent?.trim() ?? null,
       open: details.open,
     }
@@ -805,6 +807,15 @@ try {
   const historyExpanded = await readRegion(historyDetails)
   // 三区样式互等取证（06 §5）：此刻原始区与历史区都已展开、历史组已有正文块，
   // 三区正文都能量到计算样式；采完再折叠回默认态，不影响后续轮次。
+  // 只有「结果」视图渲染只读 pre；上面的编辑步骤停在「原文」视图，先切回「结果」
+  // 再采，否则优化区的 [data-dsh-po-result] 会命中 textarea（几何与只读框不同）。
+  if ((await page.locator('[data-dsh-po-opt-region] pre[data-dsh-po-result]').count()) === 0) {
+    await page.locator('#dsh-po-result-tab-result').click()
+    await page.waitForSelector('[data-dsh-po-opt-region] pre[data-dsh-po-result]', {
+      timeout: 5_000,
+    })
+    await page.waitForTimeout(200)
+  }
   evidence.regionLayout = await readRegionLayout()
   await clickRegionSummary(historyDetails)
   const historyCollapsedBeforeRun = await readRegion(historyDetails)

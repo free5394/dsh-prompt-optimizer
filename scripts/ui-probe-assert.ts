@@ -106,6 +106,8 @@ export interface OptimizeEvidence {
   historyEmpty?: {
     readonly present: boolean
     readonly title: string | null
+    /** 区域头 meta 槽位的计数文本（「（0）」）。 */
+    readonly count?: string | null
     readonly emptyText: string | null
     readonly open: boolean
   } | null
@@ -340,7 +342,8 @@ function assertRegionsEqual<T extends { readonly region: string }>(
 
 /**
  * 三区正文容器逐字段互等，并单独判 `min-height`：只有优化区结果框有 160 px
- * （06 §4/§12），原始区与历史区必须为 `none`。
+ * （06 §4/§12），原始区与历史区必须没设最小高（未设时计算值在 Chromium 是
+ * `0px`、jsdom 是 `none`，两者都算没设）。
  */
 function assertBodiesEqual(bodies: readonly RegionBodyStyle[], failures: string[]): void {
   if (bodies.length !== 3) {
@@ -361,7 +364,8 @@ function assertBodiesEqual(bodies: readonly RegionBodyStyle[], failures: string[
     failures.push(`优化区结果框 min-height 应为 160px：实际 ${result?.minHeight ?? '未测'}`)
   }
   for (const body of bodies) {
-    if (body.region !== 'optimize' && body.minHeight !== 'none') {
+    const unset = body.minHeight === 'none' || body.minHeight === '0px'
+    if (body.region !== 'optimize' && !unset) {
       failures.push(`${body.region} 正文不应设最小高（只有结果框 160 px）：实际 ${body.minHeight}`)
     }
   }
@@ -430,8 +434,12 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
     if (empty.present !== true) {
       failures.push('DONE 应始终渲染历史优化区：无历史组时也不得隐藏')
     }
-    if (empty.title !== '历史优化（0）') {
-      failures.push(`无历史时区域头应显示「历史优化（0）」：实际 ${empty.title ?? '未测'}`)
+    // 标题与计数已拆成两格：标题节点是「历史优化」，计数在 meta 槽位（「（0）」）。
+    if (empty.title !== '历史优化') {
+      failures.push(`历史区标题应为「历史优化」：实际 ${empty.title ?? '未测'}`)
+    }
+    if (empty.count !== '（0）') {
+      failures.push(`无历史时区域头计数应为「（0）」：实际 ${empty.count ?? '未测'}`)
     }
     if (!(empty.emptyText ?? '').includes('暂无历史优化')) {
       failures.push(`历史区空态应显示「暂无历史优化」：实际 ${empty.emptyText ?? '未测'}`)
