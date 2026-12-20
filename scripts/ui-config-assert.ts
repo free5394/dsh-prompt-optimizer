@@ -4,7 +4,7 @@
  * 探针只负责「记录真实宿主设置页里看到了什么」，判定放在这里：它决定 `verify:ui`
  * 是否以非零退出。为什么需要这一层——`ui-config-probe` 早就存在、`CONTRIBUTING.md`
  * 也写了它的用法，但脚本末尾只 `writeFile`，全脚本没有一条断言；设置页控件形态
- * （`06-ui.md` §11：默认模板是下拉、两个数字字段各一个数字输入框（含上下步进））改回文本框
+ * （`06-ui.md` §11：默认模板是下拉、数字字段是数字输入框（含上下步进））改回文本框
  * 时 `verify:full` 与 `verify:ui` 都全绿。证据躺在 `.scratch/` 里，没人读就等于没验。
  *
  * 判定项来自 `docs/spec/06-ui.md` §11：控件形态、分组与顺序、越界拒绝、保存回写。
@@ -38,8 +38,8 @@ export interface ConfigEvidence {
   maxInputAfterSave?: string
 }
 
-/** 两个数字字段的键，与卡片与设置页共用同一份草稿键名（§11）。 */
-const NUMBER_FIELD_KEYS = ['maxInputChars', 'countdownSeconds'] as const
+/** 数字字段的键，与卡片与设置页共用同一份草稿键名（§11）。 */
+const NUMBER_FIELD_KEYS = ['maxInputChars'] as const
 
 /** 默认模板下拉的两个分组，顺序与卡片下拉一致（06-ui §11）。 */
 const TEMPLATE_GROUPS = ['用户提示词', '系统提示词'] as const
@@ -127,13 +127,13 @@ export function evaluateConfigEvidence(evidence: ConfigEvidence): AssertionResul
 
   if (evidence.rangeCount !== 0) {
     failures.push(
-      `两个数字字段都不应再有滑块：期望 0 个 input[type=range]，` +
+      `数字字段不应再有滑块：期望 0 个 input[type=range]，` +
         `实际 ${String(evidence.rangeCount ?? '未记录')}（§11 控件形态：仅数字输入）`,
     )
   }
-  if (evidence.numberInputCount !== 2) {
+  if (evidence.numberInputCount !== 1) {
     failures.push(
-      `两个数字字段都应是数字输入框：期望 2 个 input[type=number]，` +
+      `数字字段应是数字输入框：期望 1 个 input[type=number]，` +
         `实际 ${String(evidence.numberInputCount ?? '未记录')}（§11 控件形态：数字输入含上下步进）`,
     )
   }

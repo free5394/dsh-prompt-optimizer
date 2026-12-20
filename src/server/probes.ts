@@ -21,7 +21,6 @@ const EXPECTED_DEFAULTS: PromptOptimizerConfig = {
   maxInputChars: 20000,
   stream: true,
   modelOverride: null,
-  countdownSeconds: 5,
 }
 
 /** 探针读取的宿主句柄；缺服务时对应项为 undefined。 */

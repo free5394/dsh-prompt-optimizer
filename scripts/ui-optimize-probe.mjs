@@ -4,7 +4,7 @@
  * 用法：node scripts/ui-optimize-probe.mjs <baseUrl> [outDir] [--text=<键>=<值>]
  * 环境：EDGE_PATH 覆盖浏览器路径；UI_PROBE_REAL_MODEL=1 走真实模型。
  *
- * 默认把 `/optimize` 回包替换成确定性 SSE：界面契约（倒计时、DONE 动作、就地编辑、
+ * 默认把 `/optimize` 回包替换成确定性 SSE：界面契约（自动开始、DONE 动作、就地编辑、
  * 继续优化界面、错误态）与模型质量是两件事，门禁不应因为模型密钥失效而红。
  * 需要验证真实模型联调时设 UI_PROBE_REAL_MODEL=1。
  */
@@ -28,7 +28,6 @@ const TEXT = readTextTable({
   pluginTitle: 'dsh-prompt-optimizer',
   start: '开始优化',
   optimize: '优化',
-  countdown: '即将开始优化…',
   close: '关闭',
   done: '已完成',
   running: '仍在生成…',
@@ -89,6 +88,77 @@ async function readRegion(selector) {
   }, selector)
 }
 /**
+ * 读取优化工作区：普通容器、始终展开、不可折叠；静态展开箭头对辅助技术隐藏。
+ * 同时确认区域头不是 summary/button，也没有 tabindex / role=button / aria-disabled。
+ */
+async function readOptimizeRegion() {
+  return page.evaluate(() => {
+    const region = document.querySelector('[data-dsh-po-opt-region]')
+    if (!(region instanceof HTMLElement)) return null
+    const head = region.querySelector('[data-dsh-po-region-head]')
+    const title = region.querySelector('[data-dsh-po-region-title]')
+    const arrow = region.querySelector('[data-dsh-po-region-arrow]')
+    const headerInteractive =
+      head !== null &&
+      (head.tagName === 'SUMMARY' ||
+        head.tagName === 'BUTTON' ||
+        head.hasAttribute('tabindex') ||
+        head.getAttribute('role') === 'button' ||
+        head.getAttribute('aria-disabled') !== null)
+    return {
+      open: true,
+      locked: false,
+      arrow: arrow === null ? '' : window.getComputedStyle(arrow).transform,
+      title: title?.textContent?.trim() ?? null,
+      isDetails: region instanceof HTMLDetailsElement || region.querySelector('details') !== null,
+      arrowHidden: arrow?.getAttribute('aria-hidden') === 'true',
+      headerInteractive,
+    }
+  })
+}
+/**
+ * 三区固定布局：DOM 顺序与三个区域头的标题/箭头样式（06-ui.md §4）。
+ */
+async function readRegionLayout() {
+  return page.evaluate(() => {
+    const card = document.querySelector('[data-dsh-po-card]')
+    if (card === null) return null
+    const nodes = [
+      ...card.querySelectorAll(
+        '[data-dsh-po-original], [data-dsh-po-opt-region], [data-dsh-po-history]',
+      ),
+    ]
+    const regionName = (node) => {
+      if (node.hasAttribute('data-dsh-po-original')) return 'original'
+      if (node.hasAttribute('data-dsh-po-opt-region')) return 'optimize'
+      return 'history'
+    }
+    const order = nodes.map(regionName)
+    const headers = nodes.map((node) => {
+      const head = node.querySelector('[data-dsh-po-region-head]')
+      const title = node.querySelector('[data-dsh-po-region-title]')
+      const staticArrow = node.querySelector('[data-dsh-po-region-arrow]')
+      const summary = node instanceof HTMLDetailsElement ? node.querySelector('summary') : null
+      const titleStyle = title === null ? null : window.getComputedStyle(title)
+      let arrowStyle = null
+      if (staticArrow !== null) {
+        arrowStyle = window.getComputedStyle(staticArrow)
+      } else if (summary !== null) {
+        arrowStyle = window.getComputedStyle(summary, '::before')
+      }
+      return {
+        region: regionName(node),
+        hasHead: head !== null,
+        title: title?.textContent?.trim() ?? null,
+        fontSize: titleStyle?.fontSize ?? '',
+        fontWeight: titleStyle?.fontWeight ?? '',
+        arrowFontSize: arrowStyle?.fontSize ?? '',
+      }
+    })
+    return { order, headers }
+  })
+}
+/**
  * 跨相位同构帧：RUNNING 与 DONE 同位置节点的矩形与结果框 computed style。
  * 只用 data-* 锚点（check-probe-selectors 禁止 .dsh-po- 类选择器）。不采历史区矩形。
  */
@@ -121,7 +191,6 @@ async function readCrossPhaseFrame() {
       compare,
       original: rect('[data-dsh-po-original]'),
       optRegion: rect('[data-dsh-po-opt-region]'),
-      optDetails: rect('[data-dsh-po-opt-details]'),
       regionHead: rect('[data-dsh-po-region-head]'),
       optHead: rect('[data-dsh-po-opt-head]'),
       segRow: rect('[data-dsh-po-segrow]'),
@@ -146,7 +215,6 @@ async function readCrossPhaseFrame() {
         'compare',
         'original',
         'optRegion',
-        'optDetails',
         'regionHead',
         'optHead',
         'segRow',
@@ -347,7 +415,6 @@ try {
   await entry.first().waitFor({ timeout: 15_000 })
   await entry.first().click()
   await page.waitForSelector('[data-dsh-po-card]', { timeout: 15_000 })
-  await page.waitForTimeout(800)
   evidence.readyText = await page.locator('[data-dsh-po-card]').innerText()
   evidence.templateOptions = await page
     .locator('[data-dsh-po-card] [data-dsh-po-template] option')
@@ -355,30 +422,9 @@ try {
   evidence.cardParent = await page
     .locator('[data-dsh-po-card]')
     .evaluate((el) => el.parentElement?.tagName ?? null)
-  // 首次打开是 COUNTDOWN：自动倒计时，只有「停止」，没有「开始优化」（06-ui.md §4/§5）。
-  evidence.countdownVisible = evidence.readyText.includes(TEXT.countdown)
-  evidence.startVisibleInCountdown =
-    (await page.getByRole('button', { name: TEXT.start, exact: true }).count()) > 0
-  evidence.countdownTemplateDisabled = await page.locator('[data-dsh-po-template]').isDisabled()
-  evidence.countdownFooterButtons = await page
-    .locator('[data-dsh-po-footer] button')
-    .allTextContents()
-  // COUNTDOWN 整块在内容区剩余高度内水平 + 垂直居中（06 §3）。
-  evidence.countdownCentered = await page.evaluate(() => {
-    const host = document.querySelector('[data-dsh-po-countdown-host]')
-    const block = document.querySelector('[data-dsh-po-countdown]')
-    if (host === null || block === null) return null
-    const h = host.getBoundingClientRect()
-    const b = block.getBoundingClientRect()
-    return {
-      dx: Math.abs((h.left + h.right) / 2 - (b.left + b.right) / 2),
-      dy: Math.abs((h.top + h.bottom) / 2 - (b.top + b.bottom) / 2),
-    }
-  })
-  await page.screenshot({ path: resolve(outDir, 'card-countdown.png'), fullPage: true })
-
-  // 运行期（RUNNING）：优化工作区显示区域头、锁定；展开态与 DONE 同一状态，不强制翻转（跨相位同构）。
+  // 首次打开：模板清单就绪后自动开始一次，不再有倒计时（06-ui.md §3/§4）。
   await page.waitForSelector('[data-dsh-po-status="running"]', { timeout: 30_000 })
+  evidence.autoStarted = true
   // 等首 delta 到达（状态文案从「等待模型响应…」变为「仍在生成…」）再采运行期帧。
   await page.waitForFunction(
     (text) =>
@@ -400,6 +446,19 @@ try {
     : null
   evidence.actions = await page.locator('[data-dsh-po-actions] button').allTextContents()
   evidence.footerButtons = await page.locator('[data-dsh-po-footer] button').allTextContents()
+  evidence.firstRunHits = await page.evaluate(() => window.__DSH_PO_PROBE_MOCK__?.hits ?? null)
+  // 历史区常显：首次 DONE 尚无历史组，区域头显示「历史优化（0）」，展开空态「暂无历史优化」。
+  evidence.historyEmpty = await page.evaluate(() => {
+    const details = document.querySelector('#dsh-po-history')
+    if (!(details instanceof HTMLDetailsElement)) return null
+    return {
+      present: true,
+      title: details.querySelector('[data-dsh-po-region-title]')?.textContent?.trim() ?? null,
+      emptyText: details.querySelector('[data-dsh-po-history-empty]')?.textContent?.trim() ?? null,
+      open: details.open,
+    }
+  })
+  evidence.regionLayout = await readRegionLayout()
   evidence.originalCollapsed = await page
     .locator('details[data-dsh-po-original]')
     .evaluate((element) => element instanceof HTMLDetailsElement && element.open === false)
@@ -465,7 +524,10 @@ try {
       hasTemplateHint: card.querySelector('[data-dsh-po-template-hint]') !== null,
       currentLabelPresent: card.innerText.includes(currentLabel),
       hasMeta: card.querySelector('[data-dsh-po-meta]') !== null,
-      regionTitle: card.querySelector('[data-dsh-po-region-title]')?.textContent?.trim() ?? null,
+      regionTitle:
+        card
+          .querySelector('[data-dsh-po-opt-region] [data-dsh-po-region-title]')
+          ?.textContent?.trim() ?? null,
       hasGroupTitle: card.querySelector('[data-dsh-po-group-title]') !== null,
       footerButtons: [...card.querySelectorAll('[data-dsh-po-footer] button')].map((button) =>
         button.textContent?.trim(),
@@ -635,9 +697,9 @@ try {
     }
   }
 
-  // 第二轮：从 DONE 再点「优化」生成第二组，完成后历史区首次出现（默认折叠）。
-  // 在此 DONE 采三区「展开/折叠」两态，并把历史区留在展开态，供第三轮运行期验证
-  // 「展开但锁定」（06-ui.md §3/§4/§8）。
+  // 第二轮：从 DONE 再点「优化」生成第二组，完成后历史区首次有历史组（默认折叠）。
+  // 在此 DONE 采三区「展开/折叠」两态，再把历史区折叠回默认态，供第三轮运行期验证
+  // 「保持折叠且锁定」（06-ui.md §3/§4/§8）。
   const optimizeButton = page.getByRole('button', { name: TEXT.optimize, exact: true })
   await optimizeButton.last().click()
   await page.waitForSelector('[data-dsh-po-status="running"]', { timeout: 30_000 })
@@ -648,7 +710,6 @@ try {
   await page.waitForSelector('[data-dsh-po-actions]', { timeout: 30_000 })
   await page.waitForTimeout(300)
 
-  const optDetails = '[data-dsh-po-opt-region] details[data-dsh-po-opt-details]'
   const originalDetails = 'details[data-dsh-po-original]'
   const historyDetails = '#dsh-po-history'
   const clickRegionSummary = async (selector) => {
@@ -661,30 +722,34 @@ try {
     }
   }
 
-  // 默认态：优化区展开、原始区折叠、历史区折叠。
-  const optimizeExpanded = await readRegion(optDetails)
+  // 默认态：优化区始终展开（普通容器）、原始区折叠、历史区折叠。
+  const optimizeExpanded = await readOptimizeRegion()
   const originalCollapsed = await readRegion(originalDetails)
   const historyCollapsed = await readRegion(historyDetails)
   // 展开原始区 → 采展开态。
   await clickRegionSummary(originalDetails)
   const originalExpanded = await readRegion(originalDetails)
-  // 折叠优化区 → 采折叠态。
-  await clickRegionSummary(optDetails)
-  const optimizeCollapsed = await readRegion(optDetails)
-  // 展开历史区并保持展开，作为第三轮运行期的前置状态。
+  // 优化工作区不是 details：点区域头不应改变结构，仍保持静态展开。
+  await page.locator('[data-dsh-po-opt-region] [data-dsh-po-region-head]').first().click()
+  await page.waitForTimeout(200)
+  const optimizeAfterClick = await readOptimizeRegion()
+  // 展开历史区采两态箭头，然后折叠回默认态，作为第三轮运行期前置（锁定不强制展开）。
   await clickRegionSummary(historyDetails)
   const historyExpanded = await readRegion(historyDetails)
+  await clickRegionSummary(historyDetails)
+  const historyCollapsedBeforeRun = await readRegion(historyDetails)
   evidence.regions = {
     originalExpanded,
     originalCollapsed,
     optimizeExpanded,
-    optimizeCollapsed,
+    optimizeAfterClick,
     historyExpanded,
     historyCollapsed,
+    historyCollapsedBeforeRun,
   }
   await page.screenshot({ path: resolve(outDir, 'card-done-history.png'), fullPage: true })
 
-  // 第三轮：历史区已展开时点「优化」，运行期应保持历史区展开且锁定，优化区保持折叠锁定（不强制翻转）。
+  // 第三轮：历史区折叠时点「优化」，运行期保持折叠且锁定；优化区始终展开、静态不可折叠。
   await optimizeButton.last().click()
   await page.waitForSelector('[data-dsh-po-status="running"]', {
     state: 'attached',
@@ -698,7 +763,7 @@ try {
           ?.textContent?.trim() ?? null,
     ),
     original: await readRegion(originalDetails),
-    optimize: await readRegion(optDetails),
+    optimize: await readOptimizeRegion(),
     history: await readRegion(historyDetails),
   }
   // t10 取证：卡片默认被 max-height（≤680）夹住、body 内部滚动，运行期两个区头常不同帧。
@@ -730,7 +795,7 @@ try {
       const rect = node.getBoundingClientRect()
       return { top: Math.round(rect.top), bottom: Math.round(rect.bottom) }
     }
-    const optimize = rectOf('[data-dsh-po-opt-region] details[data-dsh-po-opt-details] > summary')
+    const optimize = rectOf('[data-dsh-po-opt-region] [data-dsh-po-region-head]')
     const history = rectOf('#dsh-po-history > summary')
     const viewportHeight = window.innerHeight
     const sameFrame =
@@ -748,7 +813,7 @@ try {
   await expansionStyle.evaluate((node) => node.remove())
   await page.setViewportSize(captureViewport)
 
-  // 关闭即中止：重新打开（进入倒计时）随即关闭，确认卡片消失且无残留。
+  // 关闭即中止：重新打开（自动开始）随即关闭，确认卡片消失且无残留。
   await page.getByRole('button', { name: TEXT.close, exact: true }).last().click()
   await page.waitForTimeout(400)
   evidence.cardAfterClose = await page.locator('[data-dsh-po-card]').count()

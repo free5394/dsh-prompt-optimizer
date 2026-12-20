@@ -1,7 +1,7 @@
 /**
  * 真实宿主配置表单探针：打开插件详情页，检查配置项、越界拒绝与保存。
  *
- * 覆盖 06-ui §11 的控件形态契约——默认模板是下拉、两个数字字段各只有一个数字输入框
+ * 覆盖 06-ui §11 的控件形态契约——默认模板是下拉、数字字段只有一个数字输入框
  * （`input[type=number]`，保留原生上下步进，不再渲染滑块）、模板清单取不到时降级为文本输入
  * 且降级可见。数字框能否正常输入与保存回写仍上手改一次值取证。
  *
@@ -17,8 +17,8 @@ import { openProbePage, probeDir, readTextTable, requireBaseUrl } from './browse
 /** 模板清单接口；降级路径靠拦截它返回空清单来触发。 */
 const TEMPLATES_ROUTE = '**/dsh-prompt-optimizer/templates'
 
-/** 两个数字字段：各一个数字输入框，用 `#dsh-po-config-*` 定位（探针白名单里的 id 形态）。 */
-const NUMBER_FIELDS = ['maxInputChars', 'countdownSeconds']
+/** 数字字段：一个数字输入框，用 `#dsh-po-config-*` 定位（探针白名单里的 id 形态）。 */
+const NUMBER_FIELDS = ['maxInputChars']
 
 const baseUrl = requireBaseUrl()
 const outDir = probeDir('.scratch/ui-probe')
@@ -103,9 +103,9 @@ try {
       .locator('#dsh-po-config-defaultTemplateId optgroup')
       .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('label')))
       .catch(() => [])
-    // 两个数字字段已去滑块：range 数量应恒为 0。
+    // 数字字段已去滑块：range 数量应恒为 0。
     evidence.rangeCount = await section.locator('input[type="range"]').count()
-    // 两个数字字段各一个数字输入框，数字框数量应是 2（§11 控件形态）。
+    // 数字字段一个数字输入框，数字框数量应是 1（§11 控件形态）。
     evidence.numberInputCount = await section.locator('input[type="number"]').count()
     await page.screenshot({ path: resolve(outDir, 'plugin-config.png'), fullPage: true })
 

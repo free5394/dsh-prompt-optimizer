@@ -94,7 +94,7 @@ function describe<T>(schema: Schemastery<any, T, any>, defaultValue: T, descript
   return schema.default(defaultValue).description(description).volatile()
 }
 
-/** 六项配置的 schemastery 描述；默认值来自共享常量。 */
+/** 五项配置的 schemastery 描述；默认值来自共享常量。 */
 export const Config = z.object({
   defaultTemplateId: describe(
     z.string(),
@@ -112,11 +112,6 @@ export const Config = z.object({
     z.union([z.string(), z.const(null)]),
     CONFIG_DEFAULTS.modelOverride,
     '固定模型选择；null 表示跟随 agentDefaultModel',
-  ),
-  countdownSeconds: describe(
-    z.natural().min(0).max(60),
-    CONFIG_DEFAULTS.countdownSeconds,
-    '首次打开卡片时的倒计时秒数',
   ),
 })
 
@@ -137,7 +132,7 @@ function rejectMethod(req: IncomingMessage, res: ServerResponse): boolean {
  * 解开 Cordis 的 volatile 包装。
  *
  * 不同版本的宿主可能把配置值包成带 `get()` 的包装、带 `value` 的对象，或
- * 两者嵌套；七项配置都是标量，这里逐层拆到标量为止。
+ * 两者嵌套；五项配置都是标量，这里逐层拆到标量为止。
  */
 function unwrapConfigValue(value: unknown): unknown {
   let current = value

@@ -2,16 +2,15 @@
  * 优化卡片状态机。
  *
  * 纯函数 reducer：界面只负责把事件交给它，再把新状态渲染出来。字段与
- * `docs/spec/03-data-model.md` §2 一致。相位覆盖 READY/COUNTDOWN/RUNNING/
- * STOPPING/DONE/ERROR/CLOSED（空草稿由入口拦截、不打开卡片，故无 EMPTY）：倒计时
- * （COUNTDOWN）由 `armCountdown` 进入，停止过渡（STOPPING）在 `stop` 后等待 `stopped`
- * 落到 READY（新建组）或 DONE（继续优化）。
+ * `docs/spec/03-data-model.md` §2 一致。相位覆盖 READY/RUNNING/STOPPING/DONE/
+ * ERROR/CLOSED（空草稿由入口拦截、不打开卡片，故无 EMPTY）：停止过渡（STOPPING）
+ * 在 `stop` 后等待 `stopped` 落到 READY（新建组）或 DONE（继续优化）。
  */
 
 import type { ErrorCode, OptimizeMode, OptimizeRequestBody, TemplateSummary } from './api.ts'
 
 /** 卡片相位。 */
-export type CardPhase = 'ready' | 'countdown' | 'running' | 'stopping' | 'done' | 'error' | 'closed'
+export type CardPhase = 'ready' | 'running' | 'stopping' | 'done' | 'error' | 'closed'
 
 /** 打开卡片时冻结的草稿快照。 */
 export interface DraftSnapshot {
@@ -75,8 +74,6 @@ export interface CardState {
   readonly errorCode?: ErrorCode
   readonly requestId?: string
   readonly replacedAt?: number
-  /** COUNTDOWN 相位下的截止时间戳（毫秒）；仅用于驱动倒计时展示与触发。 */
-  readonly countdownEndsAt?: number
   /** 继续优化被用户停止：用于 DONE 显示「已停止」横幅；新建组停止不置位。 */
   readonly stopped?: boolean
 }
@@ -104,8 +101,6 @@ export type CardEvent =
     }
   | { readonly type: 'fail'; readonly code: ErrorCode }
   | { readonly type: 'reject'; readonly code: ErrorCode }
-  /** READY 进入倒计时；`endsAt` 为绝对截止时间戳，便于后台节流后按时间戳校正。 */
-  | { readonly type: 'armCountdown'; readonly endsAt: number }
   | { readonly type: 'stop' }
   /** 停止过渡结束：由组件在 abort 落定后发出，落到 READY 或 DONE。 */
   | { readonly type: 'stopped' }
@@ -121,7 +116,7 @@ export function createCardState(
   },
 ): CardState {
   return {
-    // 空草稿由入口拦截，不会进入卡片；打开即进入 READY（首帧由布防转倒计时或运行）。
+    // 空草稿由入口拦截，不会进入卡片；打开即进入 READY，模板就绪后自动开始。
     phase: 'ready',
     snapshot,
     templateId: config.templateId,
@@ -207,16 +202,6 @@ export function canStart(state: CardState): boolean {
   return state.phase === 'ready' || state.phase === 'done' || state.phase === 'error'
 }
 
-/**
- * 倒计时剩余整秒。
- *
- * 以绝对截止时间戳计算而非累加 tick，因此后台节流后回到前台仍能按真实时间校正；
- * 返回非负整数（向上取整，保证「1 秒」在最后一整秒内持续显示，归零即触发）。
- */
-export function countdownRemainingSeconds(endsAt: number, now: number): number {
-  return Math.max(0, Math.ceil((endsAt - now) / 1000))
-}
-
 /** 状态迁移。 */
 export function reduceCard(state: CardState, event: CardEvent): CardState {
   switch (event.type) {
@@ -227,8 +212,7 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
     case 'mode':
       return { ...state, mode: event.mode }
     case 'start': {
-      // 倒计时归零后从 COUNTDOWN 直接进入 RUNNING（倒计时只由首次打开布防）。
-      if (!canStart(state) && state.phase !== 'countdown') return state
+      if (!canStart(state)) return state
       return {
         ...state,
         phase: 'running',
@@ -236,7 +220,6 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
         errorCode: undefined,
         requestId: undefined,
         replacedAt: undefined,
-        countdownEndsAt: undefined,
         stopped: undefined,
         // 点击即归档：旧当前组立即成为历史，失败/停止都不回滚。
         activeGroupId: undefined,
@@ -315,11 +298,6 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
         versionId,
       )
     }
-    case 'armCountdown':
-      // 只在 READY 阶段布防；已进入其它相位时忽略，避免重复布防。
-      return state.phase === 'ready'
-        ? { ...state, phase: 'countdown', countdownEndsAt: event.endsAt }
-        : state
     case 'accepted':
       return state.pendingRun === undefined ? state : { ...state, requestId: event.requestId }
     case 'delta':
@@ -342,10 +320,6 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
       return rollbackPending(state, state.pendingRun, event.code)
     }
     case 'stop': {
-      // 倒计时中停止 = 取消倒计时，直接回 READY，不产生任何请求。
-      if (state.phase === 'countdown') {
-        return { ...state, phase: 'ready', countdownEndsAt: undefined }
-      }
       // 运行中停止先进入 STOPPING，等 `stopped` 落定再决定 READY / DONE。
       if (state.phase === 'running') return { ...state, phase: 'stopping' }
       return state
@@ -368,7 +342,6 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
         streamBuffer: '',
         pendingRun: undefined,
         requestId: undefined,
-        countdownEndsAt: undefined,
         stopped: undefined,
         errorCode: undefined,
       }
@@ -421,7 +394,6 @@ function rollbackPending(
     streamBuffer: '',
     pendingRun: undefined,
     requestId: undefined,
-    countdownEndsAt: undefined,
     ...(errorCode === undefined ? { stopped: undefined } : { stopped: undefined, errorCode }),
   }
 

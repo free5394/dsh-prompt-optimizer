@@ -5,7 +5,7 @@
  * 避免与宿主或其它插件冲突。样式以单个 `<style>` 注入，卸载时移除。
  *
  * 造型口径对齐 deepseek-harness（06-ui §8）：圆角 8/12/16、0.5px 发丝描边、
- * `--dsw-elevation-panel` 阴影、字号收敛为 11/12/13/14/32 五档、间距 4 的倍数。
+ * `--dsw-elevation-panel` 阴影、字号收敛为 11/12/13/14 四档、间距 4 的倍数。
  */
 
 /** 注入到 document.head 的样式表 id。 */
@@ -339,8 +339,7 @@ export const STYLES = `
   font: inherit;
   cursor: pointer;
 }
-.dsh-po-config__error,
-.dsh-po-countdown__number--urgent {
+.dsh-po-config__error {
   color: var(--dsw-alias-state-error-primary);
 }
 .dsh-po-select,
@@ -374,7 +373,8 @@ export const STYLES = `
   color: var(--dsw-alias-label-tertiary);
   text-align: right;
 }
-.dsh-po-details > summary {
+.dsh-po-details > summary,
+.dsh-po-original > summary {
   cursor: pointer;
   margin-bottom: 6px;
   list-style: none;
@@ -383,20 +383,17 @@ export const STYLES = `
 .dsh-po-original > summary::-webkit-details-marker {
   display: none;
 }
-.dsh-po-details > summary::before {
+.dsh-po-details > summary::before,
+.dsh-po-original > summary::before {
   content: '▸';
   display: inline-block;
-  margin-right: 4px;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--dsw-alias-label-tertiary);
 }
 .dsh-po-details[open] > summary::before,
 .dsh-po-original[open] > summary::before {
   transform: rotate(90deg);
-}
-.dsh-po-opt-details > summary::before,
-#dsh-po-history > summary::before {
-  font-size: 11px;
-  line-height: 1;
-  color: var(--dsw-alias-label-tertiary);
 }
 .dsh-po-preview {
   margin: 0;
@@ -409,19 +406,6 @@ export const STYLES = `
   line-height: 20px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-.dsh-po-original > summary {
-  cursor: pointer;
-  list-style: none;
-  margin-bottom: 6px;
-}
-.dsh-po-original > summary::before {
-  content: '▸';
-  display: inline-block;
-  margin-right: 4px;
-  font-size: 11px;
-  line-height: 1;
-  color: var(--dsw-alias-label-tertiary);
 }
 .dsh-po-preview--original {
   color: var(--dsw-alias-label-secondary);
@@ -498,39 +482,6 @@ export const STYLES = `
   font-size: 12px;
   text-decoration: underline;
 }
-.dsh-po-countdown {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 0;
-  text-align: center;
-}
-/* COUNTDOWN 整块在内容区剩余高度内水平 + 垂直居中（06 §3）。 */
-.dsh-po-countdown-host {
-  flex: 1 1 auto;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.dsh-po-countdown__number {
-  font-size: 32px;
-  line-height: 1;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--dsw-alias-label-primary);
-  transition: color 150ms ease;
-}
-.dsh-po-countdown__hint {
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--dsw-alias-label-tertiary);
-}
-.dsh-po-countdown__context {
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--dsw-alias-label-secondary);
-}
 .dsh-po-versions {
   display: flex;
   flex-wrap: wrap;
@@ -576,6 +527,13 @@ export const STYLES = `
   flex-direction: column;
   gap: 9px;
   margin-top: 10px;
+}
+.dsh-po-hist-empty {
+  margin: 0;
+  padding: 4px 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
 }
 .dsh-po-history {
   padding: 9px 10px;
@@ -658,6 +616,19 @@ export const STYLES = `
   font-size: 13px;
   font-weight: 600;
   color: var(--dsw-alias-label-primary);
+}
+.dsh-po-region-meta {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--dsw-alias-label-tertiary);
+}
+.dsh-po-region-arrow {
+  display: inline-block;
+  flex: none;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--dsw-alias-label-tertiary);
+  transform: rotate(90deg);
 }
 .dsh-po-opt-head {
   display: flex;

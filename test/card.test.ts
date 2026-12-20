@@ -9,7 +9,6 @@ import type { TemplateSummary } from '../src/shared/api.ts'
 import {
   activeGroupNumber,
   canStart,
-  countdownRemainingSeconds,
   createCardState,
   draftChanged,
   pendingGroupNumber,
@@ -141,33 +140,35 @@ describe('reduceCard', () => {
     assert.equal(done.stopped, undefined)
   })
 
-  it('armCountdown 仅在 ready 生效并记录截止时间', () => {
-    const counting = reduceCard(ready(), { type: 'armCountdown', endsAt: 5000 })
-    assert.equal(counting.phase, 'countdown')
-    assert.equal(counting.countdownEndsAt, 5000)
-    // 非 ready 时忽略。
-    assert.equal(reduceCard(counting, { type: 'armCountdown', endsAt: 9000 }).countdownEndsAt, 5000)
+  it('只允许 ready / done / error 发起新请求，其余相位忽略 start', () => {
+    assert.equal(canStart(ready()), true)
+    const state = reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 })
+    assert.equal(canStart(state), false)
+    assert.equal(
+      reduceCard(state, { type: 'start', request: REQUEST, at: 2 }).pendingRun?.startedAt,
+      1,
+    )
+    const stopping = reduceCard(state, { type: 'stop' })
+    assert.equal(stopping.phase, 'stopping')
+    assert.equal(
+      reduceCard(stopping, { type: 'start', request: REQUEST, at: 3 }).pendingRun?.startedAt,
+      1,
+    )
+    const closed = reduceCard(state, { type: 'close' })
+    assert.equal(canStart(closed), false)
+    assert.equal(reduceCard(closed, { type: 'start', request: REQUEST, at: 4 }).phase, 'closed')
   })
 
-  it('倒计时中 start 直接进入 running 并清截止时间', () => {
-    let state = reduceCard(ready(), { type: 'armCountdown', endsAt: 5000 })
-    state = reduceCard(state, { type: 'start', request: REQUEST, at: 1 })
-    assert.equal(state.phase, 'running')
-    assert.equal(state.countdownEndsAt, undefined)
-  })
-
-  it('倒计时中 stop 取消回 ready 且不自动开始', () => {
-    let state = reduceCard(ready(), { type: 'armCountdown', endsAt: 5000 })
-    state = reduceCard(state, { type: 'stop' })
-    assert.equal(state.phase, 'ready')
-    assert.equal(state.countdownEndsAt, undefined)
-  })
-
-  it('countdownRemainingSeconds 按整秒向上取整且不为负', () => {
-    assert.equal(countdownRemainingSeconds(5000, 2000), 3)
-    assert.equal(countdownRemainingSeconds(5000, 2001), 3)
-    assert.equal(countdownRemainingSeconds(5000, 5000), 0)
-    assert.equal(countdownRemainingSeconds(5000, 9000), 0)
+  it('stop 只在 running 生效，ready / done / error 保持不变', () => {
+    assert.equal(reduceCard(ready(), { type: 'stop' }).phase, 'ready')
+    const done = reduceCard(reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 }), {
+      type: 'done',
+      text: '结果',
+      at: 2,
+    })
+    assert.equal(reduceCard(done, { type: 'stop' }).phase, 'done')
+    const error = reduceCard(ready(), { type: 'reject', code: 'E_TOO_LONG' })
+    assert.equal(reduceCard(error, { type: 'stop' }).phase, 'error')
   })
 
   it('close 清空在途请求', () => {

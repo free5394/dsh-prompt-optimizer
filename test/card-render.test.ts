@@ -1,8 +1,8 @@
 /**
- * 组件冒烟：在 jsdom 里渲染 Card，覆盖空态、倒计时、运行、失败与 DONE 的
+ * 组件冒烟：在 jsdom 里渲染 Card，覆盖空态、运行、失败与 DONE 的
  * 结构。只验证「渲染出正确结构」与关键交互，细节由界面探针覆盖。
  *
- * 打开卡片即进入优化流程（首次打开按 countdownSeconds 倒计时或立即开始），
+ * 打开卡片即进入优化流程（首次打开模板列表就绪后自动开始），
  * 所以测试通过「首次打开自动建组」进入 DONE，而不是先点开始。
  */
 
@@ -212,8 +212,6 @@ interface MountOptions {
   readonly syncDraft?: boolean
   /** 覆盖翻译函数；默认用键名，传 tZh 可校验真实文案与插值。 */
   readonly t?: Translate
-  /** 覆盖首次打开倒计时秒数；默认 0（立即开始）。 */
-  readonly countdownSeconds?: number
   /** 关闭卡片时的回调；用于断言关闭路径被触发。 */
   readonly onClose?: () => void
 }
@@ -253,7 +251,6 @@ async function mount(draft: string, extra: MountOptions = {}) {
         initialTemplateId: 'user-basic',
         maxInputChars: 20_000,
         streaming: true,
-        countdownSeconds: extra.countdownSeconds ?? 0,
         onClose: extra.onClose ?? (() => undefined),
       }),
     )
@@ -310,51 +307,47 @@ async function openDraftView(): Promise<HTMLTextAreaElement> {
   return area
 }
 
-test('倒计时期间只有停止，停止后回到开始优化', async () => {
-  stubFetch(() => new Promise<Response>(() => undefined))
-  await mount('把这句话改得更礼貌', { countdownSeconds: 60 })
-  await waitFor(() => document.querySelector('.dsh-po-countdown') !== null, '倒计时')
-  assert.equal(findButton('action.start'), undefined, '倒计时中不应出现开始优化')
-  assert.equal(findButton('action.startNow'), undefined, '不应再有立即开始')
-  const stop = findButton('action.stop')
-  assert.ok(stop !== undefined, '倒计时期底部应只有停止')
-  await act(async () => {
-    stop?.click()
+test('首次打开自动开始一次，运行期只有停止，停止后回到开始优化且不自动重开', async () => {
+  const requests: string[] = []
+  stubFetch((init) => {
+    requests.push('optimize')
+    return new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(new Error('aborted')))
+    })
   })
+  await mount('把这句话改得更礼貌')
+  await waitFor(() => findButton('action.stop') !== undefined, '自动开始运行')
+  assert.equal(requests.length, 1, '首次打开只自动开始一次')
+  assert.equal(findButton('action.start'), undefined, '运行中不应出现开始优化')
+  assert.equal(findButton('action.startNow'), undefined, '不应再有立即开始')
+  await clickLabel('action.stop')
   await waitFor(() => findButton('action.start') !== undefined, '停止后出现开始优化')
   assert.ok(document.body.textContent?.includes('state.ready') === true, '应回到就绪提示')
+  assert.equal(requests.length, 1, '手动停止后不自动重开')
 })
 
-test('倒计时在后台超时：回前台转可开始，不补发请求', async () => {
-  const realNow = Date.now
-  let offset = 0
-  Date.now = () => realNow() + offset
+test('手动停止回到 READY 后，再点开始优化才重新请求', async () => {
   const requests: string[] = []
-  try {
-    stubFetch(() => {
-      requests.push('optimize')
-      return new Promise<Response>(() => undefined)
+  stubFetch((init) => {
+    requests.push('optimize')
+    return new Promise<Response>((resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(new Error('aborted')))
+      if (requests.length === 2) {
+        resolve(
+          new Response(JSON.stringify({ requestId: 'r2', text: '第二次结果', durationMs: 1 }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          }),
+        )
+      }
     })
-    await mount('把这句话改得更礼貌', { countdownSeconds: 60 })
-    await waitFor(() => document.querySelector('.dsh-po-countdown') !== null, '倒计时')
-    // 后台节流（requirements §9.5.1）：回前台时已过截止时间，不补发请求，转 READY。
-    offset = 61_000
-    Object.defineProperty(document, 'visibilityState', {
-      configurable: true,
-      get: () => 'visible',
-    })
-    await act(async () => {
-      document.dispatchEvent(new dom.window.Event('visibilitychange'))
-    })
-    await waitFor(() => findButton('action.start') !== undefined, '回前台转可开始')
-    assert.equal(findButton('action.stop'), undefined, '不应继续倒计时')
-    assert.ok(document.body.textContent?.includes('state.ready') === true, '应回到就绪提示')
-    assert.equal(requests.length, 0, '后台超时不应补发请求')
-  } finally {
-    Date.now = realNow
-    // 删掉自有 getter 后回落到 jsdom 原型的 'visible'，无需另存 descriptor 再回写。
-    Reflect.deleteProperty(document, 'visibilityState')
-  }
+  })
+  await mount('把这句话改得更礼貌')
+  await waitFor(() => findButton('action.stop') !== undefined, '自动开始运行')
+  await clickLabel('action.stop')
+  await waitFor(() => findButton('action.start') !== undefined, '停止后出现开始优化')
+  await clickLabel('action.start')
+  await waitFor(() => requests.length === 2, '再次点击后重新请求')
 })
 
 test('生成中标题带组号，来自真实中文文案', async () => {
@@ -374,21 +367,27 @@ test('生成中标题带组号，来自真实中文文案', async () => {
   assert.equal(statuses[0]?.textContent?.trim(), tZh('state.waiting'), '尚无内容时显示等待响应')
   assert.equal(findButton(tZh('action.start')), undefined, '运行中不应出现开始优化')
   assert.ok(findButton(tZh('action.stop')) !== undefined, '运行中应只有停止')
-  // 运行期三区（06 §3/§4）：优化区有区域头「优化工作区」，默认展开并锁定（不改写折叠态，D1）。
+  // 运行期三区（06 §3/§4）：优化区有区域头「优化工作区」，始终展开且不可折叠。
   const optRegion = document.querySelector('[data-dsh-po-opt-region]')
   assert.ok(optRegion !== null, '运行期应渲染优化工作区')
-  const optDetails = optRegion.querySelector<HTMLDetailsElement>('details[data-dsh-po-opt-details]')
-  assert.ok(optDetails !== null, '运行期优化区应是 details 外壳')
-  assert.equal(optDetails.open, true, '运行期 open 与 DONE 一致（默认展开，不强制翻转）')
+  assert.equal(optRegion.querySelector('details'), null, '优化区不再使用 details 外壳')
   assert.equal(
-    optDetails.querySelector('[data-dsh-po-region-title]')?.textContent?.trim(),
+    document.querySelector('[data-dsh-po-opt-details]'),
+    null,
+    '优化区不再暴露 details 锚点',
+  )
+  const optHead = optRegion.querySelector<HTMLElement>('[data-dsh-po-region-head]')
+  assert.ok(optHead !== null, '优化区应有区域头')
+  assert.equal(optHead.getAttribute('aria-disabled'), null, '优化区区域头不带 aria-disabled')
+  assert.equal(optHead.getAttribute('tabindex'), null, '优化区区域头不可聚焦')
+  assert.equal(optHead.tagName, 'DIV', '优化区区域头不是 summary')
+  const optArrow = optHead.querySelector<HTMLElement>('[data-dsh-po-region-arrow]')
+  assert.ok(optArrow !== null, '优化区应有静态展开箭头')
+  assert.equal(optArrow.getAttribute('aria-hidden'), 'true', '静态箭头对读屏隐藏')
+  assert.equal(
+    optHead.querySelector('[data-dsh-po-region-title]')?.textContent?.trim(),
     tZh('result.optimizeRegion'),
     '运行期区域头为「优化工作区」',
-  )
-  assert.equal(
-    optDetails.querySelector('summary')?.getAttribute('aria-disabled'),
-    'true',
-    '运行期优化区 summary 锁定',
   )
   assert.equal(
     document.querySelector('details[data-dsh-po-original] summary')?.getAttribute('aria-disabled'),
@@ -433,14 +432,31 @@ test('生成中标题带组号，来自真实中文文案', async () => {
     0,
     '运行期不渲染结果动作按钮',
   )
-  // 锁定态点击摘要不改变展开态（jsdom 的 details toggle 是异步任务，等一拍再断言）。
-  await act(async () => {
-    optDetails.querySelector('summary')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    await new Promise((resolve) => setTimeout(resolve, 0))
-  })
-  assert.equal(optDetails.open, true, '锁定态点击优化区摘要不收起')
-  // 首组运行期尚无历史版本：历史区不渲染（「无历史不显示」的负向口径，06 §4）。
-  assert.equal(document.querySelector('#dsh-po-history'), null, '首组运行期不显示历史区（无历史）')
+  // 首组运行期无历史也常显历史区，标题计数为 0，锁定且保持默认折叠。
+  const history = document.querySelector<HTMLDetailsElement>('#dsh-po-history')
+  assert.ok(history !== null, '首组运行期也显示历史区')
+  assert.equal(history.open, false, '历史区默认折叠')
+  assert.equal(
+    history.querySelector('[data-dsh-po-region-title]')?.textContent?.trim(),
+    tZh('history.title', { count: 0 }),
+    '无历史时标题为「历史优化（0）」',
+  )
+  assert.equal(
+    history.querySelector('summary')?.getAttribute('aria-disabled'),
+    'true',
+    '运行期历史区 summary 锁定',
+  )
+  // 三区固定顺序：原始 → 优化 → 历史。
+  const original = document.querySelector('details[data-dsh-po-original]')
+  assert.ok(original !== null, '应渲染原始区')
+  assert.ok(
+    (original.compareDocumentPosition(optRegion) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+    '原始区在优化区之前',
+  )
+  assert.ok(
+    (optRegion.compareDocumentPosition(history) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+    '优化区在历史区之前',
+  )
 })
 
 test('请求失败后渲染错误文案与开始优化按钮', async () => {
@@ -760,12 +776,16 @@ test('DONE 的复制/替换/继续优化在优化区右下角，替换为主按�
   assert.ok(copy?.classList.contains('dsh-po-btn--primary') === false, '复制应为次按钮')
 })
 
-test('倒计时与就绪态底部只有停止/开始，没有【关闭】', async () => {
-  stubFetch(() => new Promise<Response>(() => undefined))
-  await mount('把这句话改得更礼貌', { countdownSeconds: 60 })
-  await waitFor(() => document.querySelector('.dsh-po-countdown') !== null, '倒计时')
-  assert.deepEqual(footerLabels(), ['action.stop'], '倒计时底部只有停止')
-  assertNoFooterClose('倒计时')
+test('运行态与就绪态底部只有停止/开始，没有【关闭】', async () => {
+  stubFetch((init) => {
+    return new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(new Error('aborted')))
+    })
+  })
+  await mount('把这句话改得更礼貌')
+  await waitFor(() => findButton('action.stop') !== undefined, '运行中')
+  assert.deepEqual(footerLabels(), ['action.stop'], '运行态底部只有停止')
+  assertNoFooterClose('运行态')
   await clickLabel('action.stop')
   await waitFor(() => findButton('action.start') !== undefined, '停止后回到就绪')
   assert.deepEqual(footerLabels(), ['action.start'], '就绪底部只有开始优化')
@@ -803,7 +823,7 @@ test('ERROR 底部只有开始优化，没有【关闭】', async () => {
   await mount('把这句话改得更礼貌')
   await waitFor(() => document.querySelector('.dsh-po-empty[role="alert"]') !== null, '错误块')
   assert.deepEqual(footerLabels(), ['action.start'], 'ERROR 底部只有开始优化')
-  assert.equal(document.querySelector('#dsh-po-history'), null, '首次失败不渲染历史区')
+  assert.ok(document.querySelector('#dsh-po-history') !== null, '首次失败也显示历史区')
   assertNoFooterClose('ERROR')
 })
 
@@ -1422,18 +1442,33 @@ test('历史区默认折叠，展开可见多组且顺序与标识正确', async
   assert.equal(details.open, false, '再次点摘要后收起')
 })
 
-test('t31 优化工作区三行结构与折叠：标题、行1组号+版本、行2结果在前、行3文档框', async () => {
+test('t31 优化工作区三行结构与静态展开：标题、行1组号+版本、行2结果在前、行3文档框', async () => {
   await mountDone('把这句话改得更礼貌', { t: tZh })
-  const details = document.querySelector<HTMLDetailsElement>('details[data-dsh-po-opt-details]')
-  assert.ok(details !== null, '优化工作区应是可折叠 details')
-  assert.equal(details.open, true, '优化工作区默认展开')
+  const region = document.querySelector<HTMLElement>('[data-dsh-po-opt-region]')
+  assert.ok(region !== null, '优化工作区应存在')
+  assert.equal(region.querySelector('details'), null, '优化工作区不再使用 details')
   assert.equal(
-    details.querySelector('[data-dsh-po-region-title]')?.textContent?.trim(),
+    document.querySelector('[data-dsh-po-opt-details]'),
+    null,
+    '不再暴露优化区 details 锚点',
+  )
+  const optHead = region.querySelector<HTMLElement>('[data-dsh-po-region-head]')
+  assert.ok(optHead !== null, '优化区应有区域头')
+  assert.equal(optHead.tagName, 'DIV', '优化区区域头不是 summary')
+  assert.equal(optHead.getAttribute('aria-disabled'), null, '优化区区域头不带 aria-disabled')
+  assert.equal(optHead.getAttribute('tabindex'), null, '优化区区域头不可聚焦')
+  assert.equal(
+    optHead.querySelector('[data-dsh-po-region-arrow]')?.getAttribute('aria-hidden'),
+    'true',
+    '静态展开箭头对读屏隐藏',
+  )
+  assert.equal(
+    optHead.querySelector('[data-dsh-po-region-title]')?.textContent?.trim(),
     tZh('result.optimizeRegion'),
     '区域头标题为「优化工作区」',
   )
   // 行1：当前优化组 N + 紧邻版本号（单版本也显示 v1）
-  const head = details.querySelector('[data-dsh-po-opt-head]')
+  const head = region.querySelector('[data-dsh-po-opt-head]')
   assert.ok(head !== null, '行1 容器应存在')
   assert.equal(
     head.querySelector('[data-dsh-po-opt-gname]')?.textContent?.trim(),
@@ -1447,14 +1482,14 @@ test('t31 优化工作区三行结构与折叠：标题、行1组号+版本、�
     '单版本也显示 v1',
   )
   // 行2：结果在前、原文在后
-  const segButtons = [...details.querySelectorAll<HTMLButtonElement>('.dsh-po-segrow [role="tab"]')]
+  const segButtons = [...region.querySelectorAll<HTMLButtonElement>('.dsh-po-segrow [role="tab"]')]
   assert.deepEqual(
     segButtons.map((button) => button.id),
     ['dsh-po-result-tab-result', 'dsh-po-result-tab-edit'],
     '行2 分段钮结果在前、原文在后',
   )
   // 行3：结果只读框 min-height 160
-  const doc = details.querySelector<HTMLElement>('pre.dsh-po-doc-md')
+  const doc = region.querySelector<HTMLElement>('pre.dsh-po-doc-md')
   assert.ok(doc !== null, '行3 结果只读框应存在')
   assert.match(
     STYLES,
@@ -1462,47 +1497,45 @@ test('t31 优化工作区三行结构与折叠：标题、行1组号+版本、�
     '结果只读框 min-height 160px',
   )
 
-  // 折叠后仅留区域头（标题仍在），内容隐藏。
-  await clickSummary(details)
-  assert.equal(details.open, false, '可折叠收起')
-  assert.equal(
-    details.querySelector('[data-dsh-po-region-title]')?.textContent?.trim(),
-    tZh('result.optimizeRegion'),
-    '折叠后仍保留区域头标题',
-  )
+  // 点击区域头不改变结构，内容始终展开。
+  await act(async () => {
+    optHead.click()
+  })
+  assert.equal(region.querySelector('details'), null, '点击区域头后仍无 details')
+  assert.ok(region.querySelector('pre.dsh-po-doc-md') !== null, '点击区域头后内容仍可见')
 })
 
-test('DONE 折叠优化区后点「优化」，运行期保持折叠不强制展开', async () => {
+test('DONE 优化区始终展开且不可折叠，跨相位保持静态结构', async () => {
   const release = stubFirstThenRelease()
   await mount('把这句话改得更礼貌', { t: tZh })
   await waitDone(tZh)
-  const before = document.querySelector<HTMLDetailsElement>('details[data-dsh-po-opt-details]')
-  assert.ok(before !== null, '应存在优化区 details')
-  await clickSummary(before)
-  assert.equal(before.open, false, '先折叠优化区')
+  const before = document.querySelector<HTMLElement>('[data-dsh-po-opt-region]')
+  assert.ok(before !== null, 'DONE 应有优化区')
+  assert.equal(before.querySelector('details'), null, 'DONE 优化区没有 details')
 
-  // 进入运行期：折叠态保持，不强制展开（跨相位同构 R1/D1）。
+  // 进入运行期：优化区仍为静态展开结构。
   await clickLabel(tZh('action.optimize'))
   await waitFor(
     () => document.querySelector('[data-dsh-po-status="running"]') !== null,
     '进入运行期',
   )
-  const running = document.querySelector<HTMLDetailsElement>('details[data-dsh-po-opt-details]')
-  assert.ok(running !== null, '运行期优化区 details 应存在')
-  assert.equal(running.open, false, '运行期不改写折叠态：DONE 折叠后进入运行期仍为 false')
+  const running = document.querySelector<HTMLElement>('[data-dsh-po-opt-region]')
+  assert.ok(running !== null, '运行期优化区应存在')
+  assert.equal(running.querySelector('details'), null, '运行期优化区没有 details')
   assert.equal(
-    running.querySelector('summary')?.getAttribute('aria-disabled'),
-    'true',
-    '运行期优化区 summary 锁定',
+    running.querySelector('[data-dsh-po-region-head]')?.tagName,
+    'DIV',
+    '运行期优化区区域头不是 summary',
   )
 
-  // 完成回到 DONE 后仍保持折叠（两态 open 一致）。
+  // 完成回到 DONE 后结构不变。
   await act(async () => {
     release?.()
   })
   await waitDone(tZh)
-  const after = document.querySelector<HTMLDetailsElement>('details[data-dsh-po-opt-details]')
-  assert.equal(after?.open, false, '完成后优化区仍保持折叠')
+  const after = document.querySelector<HTMLElement>('[data-dsh-po-opt-region]')
+  assert.ok(after !== null, '完成后优化区应存在')
+  assert.equal(after.querySelector('details'), null, '完成后优化区仍无 details')
 })
 
 test('跨相位同构：DONE 与运行期共用 compare 容器、底部信息行与单一原始块', async () => {
@@ -1525,8 +1558,11 @@ test('跨相位同构：DONE 与运行期共用 compare 容器、底部信息行
     true,
     'DONE 优化区带 dsh-po-compare__result 类名',
   )
-  const doneDetails = document.querySelector<HTMLDetailsElement>('details[data-dsh-po-opt-details]')
-  assert.equal(doneDetails?.open, true, 'DONE 优化区默认展开')
+  assert.equal(
+    document.querySelector('details[data-dsh-po-opt-details]'),
+    null,
+    'DONE 优化区不再使用 details',
+  )
   const doneFoot = document.querySelector('[data-dsh-po-opt-foot]')
   assert.ok(doneFoot !== null, 'DONE 应有常驻底部信息行')
   assert.ok(
@@ -1565,19 +1601,23 @@ test('跨相位同构：DONE 与运行期共用 compare 容器、底部信息行
     runningFoot.querySelector('[data-dsh-po-status="running"]') !== null,
     '运行期状态位在底部信息行',
   )
-  const runningDetails = document.querySelector<HTMLDetailsElement>(
-    'details[data-dsh-po-opt-details]',
+  const runningRegion = document.querySelector<HTMLElement>('[data-dsh-po-opt-region]')
+  assert.ok(runningRegion !== null, '运行期应有优化区')
+  assert.equal(runningRegion.querySelector('details'), null, '运行期优化区没有 details')
+  assert.ok(
+    runningRegion.querySelector('[data-dsh-po-region-arrow]') !== null,
+    '运行期优化区保留静态箭头',
   )
-  assert.equal(runningDetails?.open, doneDetails?.open, '两态 opt details 的 open 属性相等')
 
   await act(async () => {
     release?.()
   })
   await waitDone(tZh)
-  const settledDetails = document.querySelector<HTMLDetailsElement>(
-    'details[data-dsh-po-opt-details]',
+  assert.equal(
+    document.querySelector('[data-dsh-po-opt-region] details'),
+    null,
+    '完成后优化区仍无 details',
   )
-  assert.equal(settledDetails?.open, doneDetails?.open, '完成后 open 仍与首次 DONE 一致')
 })
 
 test('DONE 展开原始区后进入运行期锁定仍展开，完成后保持展开', async () => {
@@ -1850,7 +1890,6 @@ test('关闭路径四：卡片打开后再点入口按钮关闭', async () => {
           maxInputChars: 20_000,
           defaultTemplateId: 'user-basic',
           stream: true,
-          countdownSeconds: 0,
         }),
       }),
     )
@@ -1893,29 +1932,43 @@ test('运行中关闭：先中断在途请求再丢弃结果', async () => {
   assert.equal(observed.signal?.aborted, true, '关闭必须先中断在途请求')
 })
 
-test('倒计时中关闭：取消倒计时且不发起请求', async () => {
-  let calls = 0
-  stubFetch(() => {
-    calls += 1
+test('模板清单就绪前关闭：不发起优化请求', async () => {
+  let optimizeCalls = 0
+  let resolveTemplates: ((response: Response) => void) | undefined
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    let url: string
+    if (typeof input === 'string') url = input
+    else if (input instanceof URL) url = input.href
+    else url = input.url
+    if (url.endsWith('/templates')) {
+      return new Promise<Response>((resolve) => {
+        resolveTemplates = resolve
+      })
+    }
+    optimizeCalls += 1
     return new Promise<Response>(() => undefined)
-  })
+  }) as typeof fetch
   let closed = 0
   await mount('把这句话改得更礼貌', {
-    countdownSeconds: 60,
     onClose: () => {
       closed += 1
     },
   })
-  await waitFor(() => document.querySelector('.dsh-po-countdown') !== null, '倒计时')
+  await waitFor(() => resolveTemplates !== undefined, '模板请求已发出')
   await act(async () => {
     document.querySelector<HTMLButtonElement>('.dsh-po-card__close')?.click()
   })
   assert.equal(closed, 1, '应触发 onClose')
-  assert.equal(document.querySelector('.dsh-po-countdown'), null, '关闭后倒计时应消失（已取消）')
+  resolveTemplates?.(
+    new Response(JSON.stringify(templatesBody), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    }),
+  )
   await act(async () => {
     await Promise.resolve()
   })
-  assert.equal(calls, 0, '倒计时中关闭不应发出优化请求')
+  assert.equal(optimizeCalls, 0, '模板就绪前关闭不应补发优化请求')
 })
 
 test('关闭不改写草稿', async () => {

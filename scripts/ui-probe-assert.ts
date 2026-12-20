@@ -5,8 +5,9 @@
  * 以非零退出，从而让「界面行为没被验证」变成可见失败，而不是一份躺在 `.scratch/`
  * 里的 JSON。纯函数、无 IO，便于逐条单测。
  *
- * 判定项来自 `docs/spec/06-ui.md` §4/§5/§7：COUNTDOWN 只给「停止」、DONE 才在结果
- * 右下角出现「复制」「替换」「继续优化」、空草稿不打开卡片只弹 toast。
+ * 判定项来自 `docs/spec/06-ui.md` §3/§4/§7：首次打开自动开始、三区固定布局、
+ * 优化工作区始终展开不可折叠、DONE 才在结果右下角出现「复制」「替换」「继续优化」、
+ * 空草稿不打开卡片只弹 toast。
  */
 
 export interface ProbeResponse {
@@ -22,6 +23,14 @@ export interface RegionSnapshot {
   readonly locked: boolean
   /** summary `::before` 折叠箭头的计算样式 transform：展开为旋转矩阵、折叠为 none。 */
   readonly arrow: string
+  /** 区域标题文本（优化区与原始/历史共用同一锚点）。 */
+  readonly title?: string | null
+  /** 该区域是否由 details 包裹（优化区应为 false）。 */
+  readonly isDetails?: boolean
+  /** 静态箭头是否对辅助技术隐藏（优化区应为 true）。 */
+  readonly arrowHidden?: boolean | null
+  /** 区域头是否可交互（summary/button/tabindex/role=button/aria-disabled）。 */
+  readonly headerInteractive?: boolean
 }
 
 /** 区头相对视口的矩形（px）。 */
@@ -72,7 +81,6 @@ export interface CrossPhaseFrame {
   readonly compare: CrossPhaseRect | null
   readonly original: CrossPhaseRect | null
   readonly optRegion: CrossPhaseRect | null
-  readonly optDetails: CrossPhaseRect | null
   readonly regionHead: CrossPhaseRect | null
   readonly optHead: CrossPhaseRect | null
   readonly segRow: CrossPhaseRect | null
@@ -90,10 +98,29 @@ export interface CrossPhaseEvidence {
 }
 
 export interface OptimizeEvidence {
-  countdownVisible?: boolean
-  startVisibleInCountdown?: boolean
-  countdownTemplateDisabled?: boolean
-  countdownFooterButtons?: string[]
+  /** 首次打开是否自动进入 RUNNING。 */
+  autoStarted?: boolean
+  /** 首次打开到 DONE 之间的 optimize 请求次数（应恰好 1 次）。 */
+  firstRunHits?: number | null
+  /** 首次 DONE 时历史区的常显/空态证据。 */
+  historyEmpty?: {
+    readonly present: boolean
+    readonly title: string | null
+    readonly emptyText: string | null
+    readonly open: boolean
+  } | null
+  /** 三区固定布局：DOM 顺序与区域头样式。 */
+  regionLayout?: {
+    readonly order: string[]
+    readonly headers: {
+      readonly region: string
+      readonly hasHead: boolean
+      readonly title: string | null
+      readonly fontSize: string
+      readonly fontWeight: string
+      readonly arrowFontSize: string
+    }[]
+  } | null
   doneText?: string
   actions?: string[]
   footerButtons?: string[]
@@ -117,8 +144,6 @@ export interface OptimizeEvidence {
     readonly flexGrow: string
     readonly letterSpacing: number
   } | null
-  /** 倒计时块中心相对承载区的偏移（px，应 ≤1，06 §3）。 */
-  countdownCentered?: { readonly dx: number; readonly dy: number } | null
   editApplied?: boolean
   /** 原始块是否排在结果块之前（v3 定稿：原始区位于优化区之上）。 */
   originalBeforeResult?: boolean
@@ -150,7 +175,7 @@ export interface OptimizeEvidence {
   cardAfterAbort?: number
   emptyCardCount?: number
   emptyToastText?: string
-  /** 运行期（RUNNING/STOPPING）三区快照：区域头标题与原始/优化/历史（无历史为 null）。 */
+  /** 运行期（RUNNING/STOPPING）三区快照：区域头标题与原始/优化/历史（历史区常显）。 */
   running?: {
     readonly title: string | null
     readonly original: RegionSnapshot | null
@@ -164,9 +189,10 @@ export interface OptimizeEvidence {
     readonly originalExpanded: RegionSnapshot | null
     readonly originalCollapsed: RegionSnapshot | null
     readonly optimizeExpanded: RegionSnapshot | null
-    readonly optimizeCollapsed: RegionSnapshot | null
+    readonly optimizeAfterClick: RegionSnapshot | null
     readonly historyExpanded: RegionSnapshot | null
     readonly historyCollapsed: RegionSnapshot | null
+    readonly historyCollapsedBeforeRun: RegionSnapshot | null
   }
   /** 跨相位双帧（运行期 / DONE）：逐区域矩形与结果框样式（计划 §4.6）。 */
   crossPhase?: CrossPhaseEvidence | null
@@ -212,18 +238,19 @@ const DONE_MAIN_BUTTON = '优化'
 /** 继续优化界面底部唯一动作（06-ui.md §14）。 */
 const ITERATE_SUBMIT = '提交'
 
-/** 倒计时底部唯一动作（06-ui.md §5）。 */
-const COUNTDOWN_STOP = '停止'
-
 /** 判定一次 `ui-optimize-probe` 的证据是否通过；每失败一项都给出可读原因。 */
 export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionResult {
   const failures: string[] = []
 
-  if (evidence.countdownVisible !== true) {
-    failures.push('首次打开没有倒计时：COUNTDOWN 应出现「即将开始优化…」')
+  if (evidence.autoStarted !== true) {
+    failures.push('首次打开应自动开始优化：未观察到 RUNNING')
   }
-  if (evidence.startVisibleInCountdown === true) {
-    failures.push('倒计时里出现「开始优化」：COUNTDOWN 应只有「停止」')
+  if (
+    evidence.firstRunHits !== undefined &&
+    evidence.firstRunHits !== null &&
+    evidence.firstRunHits !== 1
+  ) {
+    failures.push(`首次打开应只自动发起一次优化：实际请求 ${String(evidence.firstRunHits)} 次`)
   }
   if (typeof evidence.doneText !== 'string' || evidence.doneText.trim().length === 0) {
     failures.push('DONE 结果为空：结果区没有可读文本（textarea 需按 value 读取）')
@@ -251,16 +278,6 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
   if (!(evidence.emptyToastText ?? '').includes(EMPTY_TOAST)) {
     failures.push(`空草稿没有弹「${EMPTY_TOAST}」：实际 ${evidence.emptyToastText ?? '空'}`)
   }
-  if (evidence.countdownTemplateDisabled !== true) {
-    failures.push('倒计时期间模板选择器应禁用：避免倒计时中途改选')
-  }
-  if (evidence.countdownFooterButtons !== undefined) {
-    // 逐项等于「停止」不足以区分「只剩停止」与「底部为空」，按规格要求恰好一项。
-    const buttons = evidence.countdownFooterButtons
-    if (buttons.length !== 1 || buttons[0] !== COUNTDOWN_STOP) {
-      failures.push(`倒计时底部应只有「${COUNTDOWN_STOP}」：实际 ${buttons.join('、') || '空'}`)
-    }
-  }
   if (evidence.footerButtons !== undefined) {
     if (evidence.footerButtons.includes(FOOTER_CLOSE)) {
       failures.push(
@@ -276,6 +293,62 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
   }
   if (evidence.originalCollapsed !== true) {
     failures.push('原始提示词应默认折叠：details 初始为关闭态')
+  }
+  // 历史区常显与空态（06-ui.md §4）：首次 DONE 尚无历史组，仍要渲染折叠区与空态文案。
+  if (evidence.historyEmpty === undefined || evidence.historyEmpty === null) {
+    failures.push('缺少首次 DONE 历史区证据 evidence.historyEmpty：历史常显口径未被验证')
+  } else {
+    const empty = evidence.historyEmpty
+    if (empty.present !== true) {
+      failures.push('DONE 应始终渲染历史优化区：无历史组时也不得隐藏')
+    }
+    if (empty.title !== '历史优化（0）') {
+      failures.push(`无历史时区域头应显示「历史优化（0）」：实际 ${empty.title ?? '未测'}`)
+    }
+    if (!(empty.emptyText ?? '').includes('暂无历史优化')) {
+      failures.push(`历史区空态应显示「暂无历史优化」：实际 ${empty.emptyText ?? '未测'}`)
+    }
+    if (empty.open !== false) {
+      failures.push('历史优化区应默认折叠：details 初始为关闭态')
+    }
+  }
+  // 三区固定布局与统一区域头（06-ui.md §4）。
+  if (evidence.regionLayout === undefined || evidence.regionLayout === null) {
+    failures.push('缺少三区布局证据 evidence.regionLayout：固定顺序与区域头未被验证')
+  } else {
+    const layout = evidence.regionLayout
+    const expectedOrder = ['original', 'optimize', 'history']
+    if (layout.order.join(',') !== expectedOrder.join(',')) {
+      failures.push(
+        `三区顺序应为 ${expectedOrder.join(' → ')}：实际 ${layout.order.join(' → ') || '空'}`,
+      )
+    }
+    if (layout.headers.length !== 3) {
+      failures.push(`应有三处区域头：实际 ${String(layout.headers.length)} 处`)
+    }
+    for (const header of layout.headers) {
+      if (!header.hasHead) failures.push(`${header.region} 区域缺少 data-dsh-po-region-head`)
+      if (header.fontSize !== '13px' || header.fontWeight !== '600') {
+        failures.push(
+          `${header.region} 区域标题应为 13px/600：实际 ${header.fontSize}/${header.fontWeight}`,
+        )
+      }
+      if (header.arrowFontSize !== '11px') {
+        failures.push(
+          `${header.region} 区域箭头字号应为 11px：实际 ${header.arrowFontSize || '未测'}`,
+        )
+      }
+    }
+    const titles = new Map(layout.headers.map((header) => [header.region, header.title]))
+    if (titles.get('original') !== '原始提示词') {
+      failures.push(`原始区标题应为「原始提示词」：实际 ${titles.get('original') ?? '未测'}`)
+    }
+    if (titles.get('optimize') !== '优化工作区') {
+      failures.push(`优化区标题应为「优化工作区」：实际 ${titles.get('optimize') ?? '未测'}`)
+    }
+    if (!(titles.get('history') ?? '').startsWith('历史优化（')) {
+      failures.push(`历史区标题应带计数「历史优化（N）」：实际 ${titles.get('history') ?? '未测'}`)
+    }
   }
   if (evidence.originalBeforeResult !== true) {
     failures.push('原始提示词应排在结果块之前：DONE 主区原始折叠区位于优化区之上')
@@ -340,16 +413,6 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
       failures.push('「模板」标签应单行不换行、不收缩且字间距 ≥0.4px（06 §2）')
     }
   }
-  if (evidence.countdownCentered !== undefined) {
-    const centered = evidence.countdownCentered
-    if (centered === null || centered.dx > 1 || centered.dy > 1) {
-      failures.push(
-        `倒计时应在内容区水平+垂直居中（误差 ≤1px）：实际 ${
-          centered === null ? '未测' : `dx=${centered.dx.toFixed(1)} dy=${centered.dy.toFixed(1)}`
-        }`,
-      )
-    }
-  }
   if (evidence.editApplied !== true) {
     failures.push('结果就地编辑未生效：编辑后 textarea 值未保留标记')
   }
@@ -401,15 +464,24 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
       failures.push(`运行期优化区应显示区域头「优化工作区」：实际 ${running.title ?? '未测'}`)
     }
     if (running.optimize === null) {
-      failures.push('运行期未找到优化工作区 details[data-dsh-po-opt-details]')
+      failures.push('运行期未找到优化工作区 [data-dsh-po-opt-region]')
     } else {
-      // 跨相位同构（计划 D1）：运行期不改写折叠态，open 应与 DONE 折叠后的状态一致。
-      const optimizeCollapsedOpen = evidence.regions?.optimizeCollapsed?.open
-      if (optimizeCollapsedOpen !== undefined && running.optimize.open !== optimizeCollapsedOpen) {
-        failures.push('运行期优化工作区开合应与 DONE 一致：运行期不强制翻转折叠态')
+      if (running.optimize.isDetails !== false) {
+        failures.push('运行期优化工作区不应是 details：应始终展开且不可折叠')
       }
-      if (running.optimize.locked !== true) {
-        failures.push('运行期优化工作区应锁定：summary 应 aria-disabled="true"')
+      if (running.optimize.headerInteractive !== false) {
+        failures.push(
+          '运行期优化区区域头不应可交互：不得是 summary/button 或带 tabindex/aria-disabled',
+        )
+      }
+      if (running.optimize.locked !== false) {
+        failures.push('运行期优化工作区不应带 aria-disabled：它不是可折叠控件')
+      }
+      if (running.optimize.arrowHidden !== true) {
+        failures.push('运行期优化区静态箭头应 aria-hidden="true"')
+      }
+      if (running.optimize.arrow === '' || running.optimize.arrow === 'none') {
+        failures.push('运行期优化区静态箭头应保持展开朝向（rotate(90deg)）')
       }
     }
     if (running.original === null) {
@@ -418,13 +490,13 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
       failures.push('运行期原始提示词区应锁定：summary 应 aria-disabled="true"')
     }
     if (running.history === null) {
-      failures.push('运行期未找到历史区 #dsh-po-history：应展示「展开但锁定」的历史区')
+      failures.push('运行期未找到历史区 #dsh-po-history：历史区应始终渲染')
     } else {
-      if (running.history.open !== true) {
-        failures.push('运行期历史区应保持展开：details#dsh-po-history 应 open')
+      if (running.history.open !== false) {
+        failures.push('运行期历史区应保持当前折叠态：折叠进入运行期时不得强制展开')
       }
       if (running.history.locked !== true) {
-        failures.push('运行期历史区存在时应锁定：summary 应 aria-disabled="true"')
+        failures.push('运行期历史区应锁定：summary 应 aria-disabled="true"')
       }
     }
     // 区头同帧取证（06-ui.md §4）：探针把两个区头的矩形与视口高写进 heads，
@@ -450,30 +522,46 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
     failures.push('缺少 DONE 三区快照 evidence.regions：折叠箭头口径未被验证')
   } else {
     const regions = evidence.regions
-    // 优化区：默认展开、解锁，折叠后收起，箭头两态不同。
+    // 优化区：始终展开、不可折叠、静态箭头；点区域头不改变结构。
     if (regions.optimizeExpanded === null) {
-      failures.push('DONE 未找到优化工作区 details[data-dsh-po-opt-details]')
+      failures.push('DONE 未找到优化工作区 [data-dsh-po-opt-region]')
     } else {
+      if (regions.optimizeExpanded.isDetails !== false) {
+        failures.push('DONE 优化工作区不应是 details：应始终展开且不可折叠')
+      }
+      if (regions.optimizeExpanded.headerInteractive !== false) {
+        failures.push(
+          'DONE 优化区区域头不应可交互：不得是 summary/button 或带 tabindex/aria-disabled',
+        )
+      }
       if (regions.optimizeExpanded.open !== true) {
-        failures.push('DONE 优化工作区应默认展开')
+        failures.push('DONE 优化工作区应始终展开')
       }
       if (regions.optimizeExpanded.locked !== false) {
-        failures.push('DONE 优化工作区应解锁：summary 不应 aria-disabled="true"')
+        failures.push('DONE 优化工作区不应带 aria-disabled：它不是可折叠控件')
+      }
+      if (regions.optimizeExpanded.arrowHidden !== true) {
+        failures.push('DONE 优化区静态箭头应 aria-hidden="true"')
+      }
+      if (regions.optimizeExpanded.arrow === '' || regions.optimizeExpanded.arrow === 'none') {
+        failures.push('DONE 优化区静态箭头应保持展开朝向（rotate(90deg)）')
       }
     }
-    if (regions.optimizeCollapsed === null) {
-      failures.push('DONE 优化区折叠态未测到')
+    if (regions.optimizeAfterClick === null) {
+      failures.push('DONE 优化区点击后快照未测到')
     } else {
-      if (regions.optimizeCollapsed.open !== false) {
-        failures.push('DONE 优化区折叠态应为收起：details 不应 open')
+      if (
+        regions.optimizeAfterClick.isDetails !== false ||
+        regions.optimizeAfterClick.open !== true ||
+        regions.optimizeAfterClick.locked !== false
+      ) {
+        failures.push('DONE 点击优化区区域头后仍应保持静态展开、不可折叠')
       }
       if (
         regions.optimizeExpanded !== null &&
-        regions.optimizeExpanded.arrow === regions.optimizeCollapsed.arrow
+        regions.optimizeExpanded.arrow !== regions.optimizeAfterClick.arrow
       ) {
-        failures.push(
-          `优化区折叠箭头应随开合两态不同：展开/折叠同为 ${regions.optimizeExpanded.arrow || '空'}`,
-        )
+        failures.push('DONE 点击优化区区域头不应改变静态箭头朝向')
       }
     }
     // 原始区：默认折叠（open=false，与 originalCollapsed 一致）、解锁，两态箭头不同。
@@ -519,11 +607,21 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
     }
     if (regions.historyExpanded === null) {
       failures.push('DONE 历史区展开态未测到')
-    } else if (
-      regions.historyCollapsed !== null &&
-      regions.historyExpanded.arrow === regions.historyCollapsed.arrow
-    ) {
-      failures.push('历史区折叠箭头应随开合两态不同')
+    } else {
+      if (regions.historyExpanded.open !== true) {
+        failures.push('DONE 历史区展开态应展开：details 应 open')
+      }
+      if (
+        regions.historyCollapsed !== null &&
+        regions.historyExpanded.arrow === regions.historyCollapsed.arrow
+      ) {
+        failures.push('历史区折叠箭头应随开合两态不同')
+      }
+    }
+    if (regions.historyCollapsedBeforeRun === null) {
+      failures.push('DONE 历史区运行前折叠态未测到')
+    } else if (regions.historyCollapsedBeforeRun.open !== false) {
+      failures.push('DONE 历史区运行前应已折叠回默认态')
     }
   }
   // 跨相位双帧（计划 §4.6）：运行期（首 delta 后）与 DONE 的逐区域几何与结果框样式。
@@ -551,7 +649,6 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
         frame.compare !== null &&
         frame.original !== null &&
         frame.optRegion !== null &&
-        frame.optDetails !== null &&
         frame.regionHead !== null &&
         frame.optHead !== null &&
         frame.segRow !== null &&
@@ -562,7 +659,7 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
       if (!isComplete(doneFrame)) incomplete.push('DONE')
       if (incomplete.length > 0) {
         failures.push(
-          `跨相位帧缺少节点矩形或样式：${incomplete.join('、')}（compare/original/optRegion/optDetails/regionHead/optHead/segRow/result/resultStyle/foot 应齐全）`,
+          `跨相位帧缺少节点矩形或样式：${incomplete.join('、')}（compare/original/optRegion/regionHead/optHead/segRow/result/resultStyle/foot 应齐全）`,
         )
       } else {
         const rRegion = runningFrame.optRegion as CrossPhaseRect
