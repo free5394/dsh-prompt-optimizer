@@ -24,7 +24,8 @@
 ## 代码地图
 
 - 优化卡片：状态机 `src/shared/card.ts`（纯 reducer，事件→状态）｜渲染 `src/client/Card.tsx`（组装）与 `src/client/card/` 下的交互块（`card-view.ts` / `use-card-run.ts` / 各区块组件）｜结果操作按钮组 `src/client/ResultActions.tsx`（DONE 底部与历史组共用，复制→替换→继续优化固定顺序）｜组件冒烟 `test/card-render.test.ts`（jsdom）。`Card.tsx` 的分区与交互口径不在这里复述，见下一条。
-- DONE 结果区：`src/client/card/result-actions.ts` 的 `createResultActions`（动作构造）与 `src/client/card/OptRegion.tsx`（结果区渲染与动作行：结果 `textarea` + 右下角三动作）；样式 `styles.ts` 的 `.dsh-po-preview--editable` / `.dsh-po-actions--result`；文案 `locale/{zh,en}.json` 与 `docs/spec/06-ui.md` §7 同源。
+- DONE 结果区：`src/client/card/result-actions.ts` 的 `createResultActions`（动作构造）与 `src/client/card/OptRegion.tsx`（结果区渲染与动作行：默认只读 `pre.dsh-po-textbox.dsh-po-doc-md`、「原文」视图可编辑 `textarea.dsh-po-src-edit`，右下角三动作）；样式 `styles.ts` 的 `.dsh-po-textbox` / `.dsh-po-doc-md` / `.dsh-po-src-edit` / `.dsh-po-actions--result`；文案 `locale/{zh,en}.json` 与 `docs/spec/06-ui.md` §7 同源。
+- 三区区域头与正文：`src/client/card/Region.tsx` 的 `RegionHead`（箭头 / 标题 / meta 三格，三区共用）与 `Region`（可折叠外壳）；正文三区统一 `.dsh-po-textbox`（只有结果框叠加 `.dsh-po-doc-md` 取 `min-height: 160px`）；三区样式逐字段互等的断言在 `scripts/ui-probe-assert.ts`，规格见 `06-ui.md` §5。
 - 版本与历史组：`src/client/card/VersionChips.tsx`（版本条）与 `src/client/card/HistoryRegion.tsx`（历史恢复区）（切版本、恢复历史组），行为规格见 `06-ui.md` §4/§7。
 - 卡片交互口径：改 `Card.tsx` 或 `src/client/card/**` 前先读 `docs/spec/06-ui.md` §4/§7/§14——§14 是「继续优化模态框」的唯一来源（迭代模板只给单项下拉且禁用改选，只在 `iterate-general`；用户目录里 `mode=iterate` 的模板本期不进选项）。
 
