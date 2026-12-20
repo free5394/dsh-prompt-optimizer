@@ -4,6 +4,22 @@
  *
  * 打开卡片即进入优化流程（首次打开模板列表就绪后自动开始），
  * 所以测试通过「首次打开自动建组」进入 DONE，而不是先点开始。
+ *
+ * ## 测试地图（新增用例前必读）
+ *
+ * 本文件的桩是**全局态**，用例之间会互相污染；单跑一个用例与整文件跑的差别经常来自这里。
+ *
+ * | 桩 / 助手 | 状态在哪 | 何时失效 | 什么时候要自己设 |
+ * | --- | --- | --- | --- |
+ * | `stubFetch(handler)` | `globalThis.fetch` | 永不自清，直到下一次 `stubFetch` | 每个需要优化请求的用例；`mountDone` 会重设它 |
+ * | `stubSequentialResults()` | 同上，按调用序号返回「结果 1/2/3…」 | 同上 | 用 `mountWithGroups` / `mountWithHistoryGroup` 前，要「结果 N」可预测时必须先调 |
+ * | `stubFirstThenHang()` / `stubFirstThenRelease()` | 同上 | 同上 | 需要「首组完成、新组运行中」的用例 |
+ * | `stubConfirm(answer)` | `dom.window.confirm` | 永不自清 | 草稿基线已变仍要替换成功（`true`）或断言取消（`false`）时 |
+ * | `stubClipboard()` | `globalThis.navigator.clipboard` | 由返回值 `restore()` 还原，放在 `try/finally` | 任何点「复制」的用例 |
+ * | `mount*` 挂载的 root | 模块级 `roots` 数组 | `afterEach` 统一 `unmount` | 用例内要提前卸载时 `roots.splice(0)` 后逐个 `unmount()` |
+ *
+ * `mountDone(draft)` 自带 `stubFetch`，会覆盖你事先设好的桩；要验证失败/中止分支请自己
+ * `stubFetch` 再 `mount`。`mountWithGroups` 与 `mountWithHistoryGroup` 都**不**替你设序贯桩。
  */
 
 import assert from 'node:assert/strict'
@@ -2235,4 +2251,80 @@ test('继续优化生成中不出现新版本号，完成后一次性追加', as
   )
   const resultField = document.querySelector<HTMLTextAreaElement>('textarea[data-dsh-po-result]')
   assert.equal(resultField?.value, '结果 3', '「原文」视图为可编辑 textarea 且展示 v3')
+})
+
+test('本次结果的复制与替换回显可同时亮（两块回显互不干扰）', async () => {
+  const clipboard = stubClipboard()
+  const written: string[] = []
+  try {
+    await mountDone('把这句话改得更礼貌', { setDraft: (text) => written.push(text) })
+    await clickAction('copy')
+    assert.equal(actionLabel('copy'), t('action.copied'), '复制回显已复制')
+    await clickAction('replace')
+    assert.equal(actionLabel('replace'), t('action.replaced'), '替换回显已替换')
+    assert.equal(actionLabel('copy'), t('action.copied'), '复制回显仍保留（两块同时亮）')
+  } finally {
+    clipboard.restore()
+  }
+})
+
+test('2 秒回显窗口内卸载卡片：不报错，计时器随卸载清掉', async () => {
+  const clipboard = stubClipboard()
+  try {
+    await mountDone('把这句话改得更礼貌')
+    await clickAction('copy')
+    assert.equal(actionLabel('copy'), t('action.copied'), '复制回显已亮')
+    // 借 afterEach 的同一入口：卸载挂载的根。
+    await act(async () => {
+      for (const root of roots.splice(0)) root.unmount()
+    })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 2100))
+    })
+    assert.equal(roots.length, 0, '卸载后不再挂载任何根')
+    assert.equal(document.querySelector('[data-dsh-po-card]'), null, '卡片已从 DOM 移除')
+  } finally {
+    clipboard.restore()
+  }
+})
+
+test('历史组替换回显：只回显被点的那一组，另一组仍为替换', async () => {
+  await mountWithGroups(3, tZh)
+  const confirms = stubConfirm(true)
+  const details = await openHistory()
+  const entries = [...details.querySelectorAll<HTMLElement>('.dsh-po-history')]
+  const first = entries[0]
+  const second = entries[1]
+  assert.ok(first !== undefined && second !== undefined, '历史应有 2 组')
+
+  await clickActionIn(first, 'replace')
+  assert.equal(actionLabelIn(first, 'replace'), tZh('action.replaced'), '被点组回显已替换')
+  assert.equal(actionLabelIn(second, 'replace'), tZh('action.replace'), '另一组仍是替换')
+
+  await clickActionIn(second, 'replace')
+  assert.equal(confirms.length, 1, '第二组的替换因草稿基线已变，先弹一次确认')
+  assert.equal(actionLabelIn(second, 'replace'), tZh('action.replaced'), '换组后新组回显')
+  assert.equal(actionLabelIn(first, 'replace'), tZh('action.replace'), '前一组立即恢复替换')
+})
+
+test('切换历史选中后「恢复为当前」带的是本地选中的那个版本', async () => {
+  stubSequentialResults()
+  const { entry } = await mountWithHistoryGroup()
+  const chips = [...entry.querySelectorAll<HTMLButtonElement>('[role="group"] button')]
+  assert.equal(chips.length, 2, '历史组应有 2 个版本')
+  // 版本条倒序：[0]=v2、[1]=v1。
+  await act(async () => {
+    chips[1]?.click()
+  })
+  assert.equal(
+    entry.querySelector('pre.dsh-po-preview')?.textContent,
+    '结果 1',
+    '切到 v1 后历史组展示结果 1',
+  )
+  const restore = findActionIn(entry, 'restore')
+  assert.ok(restore !== undefined, '应有恢复为当前')
+  await act(async () => {
+    restore.click()
+  })
+  assert.equal(readResultText(), '结果 1', '恢复后当前显示的是本地选中的 v1')
 })

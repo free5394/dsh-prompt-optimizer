@@ -30,6 +30,8 @@ pnpm install
 
 装完再跑门禁。同理，worktree 里也不共享 `.scratch/`、`dist/`、`.husky/_`（钩子由 `pnpm install` 的 `prepare` 重新生成）。
 
+**没网或不想装时**：软链一个已装好的同级 worktree 的 `node_modules`（`ln -s ../<另一个 worktree>/node_modules node_modules`）。这一步**必须**先确认 `.gitignore` 里有一行**无斜杠**的 `node_modules`——带斜杠的 `node_modules/` 只匹配目录、不匹配符号链接，一次 `git add -A` 就会把它带进索引（2026-12-20 实测，之后另用一次提交才从树里移除）。
+
 **开工前先把 worktree 快进到 `origin/main`。** worktree 的检出点是创建那一刻的 `main`，之后 `main` 再往前走，worktree 不会自己跟上——读到的是旧树。2026-12-08 就是这样读了落后 30 个提交的 `Card.tsx`，半小时后才发现白读一遍。装依赖后、动手前先做这一步：
 
 ```sh
@@ -243,6 +245,7 @@ node scripts/ui-config-probe.mjs http://127.0.0.1:3080 .scratch/ui-probe
 ```
 
 - 浏览器路径按 `EDGE_PATH` → 常见 Microsoft Edge 安装位置解析，找不到时脚本以退出码 2 列出候选路径；换 Chrome 时把 `EDGE_PATH` 指向其可执行文件。
+- **容器 / 无 Edge 的机器**上（例如本机只有 Playwright 自带的 Chromium）脚本会以退出码 2 报「找不到浏览器可执行文件」；把 `EDGE_PATH` 指到 Playwright 的 Chromium 即可，例如 `EDGE_PATH=/root/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome pnpm run verify:ui:host -- --profile po-<worktree 后缀> --port 3099`（2026-12-20 实测通过）。
 - 宿主文案集中在脚本顶部的 `TEXT` 表；宿主改文案后用 `--text=<键>=<值>` 覆盖，`--text=<值>` 单独覆盖「继续」。
 - 证据写到 `outDir` 下的 `evidence.json`（或 `config-evidence.json`、`host-smoke-evidence.json`）与截图，只读操作，不改宿主数据。
 - `ui-probe` 覆盖卡片五态、原始提示词展开、错误分支、焦点陷阱与卡片/输入区重叠；`ui-config-probe` 覆盖配置表单字段、越界拒绝与保存，其证据由 `ui-config-assert` 判定控件形态（06 §11）。

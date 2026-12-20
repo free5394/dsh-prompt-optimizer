@@ -16,7 +16,7 @@ import type {
   TemplatesResponse,
 } from '../shared/api.ts'
 import { OPTIMIZE_PATH, TEMPLATES_PATH } from '../shared/api.ts'
-import { isErrorCode } from '../shared/errors.ts'
+import { codeForStatus, ERROR_RETRYABLE, isErrorCode } from '../shared/errors.ts'
 import { SseParseError, SseParser } from '../shared/sse.ts'
 
 /** 当前界面语言，作为模板正文语言的协商依据。 */
@@ -146,16 +146,7 @@ async function toFailure(response: Response): Promise<ApiFailure> {
   } catch {
     body = {}
   }
-  const code = isErrorCode(body.code) ? body.code : statusToCode(response.status)
+  const code = isErrorCode(body.code) ? body.code : codeForStatus(response.status)
   const message = typeof body.message === 'string' ? body.message : `HTTP ${response.status}`
-  return new ApiFailure(code, message, code === 'E_MODEL_FAILED' || code === 'E_INTERNAL')
-}
-
-/** 没有错误体时按状态码兜底。 */
-function statusToCode(status: number): ErrorCode {
-  if (status === 401 || status === 403) return 'E_AUTH'
-  if (status === 409) return 'E_NO_MODEL'
-  if (status === 413) return 'E_TOO_LONG'
-  if (status >= 500) return 'E_INTERNAL'
-  return 'E_BAD_REQUEST'
+  return new ApiFailure(code, message, ERROR_RETRYABLE[code])
 }

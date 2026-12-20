@@ -352,6 +352,23 @@ describe('模板体积上限', () => {
     )
     assert.match(library.errors()[0]?.message ?? '', /单条消息/)
   })
+
+  it('整份模板文件超过 64 KiB 时按文件大小拒绝（读前短路）', () => {
+    const dir = templateDir()
+    writeTemplate(dir, 'too-big.json', {
+      id: 'too-big',
+      name: { zh: '超大文件', en: 'Too big' },
+      description: { zh: '整份超限。', en: 'Whole file over the limit.' },
+      mode: 'user',
+      content: [{ role: 'system', text: text(64 * 1024 + 1) }],
+    })
+    const library = createTemplateLibrary({ dir })
+    assert.equal(
+      library.list().some((item) => item.id === 'too-big'),
+      false,
+    )
+    assert.match(library.errors()[0]?.message ?? '', /模板文件不能超过 65536 字节/)
+  })
 })
 
 describe('resolve', () => {

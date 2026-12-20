@@ -2,36 +2,19 @@
  * HTTP 路由层：`GET /templates`、`POST /reload`、`POST /optimize`。
  *
  * 只做与 socket 相关的事，业务判断都在 `optimize.ts` 与 `templates.ts` 里，
- * 便于脱离 HTTP 单测。
+ * 便于脱离 HTTP 单测；SSE 的帧形、心跳与背压搬到 `sse-writer.ts`。
  */
 
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
-import type {
-  ApiErrorBody,
-  ErrorCode,
-  ModelRoute,
-  OptimizeMode,
-  ReloadResponse,
-  SseDone,
-  SseError,
-  SseStart,
-  TemplatesResponse,
-} from '../shared/api.ts'
+import type { ApiErrorBody, ErrorCode, ReloadResponse, TemplatesResponse } from '../shared/api.ts'
 import { MAX_BODY_BYTES } from '../shared/api.ts'
-import { byteCount } from '../shared/text.ts'
-import { ERROR_RETRYABLE, ERROR_STATUS, messageOf } from '../shared/errors.ts'
+import { ERROR_STATUS, messageOf } from '../shared/errors.ts'
 import type { LlmStreamChunk } from './host.ts'
 import { canRespond, sendJson } from './http.ts'
 import { checkOptimizeBody, createRequestId } from './optimize.ts'
-import {
-  applyChunk,
-  collectCompletion,
-  isTextDelta,
-  prepareOptimize,
-  type OptimizeDeps,
-  type CompletionState,
-} from './pipeline.ts'
+import { collectCompletion, prepareOptimize, type OptimizeDeps } from './pipeline.ts'
+import { writeSseStream } from './sse-writer.ts'
 import { pickLanguage } from './templates.ts'
 
 /** 路由依赖；由插件入口注入。鉴权由宿主 WebServer 在进入 handler 前完成。 */
@@ -39,15 +22,6 @@ export interface RouteDeps extends OptimizeDeps {
   /** 插件版本，`GET /templates` 的 `version` 字段。 */
   version: string
 }
-
-/** SSE `keep-alive` 注释间隔。 */
-const KEEP_ALIVE_MS = 15_000
-
-/** 等 `drain` 的保底时长；连接半死时不让写侧永久挂起。 */
-const DRAIN_TIMEOUT_MS = 15_000
-
-/** SSE 单帧上限；超过即终止流并下发 `E_MODEL_FAILED`（`07-security-nfr.md` §3）。 */
-const MAX_SSE_FRAME_BYTES = 64 * 1024
 
 /** `/optimize` 只接受 JSON 请求体（`04-api.md` §1；也是 CSRF 约束之一）。 */
 const JSON_CONTENT_TYPE = /^application\/json\b/i
@@ -87,16 +61,6 @@ function preflight(req: IncomingMessage, res: ServerResponse, method: 'GET' | 'P
     return true
   }
   return false
-}
-
-/** 一条 SSE 帧。 */
-function frame(event: string, data: unknown): string {
-  return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
-}
-
-/** 一帧 `error` 事件的载荷。 */
-function sseError(requestId: string, code: ErrorCode, message: string): SseError {
-  return { requestId, code, message, retryable: ERROR_RETRYABLE[code] }
 }
 
 /** 读请求体；超过上限时返回 `undefined`。 */
@@ -241,7 +205,7 @@ async function handleOptimize(
   }
 
   if (request.stream) {
-    streamResponse({
+    writeSseStream({
       res,
       chunks,
       requestId,
@@ -273,112 +237,4 @@ async function handleOptimize(
     ...(collected.usage === undefined ? {} : { usage: collected.usage }),
   }
   sendJson(res, 200, body)
-}
-
-/** 等 `drain`；`close` 先到或超时也返回，避免断开的连接把写侧挂死。 */
-function onceDrain(res: ServerResponse): Promise<void> {
-  if (res.destroyed || res.writableEnded) return Promise.resolve()
-  return new Promise((resolve) => {
-    const done = (): void => {
-      clearTimeout(timer)
-      res.off('drain', done)
-      res.off('close', done)
-      resolve()
-    }
-    const timer = setTimeout(done, DRAIN_TIMEOUT_MS)
-    timer.unref()
-    res.once('drain', done)
-    res.once('close', done)
-  })
-}
-
-/** 写一段原始内容并处理背压：慢读客户端不会把整段输出堆在内存里。 */
-async function writeChunk(res: ServerResponse, chunk: string): Promise<void> {
-  if (res.write(chunk)) return
-  await onceDrain(res)
-}
-
-/** 把宿主流写成 SSE；`done` 与 `error` 互斥且只发一次。 */
-function streamResponse(input: {
-  res: ServerResponse
-  chunks: AsyncIterable<LlmStreamChunk>
-  requestId: string
-  templateId: string
-  mode: OptimizeMode
-  route: ModelRoute
-  startedAt: number
-  controller: AbortController
-  markFinished: () => void
-}): void {
-  const { res, chunks, requestId, templateId, mode, route, startedAt, controller } = input
-  if (!canRespond(res)) return
-  res.writeHead(200, {
-    'content-type': 'text/event-stream; charset=utf-8',
-    'cache-control': 'no-store',
-    connection: 'keep-alive',
-    'x-accel-buffering': 'no',
-  })
-  const start: SseStart = { requestId, templateId, mode, model: route }
-  const keepAlive = setInterval(() => {
-    if (res.writableEnded) return
-    void writeChunk(res, ': keep-alive\n\n')
-  }, KEEP_ALIVE_MS)
-  // 长连接不应单独撑住进程退出。
-  keepAlive.unref()
-  const cleanup = (): void => {
-    clearInterval(keepAlive)
-    input.markFinished()
-    if (!res.writableEnded) res.end()
-  }
-
-  void (async () => {
-    // 累积走共用的 applyChunk；这里只额外负责「text-delta 写帧」。
-    const state: CompletionState = { text: '' }
-    try {
-      await writeChunk(res, frame('start', start))
-      try {
-        for await (const chunk of chunks) {
-          if (controller.signal.aborted || res.writableEnded) break
-          applyChunk(state, chunk)
-          if (isTextDelta(chunk) && chunk.text.length > 0) {
-            const payload = frame('delta', { requestId, text: chunk.text })
-            if (byteCount(payload) > MAX_SSE_FRAME_BYTES) {
-              state.failure = {
-                code: 'E_MODEL_FAILED',
-                message: `单帧输出超过 ${String(MAX_SSE_FRAME_BYTES)} 字节上限`,
-              }
-              break
-            }
-            await writeChunk(res, payload)
-          }
-        }
-      } catch (error) {
-        state.failure = { code: 'E_MODEL_FAILED', message: messageOf(error) }
-      }
-      if (controller.signal.aborted) return
-      if (state.failure !== undefined) {
-        const error = sseError(requestId, state.failure.code, state.failure.message)
-        await writeChunk(res, frame('error', error))
-        return
-      }
-      const done: SseDone = {
-        requestId,
-        text: state.text,
-        durationMs: Date.now() - startedAt,
-        ...(state.usage === undefined ? {} : { usage: state.usage }),
-      }
-      await writeChunk(res, frame('done', done))
-    } catch (error) {
-      // 写侧异常（含 start/done 帧）不能把 Promise 悬空：能写就补一帧错误。
-      if (!controller.signal.aborted && canRespond(res)) {
-        try {
-          await writeChunk(res, frame('error', sseError(requestId, 'E_INTERNAL', messageOf(error))))
-        } catch {
-          // 连接已断，交给 finally 收尾。
-        }
-      }
-    } finally {
-      cleanup()
-    }
-  })()
 }
