@@ -22,7 +22,6 @@ import {
   type CardState,
   type DraftBaseline,
 } from '../shared/card.ts'
-import { ERROR_I18N_KEY } from '../shared/errors.ts'
 import { charCount } from '../shared/text.ts'
 import { ApiFailure, fetchTemplates, runOptimize } from './api.ts'
 import { resolveIterateTemplate, viewOf, type CardViewModel } from './card/card-view.ts'
@@ -31,15 +30,14 @@ import { trapTabFocus } from './card/focus.ts'
 import { createResultActions } from './card/result-actions.ts'
 import { useFlash } from './card/use-flash.ts'
 import { IterateModal } from './card/IterateModal.tsx'
+import { OptRegion } from './card/OptRegion.tsx'
 import { HistoryRegion } from './card/HistoryRegion.tsx'
 import { Region } from './card/Region.tsx'
-import { VersionChips } from './card/VersionChips.tsx'
 import { computeLayout, type CardLayout } from './card-layout.ts'
-import { ResultActions, type ResultAction } from './ResultActions.tsx'
+import type { ResultAction } from './ResultActions.tsx'
 import { groupTemplates, templateName, uiLanguage } from './template-groups.ts'
 import type { InputActions, InputState, SnapshotSelectorHook, Translate } from './types.ts'
 
-/** 宿主设置页路径；缺少模型时从错误卡片跳转到这里。 */
 /** 四处 2 秒回显的 id：本次结果与历史组各两个，互不干扰。 */
 const FLASH = {
   copied: 'copied',
@@ -50,14 +48,6 @@ const FLASH = {
 
 /** 回显时长（06-ui §7）。 */
 const FLASH_MS = 2000
-
-const SETTINGS_PATH = '/settings'
-
-/** 替换未写回时的提示文案键。 */
-const REPLACE_NOTICE_KEY = {
-  changed: 'replace.notWritten',
-  failed: 'replace.failed',
-} as const
 
 /** 卡片属性。 */
 export interface CardProps {
@@ -531,24 +521,15 @@ export function Card(props: CardProps) {
     historySelection,
     now: clock,
   })
-  const version = view.version
-  const group = view.group
-  const groupNumber = view.groupNumber
   const historyGroups = view.history
   const versionBaseNumber = view.versionBaseNumber
   const resolvedIterateTemplate = view.iterateTemplate
   const iterateTemplateValue = view.iterateTemplateValue
   const canConfirmIterate = view.canConfirmIterate
   const running = view.running
-  const runningGroupNumber = view.runningGroupNumber
   const regionsLocked = view.regionsLocked
   // 受控折叠与锁定复位的语义见 card/Region.tsx：三处折叠区共用一套实现。
-  const preview = view.preview
 
-  /**
-   * 版本 chip 统一渲染（t31）：始终显示、按 version 降序 vn…v1；
-   * 优化工作区 / 运行期 / 历史组 / 运行期旧当前组共用，避免多处重复 map。
-   */
   /**
    * 原始文本块。只读、提供折叠控件且默认折叠；展开后保留原始空白与换行、
    * 不截断，超长内容由预览区的最大高度 + 内部滚动承载（规格 06 §4、FR-18）。
@@ -710,156 +691,7 @@ export function Card(props: CardProps) {
    * 优化工作区：运行期与 DONE 共用一套外壳与三行（跨相位同构，06 §4）。
    * locked 只影响可交互性与 aria-disabled，不改变任何 open、不增删任何行。
    */
-  const isReady = state.phase === 'ready'
   const isError = state.phase === 'error'
-  const optRegion = (locked: boolean) => (
-    <div className="dsh-po-compare__result dsh-po-opt-region" data-dsh-po-opt-region="">
-      <div className="dsh-po-region-head" data-dsh-po-region-head="">
-        <span className="dsh-po-region-arrow" data-dsh-po-region-arrow="" aria-hidden="true">
-          ▸
-        </span>
-        <span className="dsh-po-region-title" data-dsh-po-region-title="">
-          {t('result.optimizeRegion')}
-        </span>
-      </div>
-      {isReady ? (
-        <div className="dsh-po-ready" data-dsh-po-empty="">
-          <p className="dsh-po-card__hint">{t('state.ready')}</p>
-        </div>
-      ) : null}
-      {isError ? (
-        <div className="dsh-po-empty" role="alert" data-dsh-po-error="">
-          {resultBanner()}
-          <p className="dsh-po-empty__title">{t('state.error')}</p>
-          <p className="dsh-po-error-text">
-            {t(ERROR_I18N_KEY[state.errorCode ?? 'E_INTERNAL'] ?? 'error.internal', {
-              max: maxInputChars,
-            })}
-          </p>
-          {state.errorCode === 'E_NO_MODEL' ? (
-            <a className="dsh-po-link" href={SETTINGS_PATH} target="_blank" rel="noreferrer">
-              {t('action.openSettings')}
-            </a>
-          ) : null}
-          {state.errorCode !== undefined ? (
-            <p className="dsh-po-card__hint">{t('error.code', { code: state.errorCode })}</p>
-          ) : null}
-        </div>
-      ) : null}
-      {!isReady && !isError ? (
-        <>
-          {/* 行1：当前优化组 N + 版本条（运行期禁用，位置与间距不变）。 */}
-          <div className="dsh-po-opt-head" data-dsh-po-opt-head="">
-            <span className="dsh-po-opt-gname" data-dsh-po-opt-gname="">
-              {t('result.currentGroup', { n: locked ? runningGroupNumber : groupNumber })}
-            </span>
-            {group === undefined ? null : (
-              <VersionChips
-                versions={group.versions}
-                selectedId={group.selectedVersionId}
-                inline
-                disabled={locked}
-                t={t}
-                versionBaseNumber={versionBaseNumber}
-                onSelect={(versionId) => {
-                  dispatch({ type: 'version', versionId })
-                }}
-              />
-            )}
-          </div>
-          {/* 行2：结果 / 原文 分段胶囊（结果在前）；运行期整组禁用。 */}
-          <div className="dsh-po-segrow" data-dsh-po-segrow="">
-            <div className="dsh-po-segs" role="tablist" aria-label={t('result.viewSwitch')}>
-              <button
-                type="button"
-                role="tab"
-                id="dsh-po-result-tab-result"
-                aria-controls={
-                  locked || resultView === 'result' ? 'dsh-po-result-panel-result' : undefined
-                }
-                aria-selected={locked || resultView === 'result'}
-                disabled={locked}
-                className={
-                  locked || resultView === 'result' ? 'dsh-po-seg dsh-po-seg--on' : 'dsh-po-seg'
-                }
-                onClick={() => setResultView('result')}
-              >
-                {t('result.tabResult')}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                id="dsh-po-result-tab-edit"
-                aria-controls={
-                  locked || resultView !== 'original' ? undefined : 'dsh-po-result-panel-edit'
-                }
-                aria-selected={!locked && resultView === 'original'}
-                disabled={locked}
-                className={
-                  !locked && resultView === 'original' ? 'dsh-po-seg dsh-po-seg--on' : 'dsh-po-seg'
-                }
-                onClick={() => setResultView('original')}
-              >
-                {t('result.tabOriginal')}
-              </button>
-            </div>
-          </div>
-          {/* 行3：结果 / 原文 两视图共用 .dsh-po-doc-md 几何（跨相位同构，计划 D4）。 */}
-          {locked || resultView === 'result' ? (
-            <pre
-              ref={locked ? resultRef : undefined}
-              id="dsh-po-result-panel-result"
-              role="tabpanel"
-              aria-labelledby="dsh-po-result-tab-result"
-              className="dsh-po-doc-md"
-              aria-live={locked ? 'polite' : undefined}
-              data-dsh-po-result=""
-            >
-              {locked ? preview : (version?.text ?? '')}
-            </pre>
-          ) : (
-            <div
-              role="tabpanel"
-              id="dsh-po-result-panel-edit"
-              aria-labelledby="dsh-po-result-tab-edit"
-            >
-              <textarea
-                className="dsh-po-src-edit"
-                aria-label={t('result.editLabel')}
-                data-dsh-po-result=""
-                value={version?.text ?? ''}
-                onChange={(event) => dispatch({ type: 'edit', text: event.target.value })}
-                onKeyDown={onResultKeyDown}
-              />
-            </div>
-          )}
-          {/* 常驻底部信息行：运行期放状态位，DONE 放动作行与提示（跨相位同构，计划 D5）。 */}
-          <div className="dsh-po-opt-foot" data-dsh-po-opt-foot="">
-            {locked ? (
-              <p className="dsh-po-status dsh-po-status--running" data-dsh-po-status="running">
-                {statusText()}
-              </p>
-            ) : (
-              <>
-                {replaceNotice === null ? null : (
-                  <p className="dsh-po-card__hint" role="status">
-                    {t(REPLACE_NOTICE_KEY[replaceNotice])}
-                  </p>
-                )}
-                {canSetDraft ? null : (
-                  <p className="dsh-po-card__hint">{t('replace.manualPaste')}</p>
-                )}
-                <div className="dsh-po-actions dsh-po-actions--result" data-dsh-po-actions="">
-                  <ResultActions actions={resultActions()} />
-                </div>
-              </>
-            )}
-          </div>
-        </>
-      ) : null}
-    </div>
-  )
-
   return createPortal(
     <>
       <div className="dsh-po-backdrop" data-dsh-po-backdrop="" onClick={close} />
@@ -945,7 +777,27 @@ export function Card(props: CardProps) {
               <div className="dsh-po-card__section dsh-po-compare" data-dsh-po-compare="">
                 {isError ? null : resultBanner()}
                 {originalBlock}
-                {optRegion(regionsLocked)}
+                <OptRegion
+                  t={t}
+                  state={state}
+                  view={view}
+                  locked={regionsLocked}
+                  maxInputChars={maxInputChars}
+                  resultView={resultView}
+                  setResultView={setResultView}
+                  onSelectVersion={(versionId) => {
+                    dispatch({ type: 'version', versionId })
+                  }}
+                  onEdit={(text) => dispatch({ type: 'edit', text })}
+                  onResultKeyDown={onResultKeyDown}
+                  banner={resultBanner()}
+                  statusText={statusText()}
+                  replaceNotice={replaceNotice}
+                  canSetDraft={canSetDraft}
+                  resultActions={resultActions()}
+                  preview={view.preview}
+                  resultRef={resultRef}
+                />
               </div>
               {/* 历史优化常显：运行期锁定折叠与条目操作，不显示禁用提示。 */}
               <HistoryRegion
