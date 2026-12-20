@@ -26,7 +26,6 @@ import {
   selectedVersion,
   type CardState,
   type DraftBaseline,
-  type ResultVersion,
 } from '../shared/card.ts'
 import { ERROR_I18N_KEY } from '../shared/errors.ts'
 import { charCount } from '../shared/text.ts'
@@ -35,6 +34,7 @@ import { resolveIterateTemplate, viewOf, type CardViewModel } from './card/card-
 import { copyToClipboard } from './card/clipboard.ts'
 import { createResultActions } from './card/result-actions.ts'
 import { useFlash } from './card/use-flash.ts'
+import { VersionChips } from './card/VersionChips.tsx'
 import { computeLayout, type CardLayout } from './card-layout.ts'
 import { ResultActions, type ResultAction } from './ResultActions.tsx'
 import { groupTemplates, templateName, uiLanguage } from './template-groups.ts'
@@ -589,52 +589,6 @@ export function Card(props: CardProps) {
    * 版本 chip 统一渲染（t31）：始终显示、按 version 降序 vn…v1；
    * 优化工作区 / 运行期 / 历史组 / 运行期旧当前组共用，避免多处重复 map。
    */
-  const renderVersionChips = (options: {
-    readonly versions: readonly ResultVersion[]
-    readonly selectedId: string
-    readonly disabled?: boolean
-    readonly inline?: boolean
-    readonly onSelect?: (versionId: string) => void
-  }): ReactNode => {
-    const { versions, selectedId, disabled = false, inline = false, onSelect } = options
-    const sorted = [...versions].sort((left, right) => right.version - left.version)
-    return (
-      <div
-        className={inline ? 'dsh-po-versions dsh-po-versions--inline' : 'dsh-po-versions'}
-        role="group"
-        aria-label={t('version.groupLabel')}
-        aria-disabled={disabled ? 'true' : undefined}
-        data-dsh-po-versions=""
-      >
-        {sorted.map((item) => {
-          const active = item.id === selectedId
-          const base = versionBaseNumber(item.baseVersionId)
-          const tooltip =
-            item.kind === 'initial' || base === undefined
-              ? t('version.tooltip.initial')
-              : t('version.tooltip.iterate', { n: base })
-          return (
-            <button
-              key={item.id}
-              type="button"
-              className={active ? 'dsh-po-version dsh-po-version--active' : 'dsh-po-version'}
-              aria-pressed={active}
-              aria-label={tooltip}
-              title={tooltip}
-              disabled={disabled}
-              onClick={() => {
-                if (disabled) return
-                if (onSelect !== undefined) onSelect(item.id)
-                else dispatch({ type: 'version', versionId: item.id })
-              }}
-            >
-              {t('version.label', { n: item.version })}
-            </button>
-          )
-        })}
-      </div>
-    )
-  }
   /**
    * 原始文本块。只读、提供折叠控件且默认折叠；展开后保留原始空白与换行、
    * 不截断，超长内容由预览区的最大高度 + 内部滚动承载（规格 06 §4、FR-18）。
@@ -830,15 +784,17 @@ export function Card(props: CardProps) {
                 <div className="dsh-po-group-title" data-dsh-po-group-title="">
                   <span>{t('result.groupLabel', { n: ordinal })}</span>
                   {/* R-05：历史组版本 chip 与组名同一行、可折行；restore 右对齐，不单列一行。 */}
-                  {renderVersionChips({
-                    versions: item.versions,
-                    selectedId: selected,
-                    inline: true,
-                    disabled: locked,
-                    onSelect: (versionId) => {
+                  <VersionChips
+                    versions={item.versions}
+                    selectedId={selected}
+                    inline
+                    disabled={locked}
+                    t={t}
+                    versionBaseNumber={versionBaseNumber}
+                    onSelect={(versionId) => {
                       setHistorySelection((current) => ({ ...current, [item.id]: versionId }))
-                    },
-                  })}
+                    }}
+                  />
                   <button
                     type="button"
                     className="dsh-po-btn dsh-po-btn--text dsh-po-history__restore"
@@ -937,14 +893,19 @@ export function Card(props: CardProps) {
             <span className="dsh-po-opt-gname" data-dsh-po-opt-gname="">
               {t('result.currentGroup', { n: locked ? runningGroupNumber : groupNumber })}
             </span>
-            {group === undefined
-              ? null
-              : renderVersionChips({
-                  versions: group.versions,
-                  selectedId: group.selectedVersionId,
-                  disabled: locked,
-                  inline: true,
-                })}
+            {group === undefined ? null : (
+              <VersionChips
+                versions={group.versions}
+                selectedId={group.selectedVersionId}
+                inline
+                disabled={locked}
+                t={t}
+                versionBaseNumber={versionBaseNumber}
+                onSelect={(versionId) => {
+                  dispatch({ type: 'version', versionId })
+                }}
+              />
+            )}
           </div>
           {/* 行2：结果 / 原文 分段胶囊（结果在前）；运行期整组禁用。 */}
           <div className="dsh-po-segrow" data-dsh-po-segrow="">
