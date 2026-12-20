@@ -13,6 +13,7 @@
  */
 
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { before, describe, it } from 'node:test'
@@ -29,6 +30,11 @@ const CLIENT_DIR = fileURLToPath(new URL('../src/client/', import.meta.url))
 /** 两份原始词典：`meta` 是对象，被运行时用的扁平字典过滤掉了，只能从这里查。 */
 const RAW_ZH = fileURLToPath(new URL('../locale/zh.json', import.meta.url))
 const RAW_EN = fileURLToPath(new URL('../locale/en.json', import.meta.url))
+
+/** 退役键名单（与 `scripts/check-locale-keys.mjs` 读同一份）：豁免死键，但仍须在词典里。 */
+const RETIRED_KEYS = new Set<string>(
+  JSON.parse(readFileSync(new URL('../locale/retired.json', import.meta.url), 'utf8')),
+)
 
 /**
  * 字段族的键前缀。`ConfigForm` 用它们拼键，源码里不会出现完整字面量。
@@ -216,7 +222,9 @@ describe('源码文案键', () => {
 
   it('词典里没有无人引用的死键', () => {
     const dynamic = dynamicKeys()
-    const dead = Object.keys(ZH).filter((key) => !sourceKeys.has(key) && !dynamic.has(key))
+    const dead = Object.keys(ZH).filter(
+      (key) => !RETIRED_KEYS.has(key) && !sourceKeys.has(key) && !dynamic.has(key),
+    )
     assert.deepEqual(dead, [], '以下文案键没有任何源码引用，属于死键')
   })
 })

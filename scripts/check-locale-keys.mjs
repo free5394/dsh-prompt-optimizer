@@ -18,6 +18,8 @@
  * 4. 反方向：`zh` 的每个键都必须在 `src/`、`test/`、`scripts/` 里被引用过，否则是
  *    死键。#58 实测——删掉底部【关闭】按钮后 `action.close` 只剩文档和词典两处，
  *    三道配置自检全绿，唯一手段是人眼 grep。键名可文本判定，所以归到脚本里。
+ *    例外：登记在 `RETIRED_KEYS` 的退役键豁免死键检查（仍须在词典与 §7 表里，
+ *    且不得再被源码引用）。
  * 5. 引用扫描必须是闭集：除 `SOURCE_SCAN` 外任何被跟踪的源码/夹具都属于「没被扫」，
  *    出现即失败。往 `src/` 新加一层目录而忘了登记，会让死键检查静默变成半分。
  * 6. 反方向的另一条：源码里 `t('a.b')` 或 `translate('a.b')` 这种整条字面量键，必须存在于
@@ -77,6 +79,22 @@ const KEY_RE = /^[a-z][a-zA-Z0-9]*(\.[a-zA-Z0-9]+)+$/
  * 会被 `staleBaseline` 打印出来提醒清理。
  */
 const BASELINE = new Set([])
+
+/**
+ * 退役名单（数据在 `locale/retired.json`）：已被新键取代、界面不再渲染，但按决定暂留
+ * 词典与 §7 表等待清理批次的键。`test/locale.test.ts` 的死键用例读同一份文件。
+ *
+ * 为什么单列：死键检查会拦「zh 有、源码无引用」，而「保留退役」恰恰要求暂时留下
+ * 无引用的键；这份名单就是那个显式豁免。退役键仍受其余规则约束：
+ * - 必须同时在 `zh`、`en` 词典与 `06-ui.md` §7 里（值级比对照常做）；
+ * - 不得再被 `src/`、`test/` 引用（`scripts/` 是门禁与夹具，不算引用点）——退役没做干净
+ *   （还有调用点）要报错。
+ * 清理批次删除键时，连同这里的条目与 §7 行一起删；已从词典或文档消失的条目会作为
+ * stale 提示打印出来。
+ */
+const RETIRED_KEYS = new Set(
+  JSON.parse(readFileSync(new URL('../locale/retired.json', import.meta.url), 'utf8')),
+)
 
 /**
  * 冻结的「文档里有、locale 里还没有」名单。
@@ -281,6 +299,7 @@ function main() {
   const pending = []
   const staleBaseline = []
   const stalePending = []
+  const staleRetired = []
 
   for (const key of zhKeys) {
     if (documented.has(key)) continue
@@ -299,6 +318,9 @@ function main() {
     }
   }
   for (const key of BASELINE) if (documented.has(key) || !zhKeys.has(key)) staleBaseline.push(key)
+  for (const key of RETIRED_KEYS) {
+    if (!zhKeys.has(key) || !enKeys.has(key) || !documented.has(key)) staleRetired.push(key)
+  }
   for (const key of PENDING_ALLOWLIST) {
     if (zhKeys.has(key) || !documented.has(key)) stalePending.push(key)
   }
@@ -319,17 +341,35 @@ function main() {
   }
 
   // 引用扫描：词典里的键必须在源码或夹具里被逐字引用过，否则就是删了调用点没删文案。
+  // RETIRED_KEYS 里的键反过来——豁免死键，但不得再被引用。
   const sources = scanned.map((path) => readFileSync(join(repoRoot, path), 'utf8'))
   const deadKeys = []
+  let referencedCount = 0
   for (const key of zhKeys) {
     if (HOST_MANIFEST_KEYS.has(key)) continue
-    if (sources.some((source) => referencesKey(source, key))) continue
+    if (RETIRED_KEYS.has(key)) continue
+    if (sources.some((source) => referencesKey(source, key))) {
+      referencedCount += 1
+      continue
+    }
     deadKeys.push(key)
   }
   for (const key of deadKeys) {
     problems.push(
       `${key}（zh 有、源码没有引用）：删掉这条文案，或补回它的调用点——留着只会让词典与界面各说一套`,
     )
+  }
+  // 退役键不得再被产品代码或测试引用；scripts/ 是门禁与夹具（含本脚本的名单定义），
+  // 不算引用点。夹具模式（--src）下扫描根就是夹具目录，整体当作源码看。
+  const retiredSources = scanned
+    .filter((path) => srcFlag !== '' || path.startsWith('src/') || path.startsWith('test/'))
+    .map((path) => readFileSync(join(repoRoot, path), 'utf8'))
+  for (const key of RETIRED_KEYS) {
+    if (zhKeys.has(key) && retiredSources.some((source) => referencesKey(source, key))) {
+      problems.push(
+        `${key}（在 RETIRED_KEYS 里，但源码仍有引用）：退役键不应再被引用——要么恢复使用并从退役名单移除，要么删掉调用点`,
+      )
+    }
   }
 
   // 反方向的第二条：源码引用了词典里没有的键，运行时原样显示键名，测试全绿。
@@ -384,8 +424,8 @@ function main() {
     `[check-locale-keys] ${zhKeys.size} 条文案：${noted} 条已登记、` +
       `${zhKeys.size - noted} 条属历史缺口（BASELINE ${BASELINE.size} 条）、` +
       `${valueChecked} 条中英值与 §7 一致、` +
-      `${zhKeys.size - deadKeys.length - HOST_MANIFEST_KEYS.size} 条有源码引用` +
-      `（${scanned.length} 个文件，另 ${HOST_MANIFEST_KEYS.size} 条由宿主清单读取）、` +
+      `${referencedCount} 条有源码引用（${scanned.length} 个文件，另 ${HOST_MANIFEST_KEYS.size} 条由宿主清单读取、` +
+      `${[...RETIRED_KEYS].filter((key) => zhKeys.has(key)).length} 条为退役保留）、` +
       `${calledKeys.size} 个 t(…)/translate(…) 调用键都在词典里`,
   )
   if (pending.length > 0) {
@@ -401,6 +441,11 @@ function main() {
   if (stalePending.length > 0) {
     console.log(
       `[check-locale-keys] PENDING_ALLOWLIST 里这几条已经落地或不再出现，可以删：${stalePending.join('、')}`,
+    )
+  }
+  if (staleRetired.length > 0) {
+    console.log(
+      `[check-locale-keys] RETIRED_KEYS 里这几条已不在词典或 §7 表里，可以删：${staleRetired.join('、')}`,
     )
   }
 }

@@ -314,6 +314,43 @@ function main() {
     (result) => result.status !== 0 && /a\.dead/.test(result.output),
   )
 
+  // 退役名单：登记在 RETIRED_KEYS 的键豁免死键检查，但仍须在词典与 §7 表里。
+  const docRetired = fixture(
+    'docs-retired.md',
+    '## 7. 文案表\n\n| 键 | 中文 | 英文 |\n| --- | --- | --- |\n' +
+      '| `a.b` | 中文 | English |\n| `history.title` | 历史优化（{count}） | History ({count}) |\n\n## 8. 样式约束\n',
+  )
+  const zhRetired = fixture(
+    'zh-retired.json',
+    '{"a.b":"中文","history.title":"历史优化（{count}）"}',
+  )
+  const enRetired = fixture(
+    'en-retired.json',
+    '{"a.b":"English","history.title":"History ({count})"}',
+  )
+  gate(
+    bins.localeGate,
+    ['--zh', zhRetired, '--en', enRetired, '--doc', docRetired, '--src', localeSrc],
+    '文案键层放行「退役名单里的无引用键」',
+    (result) => result.status === 0 && /1 条为退役保留/.test(result.output),
+  )
+  const retiredSrc = join(workDir, 'locale-src-retired')
+  mkdirSync(retiredSrc, { recursive: true })
+  writeFileSync(
+    join(retiredSrc, 'refs.ts'),
+    "export const label = t('a.b')\nexport const old = t('history.title')\n",
+    'utf8',
+  )
+  gate(
+    bins.localeGate,
+    ['--zh', zhRetired, '--en', enRetired, '--doc', docRetired, '--src', retiredSrc],
+    '文案键层拦下「退役键仍被源码引用」',
+    (result) =>
+      result.status !== 0 &&
+      /history\.title/.test(result.output) &&
+      /RETIRED_KEYS/.test(result.output),
+  )
+
   // 扫描根真的读到源码：换一个空目录当扫描根，a.b 就没人引用，必须转红——证明检查不是空转。
   const emptySrc = join(workDir, 'locale-src-empty')
   mkdirSync(emptySrc, { recursive: true })
