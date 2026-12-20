@@ -270,11 +270,12 @@ export function evaluateConfigEvidence(evidence: ConfigEvidence): AssertionResul
   }
   for (const state of effortStates) {
     const label = String(state.model ?? '未记录')
-    const efforts = state.efforts ?? []
-    if (efforts.length === 0 && state.disabled !== true) {
+    // 等级下拉永远有首项「模型默认」（value=""），判断有无等级要看非空选项。
+    const levels = (state.efforts ?? []).filter((one) => one !== '')
+    if (levels.length === 0 && state.disabled !== true) {
       failures.push(`模型 ${label} 没有可选等级时推理等级下拉应置灰`)
     }
-    if (efforts.length > 0 && state.disabled === true) {
+    if (levels.length > 0 && state.disabled === true) {
       failures.push(`模型 ${label} 有可选等级时推理等级下拉不应置灰`)
     }
   }

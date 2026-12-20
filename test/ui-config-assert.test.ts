@@ -288,6 +288,17 @@ test('有等级模型下等级下拉被置灰 → 失败', () => {
   )
 })
 
+test('无等级模型只剩「模型默认」选项且置灰 → PASS', () => {
+  const result = evaluateConfigEvidence({
+    ...passEvidence(),
+    modelEffortStates: [
+      { model: 'deepseek-official/deepseek-chat', disabled: true, efforts: [''] },
+      { model: 'deepseek-official/deepseek-reasoner', disabled: false, efforts: ['', 'high'] },
+    ],
+  })
+  assert.deepStrictEqual(result, { ok: true, failures: [] })
+})
+
 test('保存后没有回写模型值 → 失败', () => {
   expectFail({ ...passEvidence(), savedModelValue: '' }, '模型值')
 })
