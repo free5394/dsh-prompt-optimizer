@@ -80,6 +80,12 @@ export interface SseWriteInput {
   readonly controller: AbortController
   /** 收尾回调：在响应结束前调用一次，让编排侧把 `finished` 置真。 */
   readonly markFinished: () => void
+  /**
+   * keep-alive 注释帧间隔；缺省 {@link KEEP_ALIVE_MS}。
+   *
+   * 仅供测试压到毫秒级，生产不传：真实间隔由 `07-security-nfr.md` 规定为 15 秒。
+   */
+  readonly keepAliveMs?: number
 }
 
 /** 把宿主流写成 SSE；`done` 与 `error` 互斥且只发一次。 */
@@ -96,7 +102,7 @@ export function writeSseStream(input: SseWriteInput): void {
   const keepAlive = setInterval(() => {
     if (res.writableEnded) return
     void writeChunk(res, ': keep-alive\n\n')
-  }, KEEP_ALIVE_MS)
+  }, input.keepAliveMs ?? KEEP_ALIVE_MS)
   // 长连接不应单独撑住进程退出。
   keepAlive.unref()
   const cleanup = (): void => {
