@@ -59,10 +59,18 @@ function streamOf(chunks: LlmStreamChunk[]): AsyncIterable<LlmStreamChunk> {
   })()
 }
 
+/** 永不完结的流：用来观察等流期间的心跳。 */
+function stalling(): AsyncIterable<LlmStreamChunk> {
+  return {
+    [Symbol.asyncIterator]: () => ({ next: () => new Promise<never>(() => undefined) }),
+  }
+}
+
 function write(
   res: FakeResponse,
   chunks: AsyncIterable<LlmStreamChunk>,
   signal = new AbortController(),
+  keepAliveMs?: number,
 ): { finished: () => boolean } {
   let finished = false
   writeSseStream({
@@ -77,6 +85,7 @@ function write(
     markFinished: () => {
       finished = true
     },
+    ...(keepAliveMs === undefined ? {} : { keepAliveMs }),
   })
   return { finished: () => finished }
 }
@@ -185,9 +194,16 @@ describe('writeSseStream', () => {
     )
   })
 
-  it('提前结束的流不发 keep-alive 注释帧（心跳间隔见 DRAIN/KEEP_ALIVE 常量）', async () => {
+  it('等流期间按 keepAliveMs 发 keep-alive 注释帧', async () => {
     const res = new FakeResponse()
-    write(res, streamOf([{ type: 'finish', reason: { kind: 'stop' } }]))
+    write(res, stalling(), undefined, 20)
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    assert.match(res.body(), /: keep-alive\n\n/)
+  })
+
+  it('提前结束的流不发 keep-alive 注释帧', async () => {
+    const res = new FakeResponse()
+    write(res, streamOf([{ type: 'finish', reason: { kind: 'stop' } }]), undefined, 20)
     await FLUSH()
     assert.equal(res.body().includes(': keep-alive'), false)
   })

@@ -472,20 +472,6 @@ describe('POST /optimize', () => {
     assert.equal(frames.filter((frame) => frame.event === 'done').length, 0, 'error 与 done 互斥')
   })
 
-  it('等流期间发 keep-alive 注释帧', async () => {
-    const req = new FakeRequest(JSON.stringify({ prompt: '你好', mode: 'user' }))
-    const res = new FakeResponse()
-    optimizeHandler(deps({ llm: () => ({ stream: () => stallingLlm() }) }))(
-      req as unknown as IncomingMessage,
-      res as unknown as ServerResponse,
-    )
-    req.start()
-    await new Promise((resolve) => setTimeout(resolve, 15_200))
-    res.emit('close')
-
-    assert.match(res.body(), /: keep-alive\n\n/)
-  })
-
   it('写侧返回 false 时等 drain 再继续', async () => {
     class BlockingOnceResponse extends FakeResponse {
       private blocked = false
