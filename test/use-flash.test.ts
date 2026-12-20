@@ -86,6 +86,17 @@ describe('useFlash', () => {
     assert.equal(host.current().showing.has('a'), false)
   })
 
+  it('exclusivePrefix：同前缀的旧回显被清掉，别的前缀不受影响', async () => {
+    const host = mount(60)
+    await host.render()
+    await act(async () => host.current().flash('history-copied:g1', 'history-copied'))
+    await act(async () => host.current().flash('copied'))
+    await act(async () => host.current().flash('history-copied:g2', 'history-copied'))
+    assert.equal(host.current().showing.has('history-copied:g1'), false, '旧组回显被清掉')
+    assert.equal(host.current().showing.has('history-copied:g2'), true)
+    assert.equal(host.current().showing.has('copied'), true, '不同前缀不受影响')
+  })
+
   it('卸载后计时器被清掉，不再触发状态更新', async () => {
     const host = mount(20)
     await host.render()

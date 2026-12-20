@@ -11,8 +11,13 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 export interface Flash {
   /** 当前处于回显中的 id 集合。 */
   readonly showing: ReadonlySet<string>
-  /** 让 id 开始回显（已在回显中则重新计时）。 */
-  readonly flash: (id: string) => void
+  /**
+   * 让 id 开始回显（已在回显中则重新计时）。
+   *
+   * 给了 `exclusivePrefix` 时，先清掉同前缀（`前缀:…`）里其它还在回显的 id——
+   * 历史组的「同一时刻只回显被点的那一组」就是靠它（计划 R2）。
+   */
+  readonly flash: (id: string, exclusivePrefix?: string) => void
 }
 
 /** 创建一个按时长自动消失的回显器。 */
@@ -21,7 +26,21 @@ export function useFlash(durationMs: number): Flash {
   const timers = useRef(new Map<string, number>())
 
   const flash = useCallback(
-    (id: string) => {
+    (id: string, exclusivePrefix?: string) => {
+      if (exclusivePrefix !== undefined) {
+        for (const other of [...timers.current.keys()]) {
+          if (other === id || !other.startsWith(`${exclusivePrefix}:`)) continue
+          const timer = timers.current.get(other)
+          if (timer !== undefined) window.clearTimeout(timer)
+          timers.current.delete(other)
+        }
+        setShowing((current) => {
+          const kept = [...current].filter(
+            (entry) => entry === id || !entry.startsWith(`${exclusivePrefix}:`),
+          )
+          return new Set(kept)
+        })
+      }
       setShowing((current) => new Set(current).add(id))
       const existing = timers.current.get(id)
       if (existing !== undefined) window.clearTimeout(existing)

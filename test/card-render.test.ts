@@ -958,7 +958,7 @@ test('复制写入当前选中版本全文并回显已复制', async () => {
   }
 })
 
-test('历史组复制回显「已复制」并在 2 秒后恢复，各组回显互不干扰', async () => {
+test('历史组复制回显「已复制」并在 2 秒后恢复，同一时刻只回显被点组', async () => {
   const clipboard = stubClipboard()
   try {
     await mountWithGroups(3, tZh)
@@ -975,11 +975,9 @@ test('历史组复制回显「已复制」并在 2 秒后恢复，各组回显�
     assert.equal(actionLabelIn(second, 'copy'), tZh('action.copy'), '另一组仍是复制')
     assert.deepEqual(clipboard.writes, [firstText], '复制内容是所选组当前显示文本')
 
-    // 回显按「前缀:组 id」各计时：两次复制间隔远小于 2 秒，前一组仍在回显窗口内，
-    // 因此两组同时显示「已复制」——这是 #58 之前靠单一计时器挡掉、现在明确放开的口径。
     await clickActionIn(second, 'copy')
     assert.equal(actionLabelIn(second, 'copy'), tZh('action.copied'), '换组后新组回显')
-    assert.equal(actionLabelIn(first, 'copy'), tZh('action.copied'), '前一组在 2 秒窗口内仍回显')
+    assert.equal(actionLabelIn(first, 'copy'), tZh('action.copy'), '前一组立即恢复复制')
 
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 2100))

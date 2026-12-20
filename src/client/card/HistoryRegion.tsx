@@ -31,7 +31,10 @@ export interface HistoryRegionProps {
   /** 本地选中版本；缺省取组自身的 `selectedVersionId`（已在 `history` 里算好）。 */
   readonly onSelectVersion: (groupId: string, versionId: string) => void
   readonly onRestore: (groupId: string, versionId: string) => void
-  readonly flash: { readonly showing: ReadonlySet<string>; readonly flash: (id: string) => void }
+  readonly flash: {
+    readonly showing: ReadonlySet<string>
+    readonly flash: (id: string, exclusivePrefix?: string) => void
+  }
   /** 历史组替换：只写回、不动主状态。 */
   readonly writeBack: (text: string) => boolean
 }
@@ -52,6 +55,11 @@ export function HistoryRegion(props: HistoryRegionProps): ReactNode {
     writeBack,
   } = props
   const isFlashing = (id: string): boolean => flash.showing.has(id)
+  /** 历史组回显是「同一时刻只回显被点的那一组」：带上前缀，清掉同前缀的旧回显。 */
+  const flashExclusive = (id: string): void => {
+    const sep = id.lastIndexOf(':')
+    flash.flash(id, sep < 0 ? id : id.slice(0, sep))
+  }
 
   return (
     <div className="dsh-po-card__section">
@@ -112,7 +120,7 @@ export function HistoryRegion(props: HistoryRegionProps): ReactNode {
                       actions={createResultActions(selectedText, {
                         copyFlashId: `${HISTORY_COPIED}:${item.id}`,
                         replaceFlashId: `${HISTORY_REPLACED}:${item.id}`,
-                        onCopied: flash.flash,
+                        onCopied: flashExclusive,
                         isFlashing,
                         writeBack,
                         canReplace: canSetDraft,
