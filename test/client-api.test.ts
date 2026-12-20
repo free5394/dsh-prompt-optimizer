@@ -6,7 +6,8 @@ import assert from 'node:assert/strict'
 import { afterEach, describe, it } from 'node:test'
 
 import { ApiFailure, runOptimize } from '../src/client/api.ts'
-import type { SseError, SseStart } from '../src/shared/api.ts'
+import type { ErrorCode, SseError, SseStart } from '../src/shared/api.ts'
+import { ERROR_RETRYABLE } from '../src/shared/errors.ts'
 
 const originalFetch = globalThis.fetch
 const encoder = new TextEncoder()
@@ -115,4 +116,36 @@ describe('runOptimize', () => {
       },
     )
   })
+})
+
+describe('toFailure 的状态码兜底', () => {
+  /** 没有错误体可读时，状态码如何归因；D-1 已裁决 502 / 499 维持现状。 */
+  const CASES: readonly (readonly [number, ErrorCode])[] = [
+    [401, 'E_AUTH'],
+    [403, 'E_AUTH'],
+    [409, 'E_NO_MODEL'],
+    [413, 'E_TOO_LONG'],
+    [500, 'E_INTERNAL'],
+    [502, 'E_INTERNAL'],
+    [499, 'E_BAD_REQUEST'],
+    [418, 'E_BAD_REQUEST'],
+  ]
+
+  for (const [status, code] of CASES) {
+    it(`HTTP ${String(status)} 映射成 ${code}`, async () => {
+      mockFetch(new Response('没有错误体', { status, headers: { 'content-type': 'text/plain' } }))
+      await assert.rejects(
+        runOptimize(
+          { prompt: '原始提示词', mode: 'user', stream: true },
+          { onDelta: () => {}, onDone: () => {}, onError: () => {} },
+        ),
+        (error: unknown) => {
+          assert.ok(error instanceof ApiFailure)
+          assert.equal(error.code, code)
+          assert.equal(error.retryable, ERROR_RETRYABLE[code])
+          return true
+        },
+      )
+    })
+  }
 })

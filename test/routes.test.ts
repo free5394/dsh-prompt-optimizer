@@ -435,6 +435,57 @@ describe('POST /optimize', () => {
     assert.equal(res.chunks.length, before)
   })
 
+  it('断开后不发 done 也不发 error 帧', async () => {
+    const req = new FakeRequest(JSON.stringify({ prompt: '你好', mode: 'user' }))
+    const res = new FakeResponse()
+    optimizeHandler(deps({ llm: () => ({ stream: () => stallingLlm() }) }))(
+      req as unknown as IncomingMessage,
+      res as unknown as ServerResponse,
+    )
+    req.start()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    res.emit('close')
+    await new Promise((resolve) => setTimeout(resolve, 20))
+
+    const events = parseSse(res.body()).map((frame) => frame.event)
+    assert.equal(events.includes('start'), true)
+    assert.equal(events.includes('done'), false)
+    assert.equal(events.includes('error'), false)
+  })
+
+  it('单帧输出超过 64 KiB 上限时转 error 帧 E_MODEL_FAILED', async () => {
+    const llm = {
+      stream: () =>
+        streamOf([
+          { type: 'text-delta', text: 'x'.repeat(64 * 1024 + 1) },
+          { type: 'finish', reason: { kind: 'stop' } },
+        ]),
+    }
+    const res = await post(optimizeHandler(deps({ llm: () => llm })), {
+      prompt: '你好',
+      mode: 'user',
+    })
+    const frames = parseSse(res.body())
+    const last = frames.at(-1)
+    assert.equal(last?.event, 'error')
+    assert.equal((last?.data as { code: string } | undefined)?.code, 'E_MODEL_FAILED')
+    assert.equal(frames.filter((frame) => frame.event === 'done').length, 0, 'error 与 done 互斥')
+  })
+
+  it('等流期间发 keep-alive 注释帧', async () => {
+    const req = new FakeRequest(JSON.stringify({ prompt: '你好', mode: 'user' }))
+    const res = new FakeResponse()
+    optimizeHandler(deps({ llm: () => ({ stream: () => stallingLlm() }) }))(
+      req as unknown as IncomingMessage,
+      res as unknown as ServerResponse,
+    )
+    req.start()
+    await new Promise((resolve) => setTimeout(resolve, 15_200))
+    res.emit('close')
+
+    assert.match(res.body(), /: keep-alive\n\n/)
+  })
+
   it('写侧返回 false 时等 drain 再继续', async () => {
     class BlockingOnceResponse extends FakeResponse {
       private blocked = false
