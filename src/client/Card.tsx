@@ -15,15 +15,12 @@ import type {
 } from 'react'
 import { createPortal } from 'react-dom'
 
-import type { OptimizeRequestBody, TemplateLoadError, TemplateSummary } from '../shared/api.ts'
+import type { OptimizeRequestBody, TemplateLoadError } from '../shared/api.ts'
 import { DIRECTION_COUNTER_VISIBLE_AT, MAX_DIRECTION_CHARS } from '../shared/api.ts'
 import {
-  activeGroup,
-  activeGroupNumber,
   canStart,
   createCardState,
   draftChanged,
-  pendingGroupNumber,
   pickDefaultTemplate,
   reduceCard,
   selectedVersion,
@@ -34,6 +31,7 @@ import {
 import { ERROR_I18N_KEY } from '../shared/errors.ts'
 import { charCount } from '../shared/text.ts'
 import { ApiFailure, fetchTemplates, runOptimize } from './api.ts'
+import { resolveIterateTemplate, viewOf, type CardViewModel } from './card/card-view.ts'
 import { computeLayout, type CardLayout } from './card-layout.ts'
 import { ResultActions, type ResultAction } from './ResultActions.tsx'
 import { groupTemplates, templateName, uiLanguage } from './template-groups.ts'
@@ -62,16 +60,6 @@ export interface CardProps {
   /** 底部左侧展示的模型名（provider/model）；缺省显示「默认模型」。 */
   readonly modelLabel?: string
   readonly onClose: () => void
-}
-
-/** 唯一迭代模板的内置 id；自定义 `iterate` 模板本期不参与选择（需求 §2.2、§5.2）。 */
-const ITERATE_TEMPLATE_ID = 'iterate-general'
-
-/** 迭代模板：只认内置 `iterate-general`，用户目录里的 `iterate` 模板本期不提供。 */
-function resolveIterateTemplate(
-  templates: readonly TemplateSummary[],
-): TemplateSummary | undefined {
-  return templates.find((item) => item.id === ITERATE_TEMPLATE_ID && item.builtin)
 }
 
 /** Tab 焦点循环（06 §14）：在 `list` 首尾之间回绕，两端之间不拦。 */
@@ -550,32 +538,24 @@ export function Card(props: CardProps) {
       items: group.items,
     }))
   }, [state.templates, t, language])
-  const version = selectedVersion(state)
-  // 当前组：标题与参数都取自组快照，不读输入框里可能已被改动的模板与方向。
-  const group = activeGroup(state)
-  const groupNumber = activeGroupNumber(state)
-  const historyGroups = state.groups
-    .filter((item) => item.id !== state.activeGroupId)
-    .sort((a, b) => b.createdAt - a.createdAt)
-  const versionBaseNumber = (baseVersionId: string | null): number | undefined =>
-    group?.versions.find((item) => item.id === baseVersionId)?.version
-  // 迭代模板本期唯一：内置「通用迭代模板」。单项下拉只读展示，不提供自定义来源。
-  const resolvedIterateTemplate = resolveIterateTemplate(state.templates)
-  // 受控 select 的 value 与唯一 option 用同一表达式，避免二者不一致时显示空选。
-  const iterateTemplateValue = resolvedIterateTemplate?.id ?? ITERATE_TEMPLATE_ID
-  const iterateDirectionTrimmed = iterateDirection.trim()
-  const canConfirmIterate =
-    iterateDirectionTrimmed.length > 0 &&
-    charCount(iterateDirectionTrimmed) <= MAX_DIRECTION_CHARS &&
-    resolvedIterateTemplate !== undefined
-  const running = state.phase === 'running'
-  // RUNNING 时：新建组尚未落盘，用 pendingGroupNumber；iterate 追加版本不建组，用当前组号。
-  const runningGroupNumber =
-    state.pendingRun?.kind === 'iterate' ? activeGroupNumber(state) : pendingGroupNumber(state)
-  // 生成中（含 STOPPING 过渡）：沿用同一结果视图，避免停止瞬间内容闪空。
-  const generating = state.phase === 'running' || state.phase === 'stopping'
-  // 运行期（RUNNING/STOPPING）只锁定可交互性与 aria-disabled；不改任何 open（跨相位同构，计划 D1）。
-  const regionsLocked = generating
+  // 派生一律走 card-view 的纯函数：相位、组号、历史、结果区文本与回显都从那里来，
+  // 本组件只负责把用户动作翻译成 reducer 事件（06 §4/§7/§14）。
+  const view: CardViewModel = viewOf(state, {
+    iterateDirection,
+    historySelection,
+    now: clock,
+  })
+  const version = view.version
+  const group = view.group
+  const groupNumber = view.groupNumber
+  const historyGroups = view.history
+  const versionBaseNumber = view.versionBaseNumber
+  const resolvedIterateTemplate = view.iterateTemplate
+  const iterateTemplateValue = view.iterateTemplateValue
+  const canConfirmIterate = view.canConfirmIterate
+  const running = view.running
+  const runningGroupNumber = view.runningGroupNumber
+  const regionsLocked = view.regionsLocked
   // 受控折叠：摘要点击一律 preventDefault 阻止 <summary> 的原生开合，改由 React state
   // 决定 open —— 否则浏览器「先重渲染再执行默认动作」会把 open 再翻一次，与 state 脱钩。
   // 锁定态不改 state，open 自然保持不变；各 <details> 的 onToggle 守卫是唯一复位手段，
@@ -598,8 +578,8 @@ export function Card(props: CardProps) {
       setOpen(!isOpen)
     },
   })
-  const preview = generating ? state.streamBuffer : (version?.text ?? '')
-  const replaced = state.replacedAt !== undefined && clock - state.replacedAt < 2000
+  const preview = view.preview
+  const replaced = view.replaced
 
   /**
    * 版本 chip 统一渲染（t31）：始终显示、按 version 降序 vn…v1；
@@ -840,10 +820,11 @@ export function Card(props: CardProps) {
               {t('history.empty')}
             </p>
           ) : null}
-          {historyGroups.map((item) => {
-            const ordinal = state.groups.findIndex((group) => group.id === item.id) + 1
-            const selected = historySelection[item.id] ?? item.selectedVersionId
-            const selectedText = item.versions.find((entry) => entry.id === selected)?.text
+          {historyGroups.map((entry) => {
+            const item = entry.group
+            const ordinal = entry.ordinal
+            const selected = entry.selectedId
+            const selectedText = item.versions.find((each) => each.id === selected)?.text
             const isReplaced = historyReplaced === item.id
             return (
               <div key={item.id} className="dsh-po-history" data-dsh-po-history-group="">
