@@ -482,10 +482,16 @@ test('生成中标题带组号，来自真实中文文案', async () => {
   const history = document.querySelector<HTMLDetailsElement>('#dsh-po-history')
   assert.ok(history !== null, '首组运行期也显示历史区')
   assert.equal(history.open, false, '历史区默认折叠')
+  // 计数从标题文字拆到区域头 meta 槽位，可见文字仍是「历史优化（0）」。
   assert.equal(
     history.querySelector('[data-dsh-po-region-title]')?.textContent?.trim(),
-    tZh('history.title', { count: 0 }),
-    '无历史时标题为「历史优化（0）」',
+    tZh('history.titlePrefix'),
+    '无历史时标题只剩「历史优化」前缀',
+  )
+  assert.equal(
+    history.querySelector('[data-dsh-po-history-count]')?.textContent?.trim(),
+    tZh('history.countLabel', { count: 0 }),
+    '无历史时 meta 槽位显示「（0）」',
   )
   assert.equal(
     history.querySelector('summary')?.getAttribute('aria-disabled'),
