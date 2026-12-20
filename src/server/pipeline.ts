@@ -102,7 +102,7 @@ export async function prepareOptimize(
   if (config.modelOverride !== null && llm.resolveModelInfo !== undefined) {
     try {
       const info = await llm.resolveModelInfo(route.provider, route.model)
-      if (reasoningEffort !== undefined && !supportsEffort(info, reasoningEffort)) {
+      if (reasoningEffort !== undefined && effortSupport(info, reasoningEffort) === 'unsupported') {
         return { ok: false, code: 'E_NO_MODEL', message: '配置的推理等级不可用' }
       }
     } catch {
@@ -123,12 +123,23 @@ export async function prepareOptimize(
   }
 }
 
-/** 模型是否声明支持该推理等级；宿主未返回等级信息时视为不支持。 */
-function supportsEffort(
-  info: { readonly reasoning?: { readonly efforts: readonly { readonly id: string }[] } },
+/**
+ * 推理等级的可用性三态：`'unknown'` 表示宿主没有声明等级清单。
+ *
+ * 空数组与缺失都表示「未声明」（`04-api.md` §5.3：宿主无法枚举时为空数组），
+ * 此时无法判断等级是否可用，放行交给 `llm.stream` 自行裁决；只有宿主明确
+ * 列出了等级却命中不到，才判定为不支持。
+ */
+export type EffortSupport = 'supported' | 'unsupported' | 'unknown'
+
+/** 判定模型的推理等级可用性；未声明等级清单时返回 `'unknown'`。 */
+export function effortSupport(
+  info: { readonly reasoning?: { readonly efforts?: readonly { readonly id: string }[] } },
   effort: string,
-): boolean {
-  return info.reasoning?.efforts.some((item) => item.id === effort) ?? false
+): EffortSupport {
+  const efforts = info.reasoning?.efforts
+  if (efforts === undefined || efforts.length === 0) return 'unknown'
+  return efforts.some((item) => item.id === effort) ? 'supported' : 'unsupported'
 }
 
 /** 聚合后的文本与用量。 */

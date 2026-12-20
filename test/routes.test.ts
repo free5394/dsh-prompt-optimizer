@@ -295,6 +295,57 @@ describe('POST /optimize', () => {
     assert.equal((JSON.parse(res.body()) as { code: string }).code, 'E_NO_MODEL')
   })
 
+  it('宿主未声明等级清单时放行配置的推理等级（空数组不等于不支持）', async () => {
+    let seen: { provider: string; model: string; reasoningEffort?: string } | undefined
+    const llm = {
+      stream: (options: { provider: string; model: string; reasoningEffort?: string }) => {
+        seen = options
+        return streamOf([
+          { type: 'text-delta', text: 'ok' },
+          { type: 'finish', reason: { kind: 'stop' } },
+        ])
+      },
+      // 宿主未提供等级信息：`efforts` 为空数组（`04-api.md` §5.3）。
+      resolveModelInfo: async () => ({ reasoning: { efforts: [] } }),
+    }
+    const res = await post(
+      optimizeHandler(
+        deps({
+          llm: () => llm,
+          config: () => ({ ...CONFIG, modelOverride: 'foo/bar', reasoningEffort: 'high' }),
+        }),
+      ),
+      { prompt: '你好', mode: 'user', stream: false },
+    )
+    assert.equal(res.statusCode, 200)
+    assert.equal(seen?.reasoningEffort, 'high')
+  })
+
+  it('宿主未返回 reasoning 字段时同样放行配置的推理等级', async () => {
+    let seen: { provider: string; model: string; reasoningEffort?: string } | undefined
+    const llm = {
+      stream: (options: { provider: string; model: string; reasoningEffort?: string }) => {
+        seen = options
+        return streamOf([
+          { type: 'text-delta', text: 'ok' },
+          { type: 'finish', reason: { kind: 'stop' } },
+        ])
+      },
+      resolveModelInfo: async () => ({}),
+    }
+    const res = await post(
+      optimizeHandler(
+        deps({
+          llm: () => llm,
+          config: () => ({ ...CONFIG, modelOverride: 'foo/bar', reasoningEffort: 'high' }),
+        }),
+      ),
+      { prompt: '你好', mode: 'user', stream: false },
+    )
+    assert.equal(res.statusCode, 200)
+    assert.equal(seen?.reasoningEffort, 'high')
+  })
+
   it('跟随会话默认时用 sessionModel 及其推理等级', async () => {
     let seen: { provider: string; model: string; reasoningEffort?: string } | undefined
     const llm = {

@@ -299,6 +299,23 @@ describe('optimize_prompt 失败路径', () => {
     assert.equal(seen?.reasoningEffort, 'high')
   })
 
+  it('宿主未声明等级清单时配置的推理等级不会被拒（OCR-30 回归）', async () => {
+    let seen: LlmStreamOptions | undefined
+    const tool = deps({
+      config: { modelOverride: 'deepseek/deepseek-chat', reasoningEffort: 'high' },
+      llm: () => ({
+        stream: (options) => {
+          seen = options
+          return streamOf(options, ['ok'])
+        },
+        // 宿主只返回模型、不返回等级信息：`efforts: []` 表示未声明。
+        resolveModelInfo: async () => ({ reasoning: { efforts: [] } }),
+      }),
+    })
+    await runOptimizeTool(tool, { prompt: '写清楚', mode: 'user' }, LIVE)
+    assert.equal(seen?.reasoningEffort, 'high')
+  })
+
   it('模型流内失败报 E_MODEL_FAILED', async () => {
     const tool = deps({
       llm: () => ({
