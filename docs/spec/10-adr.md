@@ -224,3 +224,27 @@
   - 主体顶部与底部各放一份模板下拉 —— 双入口需状态同步、易出现两份显示不一致，否决。
   - 把模型名一并移入顶部模板条 —— 模型数据属另一独立能力（R2），混入会扩大改动面，本轮不做（Qc 分开）。
 - **关联**：任务规格 `docs/specs/20261214-140900-000-spec-R1模板置顶规格修订草案.md`；被取代的 D3 出处见 `docs/spec/06-ui.md` §9 历史注记。
+
+---
+
+## ADR-013 三区样式统一：区域头收敛到真实箭头、正文收敛到文档式容器
+
+- **状态**：已接受
+- **日期**：2026-12-21
+- **背景**：原始提示词、优化工作区、历史优化三区要求视觉完全一致，但三区各自实现了一遍区域头与正文容器：原始区与历史区用 `Region.tsx` 的 `details`/`summary`（箭头是 `summary::before` 伪元素，不在 flex 流里、吃不到标题行的 `gap`），优化区手写一块区域头（箭头是真实 `<span>`）；正文一半用 `.dsh-po-preview`（13 px 等宽栈、layer-2 底、无边框、圆角 12），一半用 `.dsh-po-doc-md`（12.5 px 无衬线、0.5 px 发丝描边、layer-1 底、圆角 8）。仅靠改样式值无法让三区对齐：伪元素无法参与 flex 间距，两套正文类各带一套几何，探针又只采了 3 个标题字段、正文从未比对，三区不一致时门禁仍全绿。
+- **决策**：
+  - **区域头收敛到共用 `RegionHead`**：抽出 `[箭头][标题][meta]` 三格子组件，`Region` 与 `OptRegion` 共用；箭头改为真实 `<span data-dsh-po-region-arrow>`（`aria-hidden="true"`），旋转由 `data-open` 驱动（折叠不转、展开 `rotate(90deg)`，优化区不可折叠故 `data-open` 恒置）；标题行 flex `gap: 8px`、`margin-bottom: 4px`，不画下横线，删掉优化区 `.dsh-po-opt-region` 的 `border-top`。
+  - **meta 槽位三区对齐**：三区 meta 均渲染 `.dsh-po-region-meta`（12 px / tertiary）并带共用锚点 `data-dsh-po-region-meta`；原始区放字数、历史区放组数（`history.title` 拆为 `history.titlePrefix` + `history.countLabel`）、优化区留空占位。
+  - **正文收敛到 `.dsh-po-textbox`**：三区只读正文统一为无衬线文档式容器（`var(--dsw-font-family)`、12.5 px、`line-height: 1.7`、0.5 px 发丝描边、layer-1 底、圆角 8、内边距 11 px 12 px、`margin-top: 6px`、`white-space: pre-wrap` + `overflow-wrap: anywhere`）；原 `.dsh-po-preview` / `.dsh-po-preview--original` 删除。
+  - **保留一处例外**：只有优化区结果只读框叠加 `.dsh-po-doc-md` 取 `min-height: 160px`（§4/§12 的既有口径）；原始区与历史区正文不设最小高。
+  - **探针升级为逐字段互等硬断言**：`readRegionLayout` 采 `headers`（13 项）与 `bodies`（17 项），三区逐字段相等，任一不等即判探针失败；`min-height` 单列判定（仅结果框 160 px）。
+- **后果**：
+  - 正面：三区区域头与正文只有一份结构与一套几何，改一处即三区同步；伪元素箭头与重复样式规则一并删除（CSS 声明从 458 条降到 447 条）；互等断言补上「三区一起漂」的检测盲区。
+  - 负面：原始区与历史区正文从等宽 13 px 改为无衬线 12.5 px，长代码块/缩进文本的等宽对齐不再保留；`.dsh-po-doc-md` 只剩一条 `min-height`，类名与职责不再一一对应（保留类名以免改动既有探针与规格锚点）；优化区不再有 `border-top`，三区之间只靠区域头与间距区分。
+  - 迁移：`test/card-render.test.ts` 改为按 `data-dsh-po-original-text` / `data-dsh-po-result` 定位正文并断言三区结构一致；`scripts/ui-optimize-probe.mjs` 的 `regionLayout` 采样点挪到三区展开之后；`06-ui.md` §4/§5/§7/§8/§12 与 `GLOSSARY.md`「区域头」同步。
+- **备选方案**：
+  - 只改 CSS 值、保留 `summary::before` 伪元素 —— 伪元素不在 flex 流里，三区箭头与标题间距无法用同一个 `gap` 对齐，否决。
+  - 保留 `.dsh-po-preview` 与 `.dsh-po-doc-md` 两套正文类、逐条把值改成一样 —— 同一套几何写两遍，后续任一处置改会再次漂移，且与「优先复用统一样式类」相悖，否决。
+  - 给原始区/历史区正文也加 `min-height: 160px` 换取字面上的「完全一致」—— 折叠面板会被凭空撑高，违背 §4/§12 把最小高写给结果框的既有口径，否决。
+  - 删除历史区每组外框 `.dsh-po-history`（边框 + 圆角 + hover 底）—— 历史列表天然是多项列表，外框承担分组语义，拆掉会动到恢复按钮布局与列表间距，超出仅调样式与布局的范围，否决。
+- **关联**：修改计划 `docs/plans/20261220-235400-000-plan-三区样式统一.md`；实现见 `src/client/card/Region.tsx`（`RegionHead`）、`src/client/styles.ts`（`.dsh-po-textbox`）、`scripts/ui-probe-assert.ts`（`assertRegionsEqual` / `assertBodiesEqual`）。
