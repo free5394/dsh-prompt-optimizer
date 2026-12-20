@@ -376,24 +376,11 @@ export const STYLES = `
 .dsh-po-details > summary,
 .dsh-po-original > summary {
   cursor: pointer;
-  margin-bottom: 6px;
   list-style: none;
 }
 .dsh-po-details > summary::-webkit-details-marker,
 .dsh-po-original > summary::-webkit-details-marker {
   display: none;
-}
-.dsh-po-details > summary::before,
-.dsh-po-original > summary::before {
-  content: '▸';
-  display: inline-block;
-  font-size: 11px;
-  line-height: 1;
-  color: var(--dsw-alias-label-tertiary);
-}
-.dsh-po-details[open] > summary::before,
-.dsh-po-original[open] > summary::before {
-  transform: rotate(90deg);
 }
 .dsh-po-preview {
   margin: 0;
@@ -588,11 +575,6 @@ export const STYLES = `
   font-size: 12.5px;
   color: var(--dsw-alias-label-secondary);
 }
-.dsh-po-opt-region {
-  border-top: 0.5px solid var(--dsw-alias-border-l1);
-  margin-top: 10px;
-  padding-top: 11px;
-}
 .dsh-po-opt-foot {
   display: flex;
   flex-direction: column;
@@ -627,6 +609,8 @@ export const STYLES = `
   font-size: 11px;
   line-height: 1;
   color: var(--dsw-alias-label-tertiary);
+}
+.dsh-po-region-arrow[data-open] {
   transform: rotate(90deg);
 }
 .dsh-po-opt-head {
