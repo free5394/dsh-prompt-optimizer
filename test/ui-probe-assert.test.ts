@@ -11,6 +11,8 @@ import {
   type CrossPhaseFrame,
   type CrossPhaseResultStyle,
   type OptimizeEvidence,
+  type RegionBodyStyle,
+  type RegionHeadStyle,
   type RegionHeads,
 } from '../scripts/ui-probe-assert.ts'
 
@@ -23,6 +25,52 @@ const CROSS_PHASE_RESULT_STYLE: CrossPhaseResultStyle = {
   fontFamily: 'Inter, system-ui, sans-serif',
   fontSize: '12.5px',
   lineHeight: '21.25px',
+}
+
+/** 三区区域头基线：三区除 region / title / metaColor 外逐字段相同（06 §5）。 */
+function regionHead(region: string, title: string): RegionHeadStyle {
+  return {
+    region,
+    hasHead: true,
+    title,
+    fontSize: '13px',
+    fontWeight: '600',
+    lineHeight: '20px',
+    color: 'rgb(31, 35, 41)',
+    headGap: '8px',
+    headMarginBottom: '4px',
+    arrowFontSize: '11px',
+    arrowColor: 'rgb(132, 138, 148)',
+    metaFontSize: '12px',
+    metaColor: 'rgb(132, 138, 148)',
+  }
+}
+
+/**
+ * 三区正文基线：三区除 region 与 minHeight 外逐字段相同；`minHeight` 只有优化区
+ * 结果框是 160px（06 §4/§12）。
+ */
+function regionBody(region: string): RegionBodyStyle {
+  return {
+    region,
+    present: true,
+    fontFamily: 'Inter, system-ui, sans-serif',
+    fontSize: '12.5px',
+    lineHeight: '21.25px',
+    color: 'rgb(31, 35, 41)',
+    backgroundColor: 'rgb(255, 255, 255)',
+    borderTopWidth: '0.5px',
+    borderTopColor: 'rgb(228, 231, 236)',
+    borderRadius: '8px',
+    paddingTop: '11px',
+    paddingRight: '12px',
+    paddingBottom: '11px',
+    paddingLeft: '12px',
+    marginTop: '6px',
+    whiteSpace: 'pre-wrap',
+    overflowWrap: 'anywhere',
+    minHeight: region === 'optimize' ? '160px' : 'none',
+  }
 }
 
 /** 单帧跨相位合法基线；可按需覆盖任一字段。 */
@@ -55,31 +103,12 @@ function passEvidence(): OptimizeEvidence {
     regionLayout: {
       order: ['original', 'optimize', 'history'],
       headers: [
-        {
-          region: 'original',
-          hasHead: true,
-          title: '原始提示词',
-          fontSize: '13px',
-          fontWeight: '600',
-          arrowFontSize: '11px',
-        },
-        {
-          region: 'optimize',
-          hasHead: true,
-          title: '优化工作区',
-          fontSize: '13px',
-          fontWeight: '600',
-          arrowFontSize: '11px',
-        },
-        {
-          region: 'history',
-          hasHead: true,
-          title: '历史优化（0）',
-          fontSize: '13px',
-          fontWeight: '600',
-          arrowFontSize: '11px',
-        },
+        regionHead('original', '原始提示词'),
+        regionHead('optimize', '优化工作区'),
+        // 标题与计数已拆成两个节点：这里只取标题节点，可见文字仍是「历史优化（0）」。
+        regionHead('history', '历史优化'),
       ],
+      bodies: [regionBody('original'), regionBody('optimize'), regionBody('history')],
     },
     doneText: '改写后的提示词全文',
     actions: ['复制', '替换', '继续优化'],
@@ -277,6 +306,7 @@ test('三区顺序错误 → 失败', () => {
       regionLayout: {
         order: ['optimize', 'original', 'history'],
         headers: (passEvidence().regionLayout?.headers ?? []).map((header) => ({ ...header })),
+        bodies: (passEvidence().regionLayout?.bodies ?? []).map((body) => ({ ...body })),
       },
     },
     '三区顺序',
@@ -294,6 +324,7 @@ test('区域标题字号或字重不统一 → 失败', () => {
           fontSize: header.region === 'history' ? '12px' : header.fontSize,
           fontWeight: header.region === 'optimize' ? '500' : header.fontWeight,
         })),
+        bodies: (passEvidence().regionLayout?.bodies ?? []).map((body) => ({ ...body })),
       },
     },
     '13px/600',
@@ -310,9 +341,45 @@ test('区域箭头字号不是 11px → 失败', () => {
           ...header,
           arrowFontSize: header.region === 'original' ? '12px' : header.arrowFontSize,
         })),
+        bodies: (passEvidence().regionLayout?.bodies ?? []).map((body) => ({ ...body })),
       },
     },
     '箭头字号应为 11px',
+  )
+})
+
+test('三区正文容器的字体或内边距不等 → 失败（互等断言不是只看标题）', () => {
+  expectFail(
+    {
+      ...passEvidence(),
+      regionLayout: {
+        order: ['original', 'optimize', 'history'],
+        headers: (passEvidence().regionLayout?.headers ?? []).map((header) => ({ ...header })),
+        bodies: (passEvidence().regionLayout?.bodies ?? []).map((body) => ({
+          ...body,
+          fontSize: body.region === 'history' ? '13px' : body.fontSize,
+          paddingLeft: body.region === 'original' ? '8px' : body.paddingLeft,
+        })),
+      },
+    },
+    '三区正文容器 fontSize 应相等',
+    '三区正文容器 paddingLeft 应相等',
+  )
+})
+
+test('原始区正文被塞进结果框的最小高 → 失败', () => {
+  expectFail(
+    {
+      ...passEvidence(),
+      regionLayout: {
+        order: ['original', 'optimize', 'history'],
+        headers: (passEvidence().regionLayout?.headers ?? []).map((header) => ({ ...header })),
+        bodies: (passEvidence().regionLayout?.bodies ?? []).map((body) =>
+          body.region === 'original' ? { ...body, minHeight: '160px' } : { ...body },
+        ),
+      },
+    },
+    '不应设最小高',
   )
 })
 

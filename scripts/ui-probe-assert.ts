@@ -109,17 +109,11 @@ export interface OptimizeEvidence {
     readonly emptyText: string | null
     readonly open: boolean
   } | null
-  /** 三区固定布局：DOM 顺序与区域头样式。 */
+  /** 三区固定布局：DOM 顺序、区域头与正文的逐项计算样式（06 §5）。 */
   regionLayout?: {
     readonly order: string[]
-    readonly headers: {
-      readonly region: string
-      readonly hasHead: boolean
-      readonly title: string | null
-      readonly fontSize: string
-      readonly fontWeight: string
-      readonly arrowFontSize: string
-    }[]
+    readonly headers: readonly RegionHeadStyle[]
+    readonly bodies: readonly RegionBodyStyle[]
   } | null
   doneText?: string
   actions?: string[]
@@ -226,6 +220,77 @@ const CROSS_PHASE_HEIGHT_DELTA_MAX = 40
 /** 底部信息行最小高度（px，06 §4 跨相位同构）。 */
 const CROSS_PHASE_FOOT_MIN_HEIGHT = 20
 /** 结果框必须两态逐项相等的计算样式字段。 */
+/** 一个区域头的关键计算样式；`region` 与 `title` 用于定位，其余参与三区互等。 */
+export interface RegionHeadStyle {
+  readonly region: string
+  readonly hasHead: boolean
+  readonly title: string | null
+  readonly fontSize?: string
+  readonly fontWeight?: string
+  readonly lineHeight?: string
+  readonly color?: string
+  readonly headGap?: string
+  readonly headMarginBottom?: string
+  readonly arrowFontSize?: string
+  readonly arrowColor?: string
+  readonly metaFontSize?: string
+  readonly metaColor?: string
+}
+
+/** 一个区域正文容器的关键计算样式；`minHeight` 是三区唯一允许不同的项（06 §4）。 */
+export interface RegionBodyStyle {
+  readonly region: string
+  readonly present: boolean
+  readonly fontFamily?: string
+  readonly fontSize?: string
+  readonly lineHeight?: string
+  readonly color?: string
+  readonly backgroundColor?: string
+  readonly borderTopWidth?: string
+  readonly borderTopColor?: string
+  readonly borderRadius?: string
+  readonly paddingTop?: string
+  readonly paddingRight?: string
+  readonly paddingBottom?: string
+  readonly paddingLeft?: string
+  readonly marginTop?: string
+  readonly whiteSpace?: string
+  readonly overflowWrap?: string
+  readonly minHeight?: string
+}
+
+/** 区域头参与三区互等的字段（`region` / `title` / `metaColor` 除外）。 */
+const REGION_HEAD_SHARED_FIELDS = [
+  'fontSize',
+  'fontWeight',
+  'lineHeight',
+  'color',
+  'headGap',
+  'headMarginBottom',
+  'arrowFontSize',
+  'arrowColor',
+  'metaFontSize',
+] as const
+
+/** 正文参与三区互等的字段；`minHeight` 单独判（结果框 160 px，另两区不设）。 */
+const REGION_BODY_SHARED_FIELDS = [
+  'fontFamily',
+  'fontSize',
+  'lineHeight',
+  'color',
+  'backgroundColor',
+  'borderTopWidth',
+  'borderTopColor',
+  'borderRadius',
+  'paddingTop',
+  'paddingRight',
+  'paddingBottom',
+  'paddingLeft',
+  'marginTop',
+  'whiteSpace',
+  'overflowWrap',
+] as const
+
 const CROSS_PHASE_STYLE_FIELDS = [
   'padding',
   'margin',
@@ -245,6 +310,63 @@ const DONE_MAIN_BUTTON = '优化'
 const ITERATE_SUBMIT = '提交'
 
 /** 判定一次 `ui-optimize-probe` 的证据是否通过；每失败一项都给出可读原因。 */
+/**
+ * 三区区域头逐字段互等：以第一区为基准，其余两区逐项比。
+ *
+ * 只在三区都采到区域头时判——缺区域头已由上面的 `hasHead` 断言报过，这里不重复报。
+ * 返回是否三区齐全（调用方据此决定要不要再做绝对值断言）。
+ */
+function assertRegionsEqual<T extends { readonly region: string }>(
+  list: readonly T[],
+  fields: readonly (keyof T & string)[],
+  failures: string[],
+  label: string,
+): boolean {
+  if (list.length !== 3 || list.some((item) => item === undefined)) return false
+  const [base, ...rest] = list
+  if (base === undefined) return false
+  for (const other of rest) {
+    for (const field of fields) {
+      if (base[field] !== other[field]) {
+        failures.push(
+          `三区${label} ${field} 应相等：${base.region} 为 ${String(base[field] ?? '未测')}、` +
+            `${other.region} 为 ${String(other[field] ?? '未测')}`,
+        )
+      }
+    }
+  }
+  return true
+}
+
+/**
+ * 三区正文容器逐字段互等，并单独判 `min-height`：只有优化区结果框有 160 px
+ * （06 §4/§12），原始区与历史区必须为 `none`。
+ */
+function assertBodiesEqual(bodies: readonly RegionBodyStyle[], failures: string[]): void {
+  if (bodies.length !== 3) {
+    failures.push(`三区正文证据应有三段：实际 ${String(bodies.length)} 段`)
+    return
+  }
+  const missing = bodies.filter((body) => !body.present).map((body) => body.region)
+  if (missing.length > 0) {
+    failures.push(
+      `三区正文容器缺失：${missing.join('、')}（原始区 [data-dsh-po-original-text]、优化区 ` +
+        '[data-dsh-po-result]、历史区首组 [data-dsh-po-result] 三者都应存在）',
+    )
+    return
+  }
+  assertRegionsEqual(bodies, REGION_BODY_SHARED_FIELDS, failures, '正文容器')
+  const result = bodies.find((body) => body.region === 'optimize')
+  if (result?.minHeight !== '160px') {
+    failures.push(`优化区结果框 min-height 应为 160px：实际 ${result?.minHeight ?? '未测'}`)
+  }
+  for (const body of bodies) {
+    if (body.region !== 'optimize' && body.minHeight !== 'none') {
+      failures.push(`${body.region} 正文不应设最小高（只有结果框 160 px）：实际 ${body.minHeight}`)
+    }
+  }
+}
+
 export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionResult {
   const failures: string[] = []
 
@@ -345,6 +467,27 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
         )
       }
     }
+    // 三区互等（06 §5）：区域头与正文必须逐字段相等，任一项不等即判失败。
+    // 绝对值断言只能防「某一区被单独改歪」，防不住「三区一起漂」；互等断言补这一半。
+    const headShared = assertRegionsEqual(
+      layout.headers,
+      REGION_HEAD_SHARED_FIELDS,
+      failures,
+      '区域头',
+    )
+    const sample = layout.headers[0]
+    if (headShared && sample !== undefined) {
+      if (sample.headGap !== '8px') {
+        failures.push(`区域头间距应为 8px：实际 ${sample.headGap ?? '未测'}`)
+      }
+      if (sample.headMarginBottom !== '4px') {
+        failures.push(`区域头下边距应为 4px：实际 ${sample.headMarginBottom ?? '未测'}`)
+      }
+      if (sample.metaFontSize !== '12px') {
+        failures.push(`区域头 meta 字号应为 12px：实际 ${sample.metaFontSize ?? '未测'}`)
+      }
+    }
+    assertBodiesEqual(layout.bodies, failures)
     const titles = new Map(layout.headers.map((header) => [header.region, header.title]))
     if (titles.get('original') !== '原始提示词') {
       failures.push(`原始区标题应为「原始提示词」：实际 ${titles.get('original') ?? '未测'}`)
@@ -352,8 +495,14 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
     if (titles.get('optimize') !== '优化工作区') {
       failures.push(`优化区标题应为「优化工作区」：实际 ${titles.get('optimize') ?? '未测'}`)
     }
-    if (!(titles.get('history') ?? '').startsWith('历史优化（')) {
-      failures.push(`历史区标题应带计数「历史优化（N）」：实际 ${titles.get('history') ?? '未测'}`)
+    // 计数已从标题文字拆进区域头 meta 槽位（06 §5）：标题节点只剩前缀，可见文字仍是
+    // 「历史优化（N）」。两条都判，防止只改半边——前缀没了或 meta 没跟上都要报。
+    if (titles.get('history') !== '历史优化') {
+      failures.push(`历史区标题应为「历史优化」：实际 ${titles.get('history') ?? '未测'}`)
+    }
+    const historyMeta = layout.headers.find((header) => header.region === 'history')
+    if (historyMeta?.metaFontSize === undefined || historyMeta.metaFontSize === '') {
+      failures.push('历史区区域头缺少 meta 槽位：组数应放在 dsh-po-region-meta 里')
     }
   }
   if (evidence.originalBeforeResult !== true) {

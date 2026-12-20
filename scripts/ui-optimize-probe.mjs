@@ -133,7 +133,15 @@ async function readOptimizeRegion() {
   })
 }
 /**
- * 三区固定布局：DOM 顺序与三个区域头的标题/箭头样式（06-ui.md §4）。
+ * 三区固定布局：DOM 顺序、三个区域头与三段正文的逐项计算样式（06-ui.md §4/§5）。
+ *
+ * 光采标题字号字重是不够的——三区「长得不一样」恰恰发生在标题行的间距与正文容器上，
+ * 而正文那十几项此前一项都没采过。这里把两边都采齐，交给断言机做「三区逐字段相等」。
+ *
+ * 正文容器的取法：原始区 `[data-dsh-po-original-text]`、优化区
+ * `[data-dsh-po-opt-region] [data-dsh-po-result]`、历史区第一条历史组里的
+ * `[data-dsh-po-result]`。三者都必须能取到，取不到时该区 `body` 为 null，由断言机判失败
+ * 而不是静默跳过。
  */
 async function readRegionLayout() {
   return page.evaluate(() => {
@@ -149,29 +157,73 @@ async function readRegionLayout() {
       if (node.hasAttribute('data-dsh-po-opt-region')) return 'optimize'
       return 'history'
     }
-    const order = nodes.map(regionName)
+    const box = (element, property) => window.getComputedStyle(element).getPropertyValue(property)
     const headers = nodes.map((node) => {
       const head = node.querySelector('[data-dsh-po-region-head]')
-      const title = node.querySelector('[data-dsh-po-region-title]')
-      const staticArrow = node.querySelector('[data-dsh-po-region-arrow]')
-      const summary = node instanceof HTMLDetailsElement ? node.querySelector('summary') : null
-      const titleStyle = title === null ? null : window.getComputedStyle(title)
-      let arrowStyle = null
-      if (staticArrow !== null) {
-        arrowStyle = window.getComputedStyle(staticArrow)
-      } else if (summary !== null) {
-        arrowStyle = window.getComputedStyle(summary, '::before')
+      if (head === null) {
+        return { region: regionName(node), hasHead: false, title: null }
       }
+      const title = head.querySelector('[data-dsh-po-region-title]')
+      const arrow = head.querySelector('[data-dsh-po-region-arrow]')
+      const meta = head.querySelector('[data-dsh-po-region-meta]')
+      const headStyle = window.getComputedStyle(head)
+      const titleStyle = title === null ? null : window.getComputedStyle(title)
+      const arrowStyle = arrow === null ? null : window.getComputedStyle(arrow)
+      const metaStyle = meta === null ? null : window.getComputedStyle(meta)
       return {
         region: regionName(node),
-        hasHead: head !== null,
+        hasHead: true,
         title: title?.textContent?.trim() ?? null,
+        // 标题
         fontSize: titleStyle?.fontSize ?? '',
         fontWeight: titleStyle?.fontWeight ?? '',
+        lineHeight: titleStyle?.lineHeight ?? '',
+        color: titleStyle?.color ?? '',
+        // 标题行布局
+        headGap: headStyle.gap,
+        headMarginBottom: headStyle.marginBottom,
+        // 箭头
         arrowFontSize: arrowStyle?.fontSize ?? '',
+        arrowColor: arrowStyle?.color ?? '',
+        // meta 槽位：三区都得有，尺寸与颜色一致
+        metaFontSize: metaStyle?.fontSize ?? '',
+        metaColor: metaStyle?.color ?? '',
       }
     })
-    return { order, headers }
+    const bodyNodes = nodes.map((node) => {
+      if (node.hasAttribute('data-dsh-po-original')) {
+        return node.querySelector('[data-dsh-po-original-text]')
+      }
+      if (node.hasAttribute('data-dsh-po-opt-region')) {
+        return node.querySelector('[data-dsh-po-result]')
+      }
+      return node.querySelector('[data-dsh-po-history-group] [data-dsh-po-result]')
+    })
+    const bodies = nodes.map((node, index) => {
+      const body = bodyNodes[index]
+      if (body === null || body === undefined) return { region: regionName(node), present: false }
+      return {
+        region: regionName(node),
+        present: true,
+        fontFamily: box(body, 'font-family'),
+        fontSize: box(body, 'font-size'),
+        lineHeight: box(body, 'line-height'),
+        color: box(body, 'color'),
+        backgroundColor: box(body, 'background-color'),
+        borderTopWidth: box(body, 'border-top-width'),
+        borderTopColor: box(body, 'border-top-color'),
+        borderRadius: box(body, 'border-radius'),
+        paddingTop: box(body, 'padding-top'),
+        paddingRight: box(body, 'padding-right'),
+        paddingBottom: box(body, 'padding-bottom'),
+        paddingLeft: box(body, 'padding-left'),
+        marginTop: box(body, 'margin-top'),
+        whiteSpace: box(body, 'white-space'),
+        overflowWrap: box(body, 'overflow-wrap'),
+        minHeight: box(body, 'min-height'),
+      }
+    })
+    return { order: nodes.map(regionName), headers, bodies }
   })
 }
 /**
@@ -474,7 +526,6 @@ try {
       open: details.open,
     }
   })
-  evidence.regionLayout = await readRegionLayout()
   evidence.originalCollapsed = await page
     .locator('details[data-dsh-po-original]')
     .evaluate((element) => element instanceof HTMLDetailsElement && element.open === false)
@@ -752,6 +803,9 @@ try {
   // 展开历史区采两态箭头，然后折叠回默认态，作为第三轮运行期前置（锁定不强制展开）。
   await clickRegionSummary(historyDetails)
   const historyExpanded = await readRegion(historyDetails)
+  // 三区样式互等取证（06 §5）：此刻原始区与历史区都已展开、历史组已有正文块，
+  // 三区正文都能量到计算样式；采完再折叠回默认态，不影响后续轮次。
+  evidence.regionLayout = await readRegionLayout()
   await clickRegionSummary(historyDetails)
   const historyCollapsedBeforeRun = await readRegion(historyDetails)
   evidence.regions = {
