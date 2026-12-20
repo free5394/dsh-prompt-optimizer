@@ -11,7 +11,7 @@ import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } fr
 import { createPortal } from 'react-dom'
 
 import type { OptimizeRequestBody, TemplateLoadError } from '../shared/api.ts'
-import { DIRECTION_COUNTER_VISIBLE_AT, MAX_DIRECTION_CHARS } from '../shared/api.ts'
+import { MAX_DIRECTION_CHARS } from '../shared/api.ts'
 import {
   canStart,
   createCardState,
@@ -27,8 +27,10 @@ import { charCount } from '../shared/text.ts'
 import { ApiFailure, fetchTemplates, runOptimize } from './api.ts'
 import { resolveIterateTemplate, viewOf, type CardViewModel } from './card/card-view.ts'
 import { copyToClipboard } from './card/clipboard.ts'
+import { trapTabFocus } from './card/focus.ts'
 import { createResultActions } from './card/result-actions.ts'
 import { useFlash } from './card/use-flash.ts'
+import { IterateModal } from './card/IterateModal.tsx'
 import { Region } from './card/Region.tsx'
 import { VersionChips } from './card/VersionChips.tsx'
 import { computeLayout, type CardLayout } from './card-layout.ts'
@@ -70,23 +72,6 @@ export interface CardProps {
   /** 底部左侧展示的模型名（provider/model）；缺省显示「默认模型」。 */
   readonly modelLabel?: string
   readonly onClose: () => void
-}
-
-/** Tab 焦点循环（06 §14）：在 `list` 首尾之间回绕，两端之间不拦。 */
-function trapTabFocus(
-  event: ReactKeyboardEvent<HTMLElement> | KeyboardEvent,
-  list: readonly HTMLElement[],
-): void {
-  const first = list[0]
-  const last = list[list.length - 1]
-  if (first === undefined || last === undefined) return
-  if (event.shiftKey && document.activeElement === first) {
-    event.preventDefault()
-    last.focus()
-  } else if (!event.shiftKey && document.activeElement === last) {
-    event.preventDefault()
-    first.focus()
-  }
 }
 
 /** 优化卡片。 */
@@ -146,7 +131,6 @@ export function Card(props: CardProps) {
   const bodyRef = useRef<HTMLDivElement>(null)
   const footerRef = useRef<HTMLDivElement>(null)
   const resultRef = useRef<HTMLPreElement>(null)
-  const iteratePanelRef = useRef<HTMLDivElement>(null)
   const iterateDirectionRef = useRef<HTMLTextAreaElement>(null)
   const iterateOpenRef = useRef(false)
   // 模态关闭后焦点归还到「继续优化」触发按钮（规格 06 §14 / 无障碍）。
@@ -1060,117 +1044,21 @@ export function Card(props: CardProps) {
             </>
           )}
 
-          {iterateOpen && state.phase === 'done'
-            ? createPortal(
-                <div
-                  className="dsh-po-modal"
-                  role="presentation"
-                  data-dsh-po-modal=""
-                  onClick={(event) => {
-                    // 点遮罩只关闭模态框，停留 DONE（规格 06 §14）。
-                    if (event.target === event.currentTarget) setIterateOpen(false)
-                  }}
-                >
-                  <div
-                    className="dsh-po-modal__panel"
-                    ref={iteratePanelRef}
-                    role="dialog"
-                    aria-modal="true"
-                    aria-labelledby="dsh-po-iterate-title"
-                    onClick={(event) => event.stopPropagation()}
-                    onKeyDown={(event) => {
-                      if (event.key !== 'Tab') return
-                      const list = Array.from(
-                        iteratePanelRef.current?.querySelectorAll<HTMLElement>(
-                          'button:not([disabled]), textarea:not([disabled]), select:not([disabled]), [href], [tabindex]:not([tabindex="-1"])',
-                        ) ?? [],
-                      )
-                      trapTabFocus(event, list)
-                    }}
-                  >
-                    <div className="dsh-po-modal__title">
-                      {/* aria-labelledby 指向纯文本标题，关闭 X 不并入对话框可访问名。 */}
-                      <span id="dsh-po-iterate-title">{t('iterate.title')}</span>
-                      {/* 关闭 X：与 Esc、点界面外同义，只关界面，不丢结果、不改选中（06 §14）。 */}
-                      <button
-                        type="button"
-                        className="dsh-po-card__close"
-                        aria-label={t('action.close')}
-                        data-dsh-po-action="closeIterate"
-                        onClick={() => setIterateOpen(false)}
-                      >
-                        ×
-                      </button>
-                    </div>
-                    <div className="dsh-po-card__section">
-                      <label className="dsh-po-card__label" htmlFor="dsh-po-iterate-template">
-                        {t('iterate.template')}
-                      </label>
-                      {/* 单项下拉：只有内置「通用迭代模板」，自定义来源本期不提供（06 §14）。 */}
-                      <select
-                        id="dsh-po-iterate-template"
-                        className="dsh-po-select"
-                        data-dsh-po-iterate-template=""
-                        value={iterateTemplateValue}
-                        disabled
-                      >
-                        <option value={iterateTemplateValue}>
-                          {resolvedIterateTemplate === undefined
-                            ? t('iterate.group.general')
-                            : templateName(resolvedIterateTemplate, language)}
-                        </option>
-                      </select>
-                    </div>
-                    <div className="dsh-po-card__section">
-                      <label className="dsh-po-card__label" htmlFor="dsh-po-iterate-direction">
-                        {t('iterate.direction')}
-                      </label>
-                      <textarea
-                        id="dsh-po-iterate-direction"
-                        ref={iterateDirectionRef}
-                        className="dsh-po-input"
-                        data-dsh-po-iterate-direction=""
-                        rows={3}
-                        maxLength={MAX_DIRECTION_CHARS}
-                        value={iterateDirection}
-                        placeholder={t('iterate.placeholder')}
-                        onChange={(event) => setIterateDirection(event.target.value)}
-                        onKeyDown={(event) => {
-                          if (
-                            event.key === 'Enter' &&
-                            (event.metaKey || event.ctrlKey) &&
-                            canConfirmIterate
-                          ) {
-                            event.preventDefault()
-                            void continueOptimize()
-                          }
-                        }}
-                      />
-                      {charCount(iterateDirection) > DIRECTION_COUNTER_VISIBLE_AT ? (
-                        <span className="dsh-po-counter">
-                          {t('direction.counter', {
-                            count: charCount(iterateDirection),
-                            max: MAX_DIRECTION_CHARS,
-                          })}
-                        </span>
-                      ) : null}
-                    </div>
-                    <div className="dsh-po-modal__actions">
-                      <button
-                        type="button"
-                        className="dsh-po-btn dsh-po-btn--primary"
-                        data-dsh-po-action="iterateSubmit"
-                        disabled={!canConfirmIterate}
-                        onClick={() => void continueOptimize()}
-                      >
-                        {t('iterate.submit')}
-                      </button>
-                    </div>
-                  </div>
-                </div>,
-                document.body,
-              )
-            : null}
+          {iterateOpen && state.phase === 'done' ? (
+            <IterateModal
+              t={t}
+              template={resolvedIterateTemplate}
+              templateValue={iterateTemplateValue}
+              direction={iterateDirection}
+              setDirection={setIterateDirection}
+              directionRef={iterateDirectionRef}
+              canSubmit={canConfirmIterate}
+              onSubmit={() => void continueOptimize()}
+              onClose={() => {
+                setIterateOpen(false)
+              }}
+            />
+          ) : null}
         </div>
         {/* 底部不设【关闭】：关闭只走头部 X / Esc / 点卡片外 / 再点入口（FR-02、AC-51）。 */}
         {/* 底部运行栏（#87 D3 / R1）：模板下拉已上提到顶部模板条，这里只保留动作按钮。 */}
