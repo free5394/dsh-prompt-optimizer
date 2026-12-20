@@ -60,6 +60,7 @@
   "version.tooltip.initial": "首次优化",
   "version.tooltip.iterate": "基于 v{n} 继续优化",
   "version.groupLabel": "版本切换",
+  "history.title": "历史优化（{count}）",
   "history.titlePrefix": "历史优化",
   "history.countLabel": "（{count}）",
   "history.empty": "暂无历史优化",

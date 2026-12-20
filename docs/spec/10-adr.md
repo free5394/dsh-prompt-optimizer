@@ -234,7 +234,7 @@
 - **背景**：原始提示词、优化工作区、历史优化三区要求视觉完全一致，但三区各自实现了一遍区域头与正文容器：原始区与历史区用 `Region.tsx` 的 `details`/`summary`（箭头是 `summary::before` 伪元素，不在 flex 流里、吃不到标题行的 `gap`），优化区手写一块区域头（箭头是真实 `<span>`）；正文一半用 `.dsh-po-preview`（13 px 等宽栈、layer-2 底、无边框、圆角 12），一半用 `.dsh-po-doc-md`（12.5 px 无衬线、0.5 px 发丝描边、layer-1 底、圆角 8）。仅靠改样式值无法让三区对齐：伪元素无法参与 flex 间距，两套正文类各带一套几何，探针又只采了 3 个标题字段、正文从未比对，三区不一致时门禁仍全绿。
 - **决策**：
   - **区域头收敛到共用 `RegionHead`**：抽出 `[箭头][标题][meta]` 三格子组件，`Region` 与 `OptRegion` 共用；箭头改为真实 `<span data-dsh-po-region-arrow>`（`aria-hidden="true"`），旋转由 `data-open` 驱动（折叠不转、展开 `rotate(90deg)`，优化区不可折叠故 `data-open` 恒置）；标题行 flex `gap: 8px`、`margin-bottom: 4px`，不画下横线，删掉优化区 `.dsh-po-opt-region` 的 `border-top`。
-  - **meta 槽位三区对齐**：三区 meta 均渲染 `.dsh-po-region-meta`（12 px / tertiary）并带共用锚点 `data-dsh-po-region-meta`；原始区放字数、历史区放组数（`history.title` 拆为 `history.titlePrefix` + `history.countLabel`）、优化区留空占位。
+  - **meta 槽位三区对齐**：三区 meta 均渲染 `.dsh-po-region-meta`（12 px / tertiary）并带共用锚点 `data-dsh-po-region-meta`；原始区放字数、历史区放组数（`history.title` 拆为 `history.titlePrefix` + `history.countLabel`；`history.title` 退役后暂留词典与 §7 表，登记在 `locale/retired.json` 豁免死键检查）、优化区留空占位。
   - **正文收敛到 `.dsh-po-textbox`**：三区只读正文统一为无衬线文档式容器（`var(--dsw-font-family)`、12.5 px、`line-height: 1.7`、0.5 px 发丝描边、layer-1 底、圆角 8、内边距 11 px 12 px、`margin-top: 6px`、`white-space: pre-wrap` + `overflow-wrap: anywhere`）；原 `.dsh-po-preview` / `.dsh-po-preview--original` 删除。
   - **保留一处例外**：只有优化区结果只读框叠加 `.dsh-po-doc-md` 取 `min-height: 160px`（§4/§12 的既有口径）；原始区与历史区正文不设最小高。
   - **探针升级为逐字段互等硬断言**：`readRegionLayout` 采 `headers`（13 项）与 `bodies`（17 项），三区逐字段相等，任一不等即判探针失败；`min-height` 单列判定（仅结果框 160 px）。

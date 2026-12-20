@@ -60,6 +60,7 @@
   "version.tooltip.initial": "Initial optimization",
   "version.tooltip.iterate": "Continued from v{n}",
   "version.groupLabel": "Version switcher",
+  "history.title": "History ({count})",
   "history.titlePrefix": "History",
   "history.countLabel": "({count})",
   "history.empty": "No history yet",
