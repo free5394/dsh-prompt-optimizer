@@ -170,17 +170,18 @@ CI 在 `verify` 之后单独跑这一步，所以「门禁在 CI 上也能咬住
 
 ## 宿主界面探针
 
-**一条命令**（worktree 里；会先检查浏览器，再依次准备 profile、启动宿主、取 token、跑 `verify:ui`，最后停宿主并 `remove` 插件）：
+**一条命令**（worktree 里；会先检查浏览器，再依次构建插件产物、准备 profile、启动宿主、确认插件已加载、取 token、跑 `verify:ui`，最后停宿主并 `remove` 插件）：
 
 ```pwsh
 pnpm run verify:ui:host -- --profile po-<worktree 后缀> --port 3099
 ```
 
-`--profile` 省略时按 worktree 目录名推导（`dsh-<后缀>` → `po-<后缀>`）；`--port` 默认 3099。脚本会先解析浏览器路径（找不到立即以退出码 2 报候选路径，不等宿主起完），再补齐 profile 的 `@deepseek-ai/dsh-web-app`（版本取 `dsh --version`，与宿主对齐）、bundles 与 `pnpm-workspace.yaml` 的 `dangerouslyAllowAllBuilds: true`，`pnpm install` 后从日志里取 token（不打印），`finally` 里停监听并带包名 `remove dsh-prompt-optimizer`（不删 profile 目录）。
+`--profile` 省略时按 worktree 目录名推导（`dsh-<后缀>` → `po-<后缀>`）；`--port` 默认 3099。脚本会先解析浏览器路径（找不到立即以退出码 2 报候选路径，不等宿主起完），再 `pnpm run build` 出 `dist/`（宿主 boot 时才 import `dist/index.js`，全新 worktree 里没有这一步就会一路 404），再补齐 profile 的 `@deepseek-ai/dsh-web-app`（版本取 `dsh --version`，与宿主对齐）、bundles 与 `pnpm-workspace.yaml` 的 `dangerouslyAllowAllBuilds: true`，`pnpm install` 后从日志里取 token（不打印），并直连 `/dsh-prompt-optimizer/templates` 确认插件已加载（返回 404 说明 import 失败，脚本即刻报出宿主 err log 里的失败行，不再等到探针超时），`finally` 里停监听并带包名 `remove dsh-prompt-optimizer`（不删 profile 目录）。
 
 等价的手工步骤（排查脚本失败时逐段照做，`<DIR>` 是 worktree 绝对路径）：
 
 ```pwsh
+pnpm run build                                             # 先出 dist/，宿主 boot 时要 import 它
 dsh plugin --profile po-<worktree 后缀> add <DIR>          # 把该 profile 的安装指向本 worktree 的构建产物
 dsh --profile po-<worktree 后缀> --port 3099 --no-open     # 启动宿主，token 只在横幅里出现一次
 $env:DSH_UI_URL="http://127.0.0.1:3099/?token=<TOKEN>"; pnpm run verify:ui
