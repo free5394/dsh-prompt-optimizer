@@ -2330,3 +2330,90 @@ test('切换历史选中后「恢复为当前」带的是本地选中的那个�
   })
   assert.equal(readResultText(), '结果 1', '恢复后当前显示的是本地选中的 v1')
 })
+
+/** 三区区域头的子节点序列：`[箭头][标题][meta]`（06 §5）。 */
+function regionHeadCells(head: Element): string[] {
+  return [...head.children].map((child) => {
+    if (child.hasAttribute('data-dsh-po-region-arrow')) return 'arrow'
+    if (child.hasAttribute('data-dsh-po-region-title')) return 'title'
+    if (child.classList.contains('dsh-po-region-meta')) return 'meta'
+    return 'other'
+  })
+}
+
+test('三区区域头结构一致：都是 [箭头][标题][meta]，箭头都是真实元素', async () => {
+  stubSequentialResults()
+  await mountWithHistoryGroup()
+  const heads = ['[data-dsh-po-original]', '[data-dsh-po-opt-region]', '#dsh-po-history'].map(
+    (selector) => document.querySelector(`${selector} [data-dsh-po-region-head]`),
+  )
+  for (const head of heads) {
+    assert.ok(head !== null, '三区都应有区域头')
+    assert.deepEqual(
+      regionHeadCells(head),
+      ['arrow', 'title', 'meta'],
+      '区域头应为「箭头 + 标题 + meta」三格',
+    )
+    const arrow = head.querySelector('[data-dsh-po-region-arrow]')
+    assert.ok(arrow !== null, '箭头应是真实元素，不再是 summary::before 伪元素')
+    assert.equal(arrow.getAttribute('aria-hidden'), 'true', '箭头对读屏隐藏')
+  }
+  // 伪元素那条规则已经没了，箭头只有一个来源。
+  assert.doesNotMatch(
+    STYLES,
+    /summary::before/,
+    '不再用 summary::before 生成箭头（三处箭头统一为真实元素）',
+  )
+})
+
+test('折叠箭头由 data-open 驱动：展开态有、折叠态无', async () => {
+  stubSequentialResults()
+  const { details } = await mountWithHistoryGroup()
+  const arrow = (): Element | null | undefined =>
+    details.querySelector('[data-dsh-po-region-arrow]')
+  assert.ok(details.open, '历史区此时已展开')
+  assert.notEqual(arrow()?.getAttribute('data-open'), null, '展开态箭头带 data-open（旋转）')
+  await clickSummary(details)
+  assert.equal(details.open, false, '再点一次折叠')
+  assert.equal(arrow()?.getAttribute('data-open'), null, '折叠态箭头不带 data-open（不旋转）')
+})
+
+test('三区正文共用 .dsh-po-textbox；只有优化区结果框另带 .dsh-po-doc-md', async () => {
+  stubSequentialResults()
+  await mountWithHistoryGroup()
+  const original = document.querySelector('[data-dsh-po-original-text]')
+  const result = document.querySelector('[data-dsh-po-opt-region] [data-dsh-po-result]')
+  const history = document.querySelector('.dsh-po-history [data-dsh-po-result]')
+  for (const node of [original, result, history]) {
+    assert.ok(node !== null, '三区都应渲染正文容器')
+    assert.ok(node.classList.contains('dsh-po-textbox'), '正文容器都带 .dsh-po-textbox')
+  }
+  assert.ok(result?.classList.contains('dsh-po-doc-md') === true, '结果框另带 .dsh-po-doc-md')
+  assert.equal(
+    original?.classList.contains('dsh-po-doc-md'),
+    false,
+    '原始区正文不挂结果框的最小高类',
+  )
+  assert.equal(history?.classList.contains('dsh-po-doc-md'), false, '历史组正文不挂结果框类名')
+})
+
+test('三区标题行不画分隔线，优化区不再有 border-top', async () => {
+  await mountDone('把这句话改得更礼貌')
+  assert.doesNotMatch(STYLES, /\.dsh-po-region-head\s*\{[^}]*border-bottom:/, '标题行不画下横线')
+  assert.doesNotMatch(
+    STYLES,
+    /\.dsh-po-opt-region\s*\{[^}]*border-top:/,
+    '优化区不再用 border-top 与原始区隔开',
+  )
+  assert.match(STYLES, /\.dsh-po-region-head\s*\{[^}]*gap:\s*8px/, '标题行间距统一 8px')
+})
+
+test('最小高只给结果框：.dsh-po-doc-md 有 min-height，.dsh-po-textbox 没有', async () => {
+  await mountDone('把这句话改得更礼貌')
+  assert.match(STYLES, /\.dsh-po-doc-md\s*\{[^}]*min-height:\s*160px/, '结果框保留 160px 最小高')
+  assert.doesNotMatch(
+    STYLES,
+    /\.dsh-po-textbox\s*\{[^}]*min-height:/,
+    '原始区与历史区正文不设最小高',
+  )
+})
