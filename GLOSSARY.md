@@ -20,9 +20,33 @@ _Avoid_: 原文、初始值、input。
 
 ## 卡片相位（CardPhase）
 
-卡片在 `ready` / `countdown` / `running` / `stopping` / `done` / `error` / `closed` 七个相位之间的取值（`src/shared/card.ts` 的 `CardPhase`）。空草稿由入口拦截、不进入卡片，故无 `empty` 相位；由纯函数 reducer 迁移，界面只派发事件、渲染结果。
+卡片在 `ready` / `running` / `stopping` / `done` / `error` / `closed` 六个相位之间的取值（`src/shared/card.ts` 的 `CardPhase`）。空草稿由入口拦截、不进入卡片，故无 `empty` 相位；倒计时已移除，故无 `countdown` 相位；由纯函数 reducer 迁移，界面只派发事件、渲染结果。
 
 _Avoid_: 状态（单独使用时指 `CardState` 整体）、模式（那是 `OptimizeMode`）。
+
+## 自动开始（Auto-start）
+
+首次打开卡片后，模板列表就绪且仍处于 `ready` 时自动发起一次优化的行为（`src/client/Card.tsx` 内联的一次性标记）。手动停止或出错后不自动重试；重渲染、StrictMode、模板刷新不重复触发；模板就绪前关闭卡片不补发。
+
+_Avoid_: 倒计时、自动重试、自动重新开始。
+
+## 三区固定布局（Fixed three-region layout）
+
+除关闭外所有相位都按「原始提示词 → 优化工作区 → 历史优化」顺序渲染的固定结构：原始区与历史区可折叠、默认折叠，优化工作区始终展开不可折叠；`ready` 优化区显示就绪空态，`error` 错误块位于优化区。
+
+_Avoid_: 倒计时区、四区布局、可折叠优化区。
+
+## 区域头（Region head）
+
+三个区域共用的标题行（`data-dsh-po-region-head`）：标题 `data-dsh-po-region-title` 为 13 px / 600 / primary，箭头 `data-dsh-po-region-arrow` 为 11 px / tertiary。原始区与历史区用 `details`/`summary` 包裹，箭头随展开旋转；优化区为普通容器 + 静态展开箭头（`aria-hidden="true"`），不可点击、无键盘处理、无 `aria-disabled`。
+
+_Avoid_: 区块标题、折叠按钮（优化区不是按钮）。
+
+## 历史空态（history.empty）
+
+历史优化区没有任何历史组时，展开后显示的空态文案（zh「暂无历史优化」/ en「No history yet」）；区域头计数仍显示「历史优化（0）」。
+
+_Avoid_: 空历史占位、无历史提示（按 locale 键 `history.empty` 指代）。
 
 ## 优化组（OptimizationGroup）
 
@@ -92,7 +116,7 @@ _Avoid_: 测试、自检、健康检查（那指整体状态）。
 
 ## 探针锚点（Probe anchor）
 
-界面上给 `scripts/ui-*.mjs` 定位用的 `data-dsh-po-*` 属性：结构锚点（`data-dsh-po-card`、`data-dsh-po-actions`、`data-dsh-po-runbar` 底部运行栏、`data-dsh-po-meta` DONE 单行元信息、`data-dsh-po-countdown-context` 倒计时上下文行）无值，动作锚点（`data-dsh-po-action="replace"`）取动作名。它是产品标记的一部分，不是测试专用的旁路——类名会随样式调整改名，锚点只在结构真的变了时才动。设置页的 `#dsh-po-config-*` 是另一条路：那里 id 被 `<label htmlFor>` 绑定，测试直接用 id。
+界面上给 `scripts/ui-*.mjs` 定位用的 `data-dsh-po-*` 属性：结构锚点（`data-dsh-po-card`、`data-dsh-po-actions`、`data-dsh-po-runbar` 底部运行栏、`data-dsh-po-region-head` 区域头、`data-dsh-po-region-title` 区域标题、`data-dsh-po-region-arrow` 区域箭头、`data-dsh-po-opt-region` 优化工作区、`data-dsh-po-original-count` 原始字符数、`data-dsh-po-history-empty` 历史空态）无值，动作锚点（`data-dsh-po-action="replace"`）取动作名。它是产品标记的一部分，不是测试专用的旁路——类名会随样式调整改名，锚点只在结构真的变了时才动。设置页的 `#dsh-po-config-*` 是另一条路：那里 id 被 `<label htmlFor>` 绑定，测试直接用 id。
 
 _Avoid_: 测试钩子、选择器、data 属性。
 

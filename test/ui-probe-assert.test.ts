@@ -31,7 +31,6 @@ function crossPhaseFrame(overrides: Partial<CrossPhaseFrame> = {}): CrossPhaseFr
     compare: { top: 100, left: 20, width: 480, height: 320 },
     original: { top: 110, left: 32, width: 456, height: 28 },
     optRegion: { top: 150, left: 32, width: 456, height: 240 },
-    optDetails: { top: 162, left: 32, width: 456, height: 228 },
     regionHead: { top: 162, left: 32, width: 456, height: 20 },
     optHead: { top: 188, left: 32, width: 456, height: 26 },
     segRow: { top: 222, left: 32, width: 456, height: 28 },
@@ -45,10 +44,43 @@ function crossPhaseFrame(overrides: Partial<CrossPhaseFrame> = {}): CrossPhaseFr
 
 function passEvidence(): OptimizeEvidence {
   return {
-    countdownVisible: true,
-    startVisibleInCountdown: false,
-    countdownTemplateDisabled: true,
-    countdownFooterButtons: ['停止'],
+    autoStarted: true,
+    firstRunHits: 1,
+    historyEmpty: {
+      present: true,
+      title: '历史优化（0）',
+      emptyText: '暂无历史优化',
+      open: false,
+    },
+    regionLayout: {
+      order: ['original', 'optimize', 'history'],
+      headers: [
+        {
+          region: 'original',
+          hasHead: true,
+          title: '原始提示词',
+          fontSize: '13px',
+          fontWeight: '600',
+          arrowFontSize: '11px',
+        },
+        {
+          region: 'optimize',
+          hasHead: true,
+          title: '优化工作区',
+          fontSize: '13px',
+          fontWeight: '600',
+          arrowFontSize: '11px',
+        },
+        {
+          region: 'history',
+          hasHead: true,
+          title: '历史优化（0）',
+          fontSize: '13px',
+          fontWeight: '600',
+          arrowFontSize: '11px',
+        },
+      ],
+    },
     doneText: '改写后的提示词全文',
     actions: ['复制', '替换', '继续优化'],
     footerButtons: ['优化'],
@@ -66,7 +98,6 @@ function passEvidence(): OptimizeEvidence {
       flexGrow: '0',
       letterSpacing: 0.5,
     },
-    countdownCentered: { dx: 0, dy: 0 },
     editApplied: true,
     originalBeforeResult: true,
     templateBarContainsTemplate: true,
@@ -85,6 +116,9 @@ function passEvidence(): OptimizeEvidence {
     resultStillEdited: true,
     errorFooterButtons: ['开始优化'],
     errorTemplateDisabled: false,
+    errorBlockInOptRegion: true,
+    errorBannerInOptRegion: true,
+    errorBannerOutsideOptRegion: false,
     composerMatchesResult: true,
     cardAfterClose: 0,
     cardAfterAbort: 0,
@@ -93,9 +127,15 @@ function passEvidence(): OptimizeEvidence {
     running: {
       title: '优化工作区',
       original: { open: false, locked: true, arrow: 'none' },
-      // 第三轮运行期紧接 DONE 折叠优化区之后：不强制展开，open 与 optimizeCollapsed 一致。
-      optimize: { open: false, locked: true, arrow: 'none' },
-      history: { open: true, locked: true, arrow: 'matrix(0, 1, -1, 0, 0, 0)' },
+      optimize: {
+        open: true,
+        locked: false,
+        arrow: 'matrix(0, 1, -1, 0, 0, 0)',
+        isDetails: false,
+        arrowHidden: true,
+        headerInteractive: false,
+      },
+      history: { open: false, locked: true, arrow: 'none' },
       heads: {
         optimize: { top: 99, bottom: 116 },
         history: { top: 389, bottom: 405 },
@@ -106,10 +146,25 @@ function passEvidence(): OptimizeEvidence {
     regions: {
       originalExpanded: { open: true, locked: false, arrow: 'matrix(0, 1, -1, 0, 0, 0)' },
       originalCollapsed: { open: false, locked: false, arrow: 'none' },
-      optimizeExpanded: { open: true, locked: false, arrow: 'matrix(0, 1, -1, 0, 0, 0)' },
-      optimizeCollapsed: { open: false, locked: false, arrow: 'none' },
+      optimizeExpanded: {
+        open: true,
+        locked: false,
+        arrow: 'matrix(0, 1, -1, 0, 0, 0)',
+        isDetails: false,
+        arrowHidden: true,
+        headerInteractive: false,
+      },
+      optimizeAfterClick: {
+        open: true,
+        locked: false,
+        arrow: 'matrix(0, 1, -1, 0, 0, 0)',
+        isDetails: false,
+        arrowHidden: true,
+        headerInteractive: false,
+      },
       historyExpanded: { open: true, locked: false, arrow: 'matrix(0, 1, -1, 0, 0, 0)' },
       historyCollapsed: { open: false, locked: false, arrow: 'none' },
+      historyCollapsedBeforeRun: { open: false, locked: false, arrow: 'none' },
     },
     crossPhase: {
       running: crossPhaseFrame(),
@@ -168,20 +223,97 @@ test('全部成立的证据判 PASS', () => {
   assert.deepEqual(result, { ok: true, failures: [] })
 })
 
-test('首次打开没有倒计时 → 失败', () => {
-  expectFail({ ...passEvidence(), countdownVisible: false }, '倒计时')
+test('首次打开没有自动开始 → 失败', () => {
+  expectFail({ ...passEvidence(), autoStarted: false }, '自动开始优化')
 })
 
-test('倒计时里出现「开始优化」→ 失败', () => {
-  expectFail({ ...passEvidence(), startVisibleInCountdown: true }, '只有「停止」')
+test('首次打开自动开始超过一次 → 失败', () => {
+  expectFail({ ...passEvidence(), firstRunHits: 2 }, '只自动发起一次')
 })
 
 test('DONE 底部出现「关闭」→ 失败', () => {
   expectFail({ ...passEvidence(), footerButtons: ['开始优化', '关闭'] }, '底部不应出现')
 })
 
-test('倒计时模板未禁用 → 失败', () => {
-  expectFail({ ...passEvidence(), countdownTemplateDisabled: false }, '模板选择器应禁用')
+test('首次 DONE 缺少历史区证据 → 失败', () => {
+  expectFail({ ...passEvidence(), historyEmpty: null }, '缺少首次 DONE 历史区证据')
+})
+
+test('无历史组时隐藏历史区 → 失败', () => {
+  expectFail(
+    {
+      ...passEvidence(),
+      historyEmpty: {
+        present: false,
+        title: '历史优化（0）',
+        emptyText: '暂无历史优化',
+        open: false,
+      },
+    },
+    '始终渲染历史优化区',
+  )
+})
+
+test('无历史时标题计数不是 0 或缺少空态文案 → 失败', () => {
+  expectFail(
+    {
+      ...passEvidence(),
+      historyEmpty: {
+        present: true,
+        title: '历史优化（1）',
+        emptyText: '没有内容',
+        open: false,
+      },
+    },
+    '历史优化（0）',
+    '暂无历史优化',
+  )
+})
+
+test('三区顺序错误 → 失败', () => {
+  expectFail(
+    {
+      ...passEvidence(),
+      regionLayout: {
+        order: ['optimize', 'original', 'history'],
+        headers: (passEvidence().regionLayout?.headers ?? []).map((header) => ({ ...header })),
+      },
+    },
+    '三区顺序',
+  )
+})
+
+test('区域标题字号或字重不统一 → 失败', () => {
+  expectFail(
+    {
+      ...passEvidence(),
+      regionLayout: {
+        order: ['original', 'optimize', 'history'],
+        headers: (passEvidence().regionLayout?.headers ?? []).map((header) => ({
+          ...header,
+          fontSize: header.region === 'history' ? '12px' : header.fontSize,
+          fontWeight: header.region === 'optimize' ? '500' : header.fontWeight,
+        })),
+      },
+    },
+    '13px/600',
+  )
+})
+
+test('区域箭头字号不是 11px → 失败', () => {
+  expectFail(
+    {
+      ...passEvidence(),
+      regionLayout: {
+        order: ['original', 'optimize', 'history'],
+        headers: (passEvidence().regionLayout?.headers ?? []).map((header) => ({
+          ...header,
+          arrowFontSize: header.region === 'original' ? '12px' : header.arrowFontSize,
+        })),
+      },
+    },
+    '箭头字号应为 11px',
+  )
 })
 
 test('原始提示词未默认折叠 → 失败', () => {
@@ -248,6 +380,20 @@ test('错误态底部不是唯一「开始优化」或模板被锁 → 失败', 
   )
 })
 
+test('错误块不在优化区、错误横幅跑到 compare 顶部 → 失败', () => {
+  expectFail(
+    {
+      ...passEvidence(),
+      errorBlockInOptRegion: false,
+      errorBannerInOptRegion: false,
+      errorBannerOutsideOptRegion: true,
+    },
+    '错误块应位于优化工作区内容位',
+    '错误横幅应位于优化区错误块内',
+    '错误横幅不应渲染在 compare 顶部',
+  )
+})
+
 test('DONE 结果为空 → 失败', () => {
   expectFail({ ...passEvidence(), doneText: '   ' }, '结果为空')
 })
@@ -289,10 +435,6 @@ test('没有 optimize 的 200 响应 → 失败', () => {
   assert.ok(result.failures.some((one) => one.includes('optimize')))
 })
 
-test('倒计时底部按钮缺失 → 失败', () => {
-  expectFail({ ...passEvidence(), countdownFooterButtons: [] }, '倒计时底部应只有')
-})
-
 test('DONE 底部多出按钮 → 失败', () => {
   expectFail({ ...passEvidence(), footerButtons: ['开始优化', '关闭'] }, 'DONE 底部应只有')
 })
@@ -324,17 +466,67 @@ test('运行期优化区标题不是「优化工作区」→ 失败', () => {
   expectFail(withRunning({ title: '结果' }), '区域头「优化工作区」')
 })
 
-test('运行期强制展开已折叠的优化区 → 失败', () => {
+test('运行期优化区仍是 details → 失败', () => {
   expectFail(
-    withRunning({ optimize: { open: true, locked: true, arrow: 'matrix(0, 1, -1, 0, 0, 0)' } }),
-    '不强制翻转折叠态',
+    withRunning({
+      optimize: {
+        open: true,
+        locked: false,
+        arrow: 'matrix(0, 1, -1, 0, 0, 0)',
+        isDetails: true,
+        arrowHidden: true,
+        headerInteractive: false,
+      },
+    }),
+    '不应是 details',
   )
 })
 
-test('运行期优化区未锁定 → 失败', () => {
+test('运行期优化区带 aria-disabled → 失败', () => {
   expectFail(
-    withRunning({ optimize: { open: false, locked: false, arrow: 'none' } }),
-    '优化工作区应锁定',
+    withRunning({
+      optimize: {
+        open: true,
+        locked: true,
+        arrow: 'matrix(0, 1, -1, 0, 0, 0)',
+        isDetails: false,
+        arrowHidden: true,
+        headerInteractive: false,
+      },
+    }),
+    '不应带 aria-disabled',
+  )
+})
+
+test('运行期优化区区域头可交互 → 失败', () => {
+  expectFail(
+    withRunning({
+      optimize: {
+        open: true,
+        locked: false,
+        arrow: 'matrix(0, 1, -1, 0, 0, 0)',
+        isDetails: false,
+        arrowHidden: true,
+        headerInteractive: true,
+      },
+    }),
+    '区域头不应可交互',
+  )
+})
+
+test('运行期优化区静态箭头未隐藏 → 失败', () => {
+  expectFail(
+    withRunning({
+      optimize: {
+        open: true,
+        locked: false,
+        arrow: 'matrix(0, 1, -1, 0, 0, 0)',
+        isDetails: false,
+        arrowHidden: false,
+        headerInteractive: false,
+      },
+    }),
+    'aria-hidden',
   )
 })
 
@@ -345,17 +537,17 @@ test('运行期原始区未锁定 → 失败', () => {
   )
 })
 
-test('运行期历史区未展开 → 失败', () => {
+test('运行期历史区被强制展开 → 失败', () => {
   expectFail(
-    withRunning({ history: { open: false, locked: true, arrow: 'none' } }),
-    '历史区应保持展开',
+    withRunning({ history: { open: true, locked: true, arrow: 'matrix(0, 1, -1, 0, 0, 0)' } }),
+    '保持当前折叠态',
   )
 })
 
 test('运行期历史区未锁定 → 失败', () => {
   expectFail(
-    withRunning({ history: { open: true, locked: false, arrow: 'matrix(0, 1, -1, 0, 0, 0)' } }),
-    '历史区存在时应锁定',
+    withRunning({ history: { open: false, locked: false, arrow: 'none' } }),
+    '历史区应锁定',
   )
 })
 
@@ -378,12 +570,19 @@ test('运行期区头矩形缺失 → 失败', () => {
   expectFail(withHeads({ history: null, sameFrame: false }), '区头矩形缺失')
 })
 
-test('DONE 优化区未解锁 → 失败', () => {
+test('DONE 优化区带 aria-disabled → 失败', () => {
   expectFail(
     withRegions({
-      optimizeExpanded: { open: true, locked: true, arrow: 'matrix(0, 1, -1, 0, 0, 0)' },
+      optimizeExpanded: {
+        open: true,
+        locked: true,
+        arrow: 'matrix(0, 1, -1, 0, 0, 0)',
+        isDetails: false,
+        arrowHidden: true,
+        headerInteractive: false,
+      },
     }),
-    '优化工作区应解锁',
+    '不应带 aria-disabled',
   )
 })
 
@@ -419,12 +618,35 @@ test('DONE 历史区未默认折叠 → 失败', () => {
   )
 })
 
-test('优化区两态箭头相同 → 失败', () => {
+test('DONE 点击优化区区域头后箭头改变 → 失败', () => {
   expectFail(
     withRegions({
-      optimizeCollapsed: { open: false, locked: false, arrow: 'matrix(0, 1, -1, 0, 0, 0)' },
+      optimizeAfterClick: {
+        open: true,
+        locked: false,
+        arrow: 'none',
+        isDetails: false,
+        arrowHidden: true,
+        headerInteractive: false,
+      },
     }),
-    '优化区折叠箭头应随开合两态不同',
+    '不应改变静态箭头朝向',
+  )
+})
+
+test('DONE 点击优化区区域头后收起 → 失败', () => {
+  expectFail(
+    withRegions({
+      optimizeAfterClick: {
+        open: false,
+        locked: false,
+        arrow: 'matrix(0, 1, -1, 0, 0, 0)',
+        isDetails: false,
+        arrowHidden: true,
+        headerInteractive: false,
+      },
+    }),
+    '仍应保持静态展开',
   )
 })
 
@@ -439,6 +661,19 @@ test('历史区两态箭头相同 → 失败', () => {
   expectFail(
     withRegions({ historyExpanded: { open: true, locked: false, arrow: 'none' } }),
     '历史区折叠箭头应随开合两态不同',
+  )
+})
+
+test('DONE 历史区运行前未折叠 → 失败', () => {
+  expectFail(
+    withRegions({
+      historyCollapsedBeforeRun: {
+        open: true,
+        locked: false,
+        arrow: 'matrix(0, 1, -1, 0, 0, 0)',
+      },
+    }),
+    '运行前应已折叠回默认态',
   )
 })
 

@@ -18,7 +18,7 @@
 - `pre-commit` 只处理暂存文件；`pre-push` 跑 `verify:full`；CI 的 `quality` job 先跑 `verify`，再跑一步门禁自检。
 - 每个自检脚本各管什么、漏了会怎样：见 `CONTRIBUTING.md` 的「门禁脚本」表。改门禁、改配置、改规格前先读那张表；改 `docs/**` 前先读 `CONTRIBUTING.md` §格式边界（Markdown 只由 `format:md` 管，`prettier` 忽略文档）。
 - 门禁自检：`pnpm run probe:quality` 造违规夹具逐层验证「拦得住」，CI 在 `verify` 之后跑它。
-- 改过 `src/client/**` 的推送由 `pre-push` 强制 `verify:ui`（需 `DSH_UI_URL`，或 `DSH_UI_SKIP=1` 显式跳过并在 PR 写明）；起宿主、取 `?token=` URL、`build` 与探针命令见 `CONTRIBUTING.md`「宿主界面探针」，运行时证据记录在 `docs/spikes/host-contract-probes.md`。`scripts/ui-*-probe.mjs` 是验证前端行为的唯一入口，单测与 JSDOM 不覆盖宿主集成。
+- 改过 `src/client/**` 的推送由 `pre-push` 强制 `verify:ui`（未给 `DSH_UI_URL` 时自动跑 `pnpm run verify:ui:host`，或 `DSH_UI_SKIP=1` 显式跳过并在 PR 写明）；`pnpm run verify:ui:host -- --profile po-<worktree 后缀> --port 3099` 一条命令完成起宿主、取 token、`build` 与探针，细节见 `CONTRIBUTING.md`「宿主界面探针」，运行时证据记录在 `docs/spikes/host-contract-probes.md`。`scripts/ui-*-probe.mjs` 是验证前端行为的唯一入口，单测与 JSDOM 不覆盖宿主集成。
 - 只跑单个测试文件用 `pnpm run test:one <文件>`（如 `pnpm run test:one test/card-render.test.ts`），省去全量 `test:dot`；改完一个模块先跑它再走全量门禁。
 
 ## 代码地图

@@ -116,7 +116,7 @@ describe('runServerProbes', () => {
 
   it('默认值被改动时 Config 探针 fail', () => {
     const results = runServerProbes(
-      fullInput({ configDefaults: { ...CONFIG_DEFAULTS, countdownSeconds: 9 } }),
+      fullInput({ configDefaults: { ...CONFIG_DEFAULTS, maxInputChars: 25_000 } }),
     )
     const probe = results.find((result) => result.id === 'schemastery.Config')
     assert.equal(probe?.status, 'fail')
@@ -127,7 +127,7 @@ describe('configEvidence', () => {
   it('按固定键序输出一行 JSON', () => {
     assert.equal(
       configEvidence(CONFIG_DEFAULTS),
-      '{"defaultTemplateId":"user-basic","templateDir":"~/.dsh/prompt-optimizer/templates","maxInputChars":20000,"stream":true,"modelOverride":null,"countdownSeconds":5}',
+      '{"defaultTemplateId":"user-basic","templateDir":"~/.dsh/prompt-optimizer/templates","maxInputChars":20000,"stream":true,"modelOverride":null}',
     )
   })
 

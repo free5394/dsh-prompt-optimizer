@@ -19,8 +19,7 @@ export interface FieldSpec {
 /**
  * 表单渲染的字段；顺序同时决定渲染顺序与写操作顺序。
  *
- * 顺序与 `docs/spec/06-ui.md` §11 的 6 项设置一致。`countdownSeconds`
- * 由卡片首次打开时的倒计时接线消费：改动后下次打开卡片生效，无需重启。
+ * 顺序与 `docs/spec/06-ui.md` §11 的 5 项设置一致。
  */
 export const FIELDS: readonly FieldSpec[] = [
   { key: 'defaultTemplateId', kind: 'template' },
@@ -28,7 +27,6 @@ export const FIELDS: readonly FieldSpec[] = [
   { key: 'maxInputChars', kind: 'number', min: 1000, max: 200_000 },
   { key: 'stream', kind: 'toggle' },
   { key: 'modelOverride', kind: 'text' },
-  { key: 'countdownSeconds', kind: 'number', min: 0, max: 60 },
 ]
 
 /** 草稿：文本字段存字符串，开关存布尔。 */
@@ -92,9 +90,9 @@ export function configFromValues(
     const raw = values[key]
     return typeof raw === 'string' ? raw : fallback[key]
   }
-  const count = (key: 'maxInputChars' | 'countdownSeconds'): number => {
-    const raw = values[key]
-    return typeof raw === 'number' && Number.isFinite(raw) ? raw : fallback[key]
+  const count = (): number => {
+    const raw = values.maxInputChars
+    return typeof raw === 'number' && Number.isFinite(raw) ? raw : fallback.maxInputChars
   }
   const model = values.modelOverride
   let normalizedModel = fallback.modelOverride
@@ -105,10 +103,9 @@ export function configFromValues(
     ...fallback,
     defaultTemplateId: text('defaultTemplateId'),
     templateDir: text('templateDir'),
-    maxInputChars: count('maxInputChars'),
+    maxInputChars: count(),
     stream: typeof values.stream === 'boolean' ? values.stream : fallback.stream,
     modelOverride: normalizedModel,
-    countdownSeconds: count('countdownSeconds'),
   }
 }
 

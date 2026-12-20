@@ -17,9 +17,11 @@
  *
  * 用法：DSH_UI_URL=http://127.0.0.1:3099/?token=... node --import tsx scripts/verify-ui.ts
  *       node --import tsx scripts/verify-ui.ts --url=<url> [--out=<dir>]
+ *       一条命令起宿主再跑：pnpm run verify:ui:host -- --profile po-<worktree 后缀> --port 3099
  */
 
 import { execFileSync, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 
@@ -54,6 +56,24 @@ function headSha(): string {
     return execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim()
   } catch {
     return 'unknown'
+  }
+}
+
+/**
+ * 证据目录名：干净树用 `verify-<HEAD>`；脏树追加内容哈希，避免工作区改动后仍写着旧
+ * HEAD 的目录、让人误以为证据对应当前提交。哈希含 `git status`（未跟踪文件名也在内）
+ * 与相对 HEAD 的完整 diff。
+ */
+function evidenceTag(): string {
+  const head = headSha()
+  try {
+    const status = execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' })
+    if (status.trim().length === 0) return head
+    const diff = execFileSync('git', ['diff', '--binary', 'HEAD'], { encoding: 'utf8' })
+    const digest = createHash('sha256').update(status).update(diff).digest('hex').slice(0, 8)
+    return `${head}-dirty-${digest}`
+  } catch {
+    return `${head}-dirty`
   }
 }
 
@@ -122,10 +142,10 @@ async function main(): Promise<void> {
   if (url === undefined || url.length === 0) {
     fail(
       [
-        '缺少宿主地址。先起真实宿主再跑：',
-        '  pnpm run build',
-        '  dsh plugin --profile po-web add .',
-        '  dsh --profile po-web --port 3099 --no-open   # 输出里的 ?token= 一并带上',
+        '缺少宿主地址。一条命令起真实宿主并跑完：',
+        '  pnpm run verify:ui:host -- --profile po-<worktree 后缀> --port 3099',
+        '（准备 profile → 起宿主 → 取 token → build + verify:ui → 停并 remove）',
+        '或已手工起宿主后带上 token：',
         '  DSH_UI_URL="http://127.0.0.1:3099/?token=<TOKEN>" pnpm run verify:ui',
       ].join('\n'),
     )
@@ -147,7 +167,7 @@ async function main(): Promise<void> {
     fail(`连不上宿主 ${probeUrl.origin}：${String(error)}`)
   }
 
-  const outDir = resolve(argValue('out') ?? `${DEFAULT_OUT}-${headSha()}`)
+  const outDir = resolve(argValue('out') ?? `${DEFAULT_OUT}-${evidenceTag()}`)
   console.log(`[verify-ui] 宿主 ${probeUrl.origin}，证据目录 ${outDir}`)
 
   const optimize = judgeProbe<OptimizeEvidence>({

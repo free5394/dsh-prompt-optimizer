@@ -1,7 +1,7 @@
 # 04 接口契约
 
 > 状态：draft
-> 最后更新：2026-12-17
+> 最后更新：2026-12-20
 > 上游依赖：`02-flows.md`、`03-data-model.md`
 
 本文件定义插件对 Client 暴露的 HTTP 接口、对模型暴露的工具契约、宿主配置结构，以及与宿主版本绑定的包清单契约。字段名、错误码以本文件为准；`03-data-model.md` 只定义数据结构，不重复路由语义。
@@ -293,7 +293,6 @@ X-Accel-Buffering: no
 | `maxInputChars`     | 请求校验上限                               |
 | `stream`            | 客户端默认流式开关（请求体 `stream` 优先） |
 | `modelOverride`     | 模型解析覆盖项                             |
-| `countdownSeconds`  | 仅客户端使用，接口层不读取                 |
 
 ## 9. 包清单契约
 

@@ -1,7 +1,7 @@
 # 03 数据结构与配置
 
 > 状态：draft
-> 最后更新：2026-12-17
+> 最后更新：2026-12-20
 > 上游依赖：`01-requirements.md`、`02-flows.md`
 
 本文件定义插件的配置项、客户端卡片状态模型、SSE 帧格式与错误码。**所有 TypeScript 片段仅用于说明，不用于实现**（SDD 阶段不含可运行代码）。
@@ -10,20 +10,18 @@
 
 配置通过宿主 `schemastery` 的 `export const Config` 声明；每个字段必须带 `.volatile()` 才会进入宿主 `settings` 服务的可变表单，设置页由插件通过客户端 `plugins.bundle.config` 槽位注册的配置组件渲染（DSH 0.2.2-rc.5 实测契约，见 `docs/spikes/host-contract-probes.md`）。全部为全局配置，不区分会话。
 
-| 键                  | 类型             | 默认值                                | 取值约束                                                                                                                                                                                                                                                                                                                                                                                                                 | 生效时机                     | 对应需求 |
-| ------------------- | ---------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------- | -------- |
-| `defaultTemplateId` | `string`         | `"user-basic"`                        | 必须是 `user` / `system` 模板 id。服务端解析（`TemplateLibrary.resolve`）：显式 `templateId` 不存在或 mode 不匹配时，依次回落到配置值 `defaultTemplateId` → 同 mode 的首个内置模板（user → `user-basic`、system → 首个 `system-*`、iterate → `iterate-general`）；客户端打开卡片选初值（`pickDefaultTemplate`）：配置值（非 iterate）→ `user-basic` → 首个 `user` 模式模板 → 首个非 `iterate` 模板。两条链路都**不告警** | 打开卡片时                   | FR-06    |
-| `templateDir`       | `string`         | `"~/.dsh/prompt-optimizer/templates"` | 合法路径；不存在时视为空目录，不报错                                                                                                                                                                                                                                                                                                                                                                                     | 每次列模板 / 重扫时          | FR-07    |
-| `maxInputChars`     | `number`         | `20000`                               | `1000–200000` 的整数                                                                                                                                                                                                                                                                                                                                                                                                     | 每次请求前                   | NFR-03   |
-| `stream`            | `boolean`        | `true`                                | —                                                                                                                                                                                                                                                                                                                                                                                                                        | 每次请求时                   | FR-14    |
-| `modelOverride`     | `string \| null` | `null`                                | 形如 `provider/model`；`null` 表示使用会话默认模型                                                                                                                                                                                                                                                                                                                                                                       | 每次请求时                   | FR-24    |
-| `countdownSeconds`  | `number`         | `5`                                   | `0–60` 的整数；`0` = 立即开始                                                                                                                                                                                                                                                                                                                                                                                            | 打开卡片时读取一次，不热更新 | FR-33    |
+| 键                  | 类型             | 默认值                                | 取值约束                                                                                                                                                                                                                                                                                                                                                                                                                 | 生效时机            | 对应需求 |
+| ------------------- | ---------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------- | -------- |
+| `defaultTemplateId` | `string`         | `"user-basic"`                        | 必须是 `user` / `system` 模板 id。服务端解析（`TemplateLibrary.resolve`）：显式 `templateId` 不存在或 mode 不匹配时，依次回落到配置值 `defaultTemplateId` → 同 mode 的首个内置模板（user → `user-basic`、system → 首个 `system-*`、iterate → `iterate-general`）；客户端打开卡片选初值（`pickDefaultTemplate`）：配置值（非 iterate）→ `user-basic` → 首个 `user` 模式模板 → 首个非 `iterate` 模板。两条链路都**不告警** | 打开卡片时          | FR-06    |
+| `templateDir`       | `string`         | `"~/.dsh/prompt-optimizer/templates"` | 合法路径；不存在时视为空目录，不报错                                                                                                                                                                                                                                                                                                                                                                                     | 每次列模板 / 重扫时 | FR-07    |
+| `maxInputChars`     | `number`         | `20000`                               | `1000–200000` 的整数                                                                                                                                                                                                                                                                                                                                                                                                     | 每次请求前          | NFR-03   |
+| `stream`            | `boolean`        | `true`                                | —                                                                                                                                                                                                                                                                                                                                                                                                                        | 每次请求时          | FR-14    |
+| `modelOverride`     | `string \| null` | `null`                                | 形如 `provider/model`；`null` 表示使用会话默认模型                                                                                                                                                                                                                                                                                                                                                                       | 每次请求时          | FR-24    |
 
 **校验规则**：
 
 - 数值越界由 schemastery 在保存时拒绝，并在设置页显示范围提示。
-- `countdownSeconds` 决定首次打开是否倒计时：`0` 表示立即开始，`>0` 进入倒计时。
-- 倒计时只在首次打开时有；`DONE` 态点「开始优化」新建组时**不再倒计时**，直接发起。
+- 配置共 5 项；旧配置中残留的 `countdownSeconds` 被忽略且不报错，不做迁移。
 - 卡片内不提供任何配置修改入口（D-11）。
 
 ## 2. 客户端卡片状态模型（仅说明）
@@ -36,8 +34,7 @@
 // 空草稿由入口拦截、不打开卡片（需求 §3.2），故无 `EMPTY` 相位。
 
 type CardPhase =
-  | 'READY'      // 等待手动开始（模板列表就绪前、停止或出错后）
-  | 'COUNTDOWN'  // 倒计时中
+  | 'READY'      // 等待开始（模板列表就绪后自动开始一次；停止或出错后保持就绪）
   | 'RUNNING'    // 请求进行中
   | 'STOPPING'   // 中止确认中
   | 'DONE'       // 完成
@@ -97,7 +94,6 @@ interface CardState {
   pendingRun?: PendingRun;     // RUNNING/STOPPING 时有值
   errorCode?: ErrorCode;       // ERROR，或 DONE 的错误横幅
   requestId?: string;          // RUNNING/STOPPING 时有值
-  countdownEndsAt?: number;    // COUNTDOWN 时的截止时间戳（毫秒）
   replacedAt?: number;         // 替换成功的本地时间戳；切换版本/恢复组时清除
   stopped?: boolean;           // 继续优化被停止（DONE 顶部「已停止」提示）；新建组停止不置位
 }
@@ -107,11 +103,10 @@ interface CardState {
 
 - `phase === 'DONE'` 时 `activeGroupId !== undefined`，对应组存在、`versions.length >= 1`，且 `selectedVersionId` 指向组内版本。
 - `phase === 'RUNNING' || phase === 'STOPPING'` 时：`pendingRun.kind === 'iterate'` 则 `activeGroupId === pendingRun.groupId !== undefined`；`kind === 'new-group'` 则 `activeGroupId === undefined`（旧组在点击开始时已进入历史，历史组由 `id !== activeGroupId` 派生）。
-- `phase === 'ERROR' || phase === 'READY' || phase === 'COUNTDOWN'` 时 `activeGroupId === undefined`。
+- `phase === 'ERROR' || phase === 'READY'` 时 `activeGroupId === undefined`。
 - `phase === 'ERROR'` 时 `activeGroupId === undefined` 且 `errorCode !== undefined`；`groups` 可为 0（首次失败）或 >0（新建组失败后旧组留在历史）。继续优化失败留在 `DONE`，`errorCode` 只用于横幅（FR-47）。
 - `phase === 'RUNNING' || phase === 'STOPPING'` 时 `pendingRun !== undefined` 且 `requestId !== undefined`；`streamBuffer` 可以为空。
-- `phase === 'COUNTDOWN'` 时 `groups.length === 0`；`READY` 可为 0（首次打开/首次停止）或 >0（新建组停止后旧组留在历史），此时 `activeGroupId === undefined`、全部组为历史组。继续优化停止回到 `DONE`。
-- `phase === 'COUNTDOWN'` 时 `countdownEndsAt !== undefined` 且不早于当前时刻。
+- `READY` 可为 0（首次打开/首次停止）或 >0（新建组停止后旧组留在历史），此时 `activeGroupId === undefined`、全部组为历史组。继续优化停止回到 `DONE`。
 - `snapshot` 在整个卡片生命周期内不变；所有优化组共用同一份原文快照。
 - `groups` 内 `id` 唯一，`versions` 内 `id` 唯一；每个组的 `version` 从 1 开始连续递增，`baseVersionId` 必须指向同组前序版本。
 - `pendingRun.kind === 'new-group'` 时 `groupId` 与 `baseVersionId` 均为 `undefined`（未指定）；新组运行中旧当前组已进入历史，失败/停止都不回滚。

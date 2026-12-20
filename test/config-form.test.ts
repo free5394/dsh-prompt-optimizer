@@ -195,23 +195,26 @@ test('加载中显示加载提示', async () => {
   assert.equal(container.textContent, fallbackTranslate('config.loading'))
 })
 
-test('就绪时渲染全部 6 个字段并带当前值', async () => {
+test('就绪时渲染全部 5 个字段并带当前值', async () => {
   const form = new FakeForm({
-    value: { ...BASE, countdownSeconds: 9 },
+    value: { ...BASE, maxInputChars: 25_000 },
   })
   const container = await mount(form)
-  const keys = [
-    'defaultTemplateId',
-    'templateDir',
-    'maxInputChars',
-    'stream',
-    'modelOverride',
-    'countdownSeconds',
-  ]
+  const keys = ['defaultTemplateId', 'templateDir', 'maxInputChars', 'stream', 'modelOverride']
   for (const key of keys) {
     assert.ok(container.querySelector(`#dsh-po-config-${key}`) !== null, `缺少字段 ${key}`)
   }
-  assert.equal(input(container, 'countdownSeconds').value, '9')
+  assert.equal(
+    container.querySelector('#dsh-po-config-countdownSeconds'),
+    null,
+    '倒计时字段已移除，不应再渲染',
+  )
+  assert.equal(
+    container.querySelectorAll('.dsh-po-config__field').length,
+    5,
+    '设置页只渲染 5 个字段',
+  )
+  assert.equal(input(container, 'maxInputChars').value, '25000')
   assert.equal(input(container, 'maxInputChars').getAttribute('min'), '1000')
   assert.equal(input(container, 'maxInputChars').getAttribute('max'), '200000')
   assert.equal(container.querySelector('#dsh-po-config-autoStart'), null, '不应再渲染自动开始开关')
@@ -273,20 +276,20 @@ test('清单请求失败时同样降级为文本输入且仍可保存', async ()
 
 test('数字字段只渲染数字输入框（无滑块），键入更新草稿', async () => {
   const { container } = await mountForm()
-  const number = input(container, 'countdownSeconds')
+  const number = input(container, 'maxInputChars')
   assert.equal(number.type, 'number', '只剩数字输入框')
-  assert.equal(number.getAttribute('min'), '0')
-  assert.equal(number.getAttribute('max'), '60')
+  assert.equal(number.getAttribute('min'), '1000')
+  assert.equal(number.getAttribute('max'), '200000')
   assert.equal(number.getAttribute('step'), '1')
   assert.equal(
     number.closest('.dsh-po-config__field')?.querySelector('input[type="range"]'),
     null,
     '数字字段不应再有滑块',
   )
-  assert.equal(number.value, String(BASE.countdownSeconds), '显示当前草稿值')
+  assert.equal(number.value, String(BASE.maxInputChars), '显示当前草稿值')
 
-  await act(async () => type(container, 'countdownSeconds', '7'))
-  assert.equal(input(container, 'countdownSeconds').value, '7', '键入更新草稿')
+  await act(async () => type(container, 'maxInputChars', '7000'))
+  assert.equal(input(container, 'maxInputChars').value, '7000', '键入更新草稿')
 })
 
 test('草稿越界时数字框保留原输入，保存仍被拒', async () => {
@@ -317,11 +320,11 @@ test('数字越界时拒绝保存且不调用 mutate', async () => {
 
 test('数字清空时按必填拒绝', async () => {
   const { form, container } = await mountForm()
-  await act(async () => type(container, 'countdownSeconds', ''))
+  await act(async () => type(container, 'maxInputChars', ''))
   await click(saveButton(container))
   assert.equal(form.calls.length, 0)
   const message = container.querySelector('.dsh-po-config__error')?.textContent ?? ''
-  assert.ok(message.includes(fallbackTranslate('config.field.countdownSeconds')))
+  assert.ok(message.includes(fallbackTranslate('config.field.maxInputChars')))
 })
 
 test('模型写法不合法时拒绝保存', async () => {
@@ -344,16 +347,16 @@ test('没有改动时不发写操作但提示已保存', async () => {
 
 test('只提交有差异的字段，成功后就地更新草稿', async () => {
   const { form, container } = await mountForm()
-  await act(async () => type(container, 'countdownSeconds', '12'))
+  await act(async () => type(container, 'maxInputChars', '12000'))
   await click(saveButton(container))
   assert.equal(form.calls.length, 1)
-  assert.deepEqual(form.calls[0]?.ops, [{ op: 'set', path: ['countdownSeconds'], value: 12 }])
+  assert.deepEqual(form.calls[0]?.ops, [{ op: 'set', path: ['maxInputChars'], value: 12_000 }])
   assert.equal(form.calls[0]?.revision, 1, '应带当前 revision 做乐观锁')
   assert.ok(container.textContent?.includes(fallbackTranslate('config.saved')) === true)
 
   // 宿主回推自己写入的值：不应判成冲突。
   await act(async () => {
-    form.push({ revision: 2, value: { ...BASE, countdownSeconds: 12 } })
+    form.push({ revision: 2, value: { ...BASE, maxInputChars: 12_000 } })
   })
   assert.ok(
     container.textContent?.includes(fallbackTranslate('config.conflict')) === false,
@@ -383,11 +386,11 @@ test('mutate 抛异常时同样提示失败', async () => {
 
 test('本地有未保存编辑时宿主新值不覆盖草稿，改为提示冲突', async () => {
   const { form, container } = await mountForm()
-  await act(async () => type(container, 'countdownSeconds', '20'))
+  await act(async () => type(container, 'maxInputChars', '12000'))
   await act(async () => {
-    form.push({ revision: 2, value: { ...BASE, countdownSeconds: 3 } })
+    form.push({ revision: 2, value: { ...BASE, maxInputChars: 3000 } })
   })
-  assert.equal(input(container, 'countdownSeconds').value, '20', '本地编辑应保留')
+  assert.equal(input(container, 'maxInputChars').value, '12000', '本地编辑应保留')
   assert.ok(
     container.textContent?.includes(fallbackTranslate('config.conflict')) === true,
     '应提示冲突',
@@ -397,8 +400,8 @@ test('本地有未保存编辑时宿主新值不覆盖草稿，改为提示冲�
 test('本地无修改时跟随宿主新值', async () => {
   const { form, container } = await mountForm()
   await act(async () => {
-    form.push({ revision: 2, value: { ...BASE, countdownSeconds: 30 } })
+    form.push({ revision: 2, value: { ...BASE, maxInputChars: 30_000 } })
   })
-  assert.equal(input(container, 'countdownSeconds').value, '30')
+  assert.equal(input(container, 'maxInputChars').value, '30000')
   assert.ok(container.textContent?.includes(fallbackTranslate('config.conflict')) === false)
 })

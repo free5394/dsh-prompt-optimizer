@@ -14,16 +14,13 @@ function passEvidence(): ConfigEvidence {
   return {
     detailVisible: 1,
     configSection: 1,
-    sectionText: '配置\n默认模板\n用户模板目录\n输入上限\n流式输出\n指定模型\n倒计时秒数',
+    sectionText: '配置\n默认模板\n用户模板目录\n输入上限\n流式输出\n指定模型',
     templateTag: 'SELECT',
     templateOptions: ['user-plan', 'user-basic', 'system-basic'],
     templateGroups: ['用户提示词', '系统提示词'],
     rangeCount: 0,
-    numberInputCount: 2,
-    numberFields: [
-      { key: 'maxInputChars', present: true, type: 'number' },
-      { key: 'countdownSeconds', present: true, type: 'number' },
-    ],
+    numberInputCount: 1,
+    numberFields: [{ key: 'maxInputChars', present: true, type: 'number' }],
     invalidModelMessage: [
       '指定模型必须是 provider/model 形式，例如 deepseek-official/deepseek-chat。',
     ],
@@ -78,16 +75,16 @@ test('数字字段出现多余滑块 → 失败', () => {
 })
 
 test('数字字段只剩滑块（无数字输入框）→ 失败', () => {
-  expectFail({ ...passEvidence(), numberInputCount: 1 }, '数字输入框')
+  expectFail({ ...passEvidence(), numberInputCount: 0 }, '数字输入框')
 })
 
 test('缺少某数字字段形态记录 → 失败', () => {
   expectFail(
     {
       ...passEvidence(),
-      numberFields: [{ key: 'maxInputChars', present: true, type: 'number' }],
+      numberFields: [],
     },
-    'countdownSeconds',
+    'maxInputChars',
   )
 })
 
@@ -95,10 +92,7 @@ test('某字段不是数字输入框 → 失败', () => {
   expectFail(
     {
       ...passEvidence(),
-      numberFields: [
-        { key: 'maxInputChars', present: true, type: 'number' },
-        { key: 'countdownSeconds', present: true, type: 'text' },
-      ],
+      numberFields: [{ key: 'maxInputChars', present: true, type: 'text' }],
     },
     '数字输入框',
   )
@@ -108,9 +102,9 @@ test('某数字字段缺失 → 失败', () => {
   expectFail(
     {
       ...passEvidence(),
-      numberFields: [{ key: 'countdownSeconds', present: true, type: 'number' }],
+      numberFields: [{ key: 'maxInputChars', present: false }],
     },
-    'maxInputChars',
+    '找不到数字输入框',
   )
 })
 
@@ -144,6 +138,26 @@ test('配置区没有渲染 → 失败', () => {
   expectFail({ ...passEvidence(), configSection: 0 }, '配置区')
 })
 
+test('设置页缺少字段标签 → 失败', () => {
+  expectFail(
+    {
+      ...passEvidence(),
+      sectionText: '配置\n默认模板\n用户模板目录\n输入上限\n流式输出',
+    },
+    '指定模型',
+  )
+})
+
+test('设置页残留倒计时字段 → 失败', () => {
+  expectFail(
+    {
+      ...passEvidence(),
+      sectionText: '配置\n默认模板\n用户模板目录\n输入上限\n倒计时秒数\n流式输出\n指定模型',
+    },
+    '倒计时秒数',
+  )
+})
+
 test('控件既不是下拉也不是文本输入 → 失败', () => {
   expectFail({ ...passEvidence(), templateTag: 'DIV' }, '原生下拉')
 })
@@ -155,7 +169,8 @@ test('清单不可用时降级文本输入且降级说明可见 → PASS', () =>
     templateTag: 'INPUT',
     templateOptions: [],
     templateGroups: [],
-    sectionText: '配置\n默认模板\n模板清单不可用，直接填写模板 id。',
+    sectionText:
+      '配置\n默认模板\n用户模板目录\n输入上限\n流式输出\n指定模型\n模板清单不可用，直接填写模板 id。',
   })
   assert.deepEqual(result, { ok: true, failures: [] })
 })

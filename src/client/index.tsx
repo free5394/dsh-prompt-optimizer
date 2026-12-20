@@ -56,7 +56,7 @@ function readRuntimeConfig(ctx: ClientContext): RuntimeConfig {
     const handle = ctx.configForms?.get<Record<string, unknown>>('dsh-prompt-optimizer')
     const value = handle?.getSnapshot().value
     if (value === undefined) return fallback
-    // 只取 RuntimeConfig 的五个字段，并保留末端的 typeof 语义：宿主快照里
+    // 只取 RuntimeConfig 的四个字段，并保留末端的 typeof 语义：宿主快照里
     // 数字即使是 NaN/Infinity 也照原样透传（与设置页保存路径的 Number.isFinite
     // 归一不同），modelOverride 只接受字符串，其余一律回落默认值。
     const picked = configFromValues(fallback, value)
@@ -68,10 +68,6 @@ function readRuntimeConfig(ctx: ClientContext): RuntimeConfig {
           ? value.defaultTemplateId
           : picked.defaultTemplateId,
       stream: typeof value.stream === 'boolean' ? value.stream : picked.stream,
-      countdownSeconds:
-        typeof value.countdownSeconds === 'number'
-          ? value.countdownSeconds
-          : picked.countdownSeconds,
       modelOverride:
         typeof value.modelOverride === 'string' ? value.modelOverride : fallback.modelOverride,
     }

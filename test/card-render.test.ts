@@ -1,8 +1,8 @@
 /**
- * 组件冒烟：在 jsdom 里渲染 Card，覆盖空态、倒计时、运行、失败与 DONE 的
+ * 组件冒烟：在 jsdom 里渲染 Card，覆盖空态、运行、失败与 DONE 的
  * 结构。只验证「渲染出正确结构」与关键交互，细节由界面探针覆盖。
  *
- * 打开卡片即进入优化流程（首次打开按 countdownSeconds 倒计时或立即开始），
+ * 打开卡片即进入优化流程（首次打开模板列表就绪后自动开始），
  * 所以测试通过「首次打开自动建组」进入 DONE，而不是先点开始。
  */
 
@@ -123,10 +123,40 @@ function findButton(label: string) {
   return [...document.querySelectorAll('button')].find((button) => button.textContent === label)
 }
 
-/** 在 act 中点击按文案查找的按钮。 */
-async function clickLabel(label: string): Promise<void> {
+/** 按稳定的动作锚点查找底部动作按钮（CODING_STANDARDS：选择器优先 data-*）。 */
+function findAction(name: string): HTMLButtonElement | undefined {
+  return findActionIn(document, name)
+}
+
+/** 在指定根节点内按动作锚点查找按钮。 */
+function findActionIn(root: ParentNode, name: string): HTMLButtonElement | undefined {
+  return root.querySelector<HTMLButtonElement>(`[data-dsh-po-action="${name}"]`) ?? undefined
+}
+
+/** 动作文案只用于断言「当前显示的是哪个文案」，定位仍走 data 锚点。 */
+function actionLabelIn(root: ParentNode, name: string): string | undefined {
+  return findActionIn(root, name)?.textContent?.trim()
+}
+
+function actionLabel(name: string): string | undefined {
+  return actionLabelIn(document, name)
+}
+
+function hasAction(name: string): boolean {
+  return findAction(name) !== undefined
+}
+
+/** 在 act 中点击动作锚点按钮；按钮缺失时直接失败，避免 `?.click()` 假绿。 */
+async function clickAction(name: string): Promise<void> {
+  await clickActionIn(document, name)
+}
+
+/** 在指定根节点内点击动作锚点按钮；缺失时直接失败。 */
+async function clickActionIn(root: ParentNode, name: string): Promise<void> {
+  const button = findActionIn(root, name)
+  assert.ok(button !== undefined, `应有 data-dsh-po-action="${name}" 按钮`)
   await act(async () => {
-    findButton(label)?.click()
+    button.click()
   })
 }
 
@@ -212,8 +242,6 @@ interface MountOptions {
   readonly syncDraft?: boolean
   /** 覆盖翻译函数；默认用键名，传 tZh 可校验真实文案与插值。 */
   readonly t?: Translate
-  /** 覆盖首次打开倒计时秒数；默认 0（立即开始）。 */
-  readonly countdownSeconds?: number
   /** 关闭卡片时的回调；用于断言关闭路径被触发。 */
   readonly onClose?: () => void
 }
@@ -253,7 +281,6 @@ async function mount(draft: string, extra: MountOptions = {}) {
         initialTemplateId: 'user-basic',
         maxInputChars: 20_000,
         streaming: true,
-        countdownSeconds: extra.countdownSeconds ?? 0,
         onClose: extra.onClose ?? (() => undefined),
       }),
     )
@@ -262,7 +289,7 @@ async function mount(draft: string, extra: MountOptions = {}) {
 
 /** 首次打开自动建组：等第一个优化组完成（出现「继续优化」按钮）。 */
 async function waitDone(translate: Translate = t, label = '完成') {
-  await waitFor(() => findButton(translate('action.continueOptimize')) !== undefined, label)
+  await waitFor(() => hasAction('continueOptimize'), label)
 }
 
 /**
@@ -310,51 +337,47 @@ async function openDraftView(): Promise<HTMLTextAreaElement> {
   return area
 }
 
-test('倒计时期间只有停止，停止后回到开始优化', async () => {
-  stubFetch(() => new Promise<Response>(() => undefined))
-  await mount('把这句话改得更礼貌', { countdownSeconds: 60 })
-  await waitFor(() => document.querySelector('.dsh-po-countdown') !== null, '倒计时')
-  assert.equal(findButton('action.start'), undefined, '倒计时中不应出现开始优化')
-  assert.equal(findButton('action.startNow'), undefined, '不应再有立即开始')
-  const stop = findButton('action.stop')
-  assert.ok(stop !== undefined, '倒计时期底部应只有停止')
-  await act(async () => {
-    stop?.click()
+test('首次打开自动开始一次，运行期只有停止，停止后回到开始优化且不自动重开', async () => {
+  const requests: string[] = []
+  stubFetch((init) => {
+    requests.push('optimize')
+    return new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(new Error('aborted')))
+    })
   })
-  await waitFor(() => findButton('action.start') !== undefined, '停止后出现开始优化')
+  await mount('把这句话改得更礼貌')
+  await waitFor(() => findAction('stop') !== undefined, '自动开始运行')
+  assert.equal(requests.length, 1, '首次打开只自动开始一次')
+  assert.equal(findAction('start'), undefined, '运行中不应出现开始优化')
+  assert.equal(findAction('startNow'), undefined, '不应再有立即开始')
+  await clickAction('stop')
+  await waitFor(() => findAction('start') !== undefined, '停止后出现开始优化')
   assert.ok(document.body.textContent?.includes('state.ready') === true, '应回到就绪提示')
+  assert.equal(requests.length, 1, '手动停止后不自动重开')
 })
 
-test('倒计时在后台超时：回前台转可开始，不补发请求', async () => {
-  const realNow = Date.now
-  let offset = 0
-  Date.now = () => realNow() + offset
+test('手动停止回到 READY 后，再点开始优化才重新请求', async () => {
   const requests: string[] = []
-  try {
-    stubFetch(() => {
-      requests.push('optimize')
-      return new Promise<Response>(() => undefined)
+  stubFetch((init) => {
+    requests.push('optimize')
+    return new Promise<Response>((resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(new Error('aborted')))
+      if (requests.length === 2) {
+        resolve(
+          new Response(JSON.stringify({ requestId: 'r2', text: '第二次结果', durationMs: 1 }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          }),
+        )
+      }
     })
-    await mount('把这句话改得更礼貌', { countdownSeconds: 60 })
-    await waitFor(() => document.querySelector('.dsh-po-countdown') !== null, '倒计时')
-    // 后台节流（requirements §9.5.1）：回前台时已过截止时间，不补发请求，转 READY。
-    offset = 61_000
-    Object.defineProperty(document, 'visibilityState', {
-      configurable: true,
-      get: () => 'visible',
-    })
-    await act(async () => {
-      document.dispatchEvent(new dom.window.Event('visibilitychange'))
-    })
-    await waitFor(() => findButton('action.start') !== undefined, '回前台转可开始')
-    assert.equal(findButton('action.stop'), undefined, '不应继续倒计时')
-    assert.ok(document.body.textContent?.includes('state.ready') === true, '应回到就绪提示')
-    assert.equal(requests.length, 0, '后台超时不应补发请求')
-  } finally {
-    Date.now = realNow
-    // 删掉自有 getter 后回落到 jsdom 原型的 'visible'，无需另存 descriptor 再回写。
-    Reflect.deleteProperty(document, 'visibilityState')
-  }
+  })
+  await mount('把这句话改得更礼貌')
+  await waitFor(() => findAction('stop') !== undefined, '自动开始运行')
+  await clickAction('stop')
+  await waitFor(() => findAction('start') !== undefined, '停止后出现开始优化')
+  await clickAction('start')
+  await waitFor(() => requests.length === 2, '再次点击后重新请求')
 })
 
 test('生成中标题带组号，来自真实中文文案', async () => {
@@ -372,23 +395,29 @@ test('生成中标题带组号，来自真实中文文案', async () => {
   const statuses = document.querySelectorAll('[data-dsh-po-status="running"]')
   assert.equal(statuses.length, 1, '运行期状态位只有一处')
   assert.equal(statuses[0]?.textContent?.trim(), tZh('state.waiting'), '尚无内容时显示等待响应')
-  assert.equal(findButton(tZh('action.start')), undefined, '运行中不应出现开始优化')
-  assert.ok(findButton(tZh('action.stop')) !== undefined, '运行中应只有停止')
-  // 运行期三区（06 §3/§4）：优化区有区域头「优化工作区」，默认展开并锁定（不改写折叠态，D1）。
+  assert.equal(hasAction('start'), false, '运行中不应出现开始优化')
+  assert.ok(hasAction('stop'), '运行中应只有停止')
+  // 运行期三区（06 §3/§4）：优化区有区域头「优化工作区」，始终展开且不可折叠。
   const optRegion = document.querySelector('[data-dsh-po-opt-region]')
   assert.ok(optRegion !== null, '运行期应渲染优化工作区')
-  const optDetails = optRegion.querySelector<HTMLDetailsElement>('details[data-dsh-po-opt-details]')
-  assert.ok(optDetails !== null, '运行期优化区应是 details 外壳')
-  assert.equal(optDetails.open, true, '运行期 open 与 DONE 一致（默认展开，不强制翻转）')
+  assert.equal(optRegion.querySelector('details'), null, '优化区不再使用 details 外壳')
   assert.equal(
-    optDetails.querySelector('[data-dsh-po-region-title]')?.textContent?.trim(),
+    document.querySelector('[data-dsh-po-opt-details]'),
+    null,
+    '优化区不再暴露 details 锚点',
+  )
+  const optHead = optRegion.querySelector<HTMLElement>('[data-dsh-po-region-head]')
+  assert.ok(optHead !== null, '优化区应有区域头')
+  assert.equal(optHead.getAttribute('aria-disabled'), null, '优化区区域头不带 aria-disabled')
+  assert.equal(optHead.getAttribute('tabindex'), null, '优化区区域头不可聚焦')
+  assert.equal(optHead.tagName, 'DIV', '优化区区域头不是 summary')
+  const optArrow = optHead.querySelector<HTMLElement>('[data-dsh-po-region-arrow]')
+  assert.ok(optArrow !== null, '优化区应有静态展开箭头')
+  assert.equal(optArrow.getAttribute('aria-hidden'), 'true', '静态箭头对读屏隐藏')
+  assert.equal(
+    optHead.querySelector('[data-dsh-po-region-title]')?.textContent?.trim(),
     tZh('result.optimizeRegion'),
     '运行期区域头为「优化工作区」',
-  )
-  assert.equal(
-    optDetails.querySelector('summary')?.getAttribute('aria-disabled'),
-    'true',
-    '运行期优化区 summary 锁定',
   )
   assert.equal(
     document.querySelector('details[data-dsh-po-original] summary')?.getAttribute('aria-disabled'),
@@ -433,23 +462,51 @@ test('生成中标题带组号，来自真实中文文案', async () => {
     0,
     '运行期不渲染结果动作按钮',
   )
-  // 锁定态点击摘要不改变展开态（jsdom 的 details toggle 是异步任务，等一拍再断言）。
-  await act(async () => {
-    optDetails.querySelector('summary')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    await new Promise((resolve) => setTimeout(resolve, 0))
-  })
-  assert.equal(optDetails.open, true, '锁定态点击优化区摘要不收起')
-  // 首组运行期尚无历史版本：历史区不渲染（「无历史不显示」的负向口径，06 §4）。
-  assert.equal(document.querySelector('#dsh-po-history'), null, '首组运行期不显示历史区（无历史）')
+  // 首组运行期无历史也常显历史区，标题计数为 0，锁定且保持默认折叠。
+  const history = document.querySelector<HTMLDetailsElement>('#dsh-po-history')
+  assert.ok(history !== null, '首组运行期也显示历史区')
+  assert.equal(history.open, false, '历史区默认折叠')
+  assert.equal(
+    history.querySelector('[data-dsh-po-region-title]')?.textContent?.trim(),
+    tZh('history.title', { count: 0 }),
+    '无历史时标题为「历史优化（0）」',
+  )
+  assert.equal(
+    history.querySelector('summary')?.getAttribute('aria-disabled'),
+    'true',
+    '运行期历史区 summary 锁定',
+  )
+  // 三区固定顺序：原始 → 优化 → 历史。
+  const original = document.querySelector('details[data-dsh-po-original]')
+  assert.ok(original !== null, '应渲染原始区')
+  assert.ok(
+    (original.compareDocumentPosition(optRegion) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+    '原始区在优化区之前',
+  )
+  assert.ok(
+    (optRegion.compareDocumentPosition(history) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+    '优化区在历史区之前',
+  )
 })
 
 test('请求失败后渲染错误文案与开始优化按钮', async () => {
   stubFetch(() => Promise.reject(new Error('网络断了')))
   await mount('把这句话改得更礼貌')
   await waitFor(() => document.querySelector('.dsh-po-empty[role="alert"]') !== null, '错误块')
+  const errorBlock = document.querySelector('[data-dsh-po-opt-region] [data-dsh-po-error]')
+  assert.ok(errorBlock !== null, '错误块应位于优化工作区内容位')
+  assert.ok(
+    errorBlock.querySelector('[data-dsh-po-banner="error"]') !== null,
+    '错误横幅应位于优化区错误块内',
+  )
+  assert.equal(
+    document.querySelector('[data-dsh-po-compare] > [data-dsh-po-banner="error"]'),
+    null,
+    '错误横幅不应渲染在 compare 顶部（原始区之前）',
+  )
   assert.ok(document.querySelector('.dsh-po-error-text') !== null, '应渲染错误文案')
-  assert.ok(findButton('action.start') !== undefined, '应有开始优化按钮')
-  assert.equal(findButton('action.retry'), undefined, '不再有重试按钮')
+  assert.ok(hasAction('start'), '应有开始优化按钮')
+  assert.equal(hasAction('retry'), false, '不再有重试按钮')
 })
 
 test('无主区「优化方向」输入；原始区默认折叠、可展开、只读', async () => {
@@ -493,7 +550,7 @@ test('新建组请求体不再携带 direction', async () => {
   })
   await mount('把这句话改得更礼貌')
   await waitDone()
-  const start = findButton('action.optimize')
+  const start = findAction('optimize')
   assert.ok(start !== undefined, '应有优化按钮')
   await act(async () => {
     start.click()
@@ -505,7 +562,7 @@ test('新建组请求体不再携带 direction', async () => {
 
 test('完成后可打开继续优化模态框，方向为空时确认禁用', async () => {
   await mountDone('把这句话改得更礼貌')
-  const continueButton = findButton('action.continueOptimize')
+  const continueButton = findAction('continueOptimize')
   assert.ok(continueButton !== undefined, 'DONE 应有继续优化按钮')
   await act(async () => {
     continueButton?.click()
@@ -538,7 +595,7 @@ test('完成后可打开继续优化模态框，方向为空时确认禁用', as
   assert.ok(textarea !== null, '应有方向输入框')
 
   // 方向为空时确认禁用。
-  const confirm = findButton('iterate.submit')
+  const confirm = findAction('iterateSubmit')
   assert.ok(confirm !== undefined, '应有提交按钮')
   assert.equal(confirm?.disabled, true, '方向为空时应禁用提交')
 
@@ -548,7 +605,7 @@ test('完成后可打开继续优化模态框，方向为空时确认禁用', as
     valueSetter.call(textarea, '压缩到 3 条')
     Simulate.change(textarea)
   })
-  assert.equal(findButton('iterate.submit')?.disabled, false, '填入方向后应可确认')
+  assert.equal(findAction('iterateSubmit')?.disabled, false, '填入方向后应可确认')
 
   // Esc 只关闭模态框，不关闭卡片、不丢弃版本（规格 06 §14）。
   await act(async () => {
@@ -556,13 +613,13 @@ test('完成后可打开继续优化模态框，方向为空时确认禁用', as
   })
   assert.equal(document.querySelector('.dsh-po-modal'), null, 'Esc 应关闭模态框')
   assert.ok(document.querySelector('[data-dsh-po-card]') !== null, 'Esc 不应关闭卡片')
-  assert.ok(findButton('action.continueOptimize') !== undefined, '版本应保留')
+  assert.ok(hasAction('continueOptimize'), '版本应保留')
 })
 
 test('继续优化设置界面底部只有提交，关闭走标题旁 X（等同取消、不改选中）', async () => {
   // 这一例断言渲染出来的真实中文文案（键在、值被改歪要转红），整条用例走 tZh。
   await mountDone('把这句话改得更礼貌', { t: tZh })
-  await clickLabel(tZh('action.continueOptimize'))
+  await clickAction('continueOptimize')
 
   const panel = document.querySelector<HTMLElement>('.dsh-po-modal__panel')
   assert.ok(panel !== null, '应渲染继续优化设置界面')
@@ -610,12 +667,12 @@ test('继续优化设置界面底部只有提交，关闭走标题旁 X（等同
   })
   assert.equal(document.querySelector('.dsh-po-modal'), null, '关闭 X 应关闭设置界面')
   assert.ok(document.querySelector('[data-dsh-po-card]') !== null, '关闭 X 不应关闭卡片')
-  assert.ok(findButton(tZh('action.continueOptimize')) !== undefined, '关闭 X 不应丢弃版本')
+  assert.ok(hasAction('continueOptimize'), '关闭 X 不应丢弃版本')
 })
 
 test('模态框方向超过 450 字符时显示计数', async () => {
   await mountDone('把这句话改得更礼貌')
-  await clickLabel('action.continueOptimize')
+  await clickAction('continueOptimize')
 
   const textarea = document.querySelector<HTMLTextAreaElement>('#dsh-po-iterate-direction')
   assert.ok(textarea !== null, '应有方向输入框')
@@ -744,9 +801,9 @@ test('DONE 的复制/替换/继续优化在优化区右下角，替换为主按�
   await mountDone('把这句话改得更礼貌')
   const resultRow = document.querySelector('[data-dsh-po-opt-region] [data-dsh-po-actions]')
   assert.ok(resultRow !== null, '结果区应有右下角动作行')
-  const copy = findButton('action.copy')
-  const replace = findButton('action.replace')
-  const cont = findButton('action.continueOptimize')
+  const copy = findAction('copy')
+  const replace = findAction('replace')
+  const cont = findAction('continueOptimize')
   assert.ok(copy !== undefined, '应有复制按钮')
   assert.ok(replace !== undefined, '应有替换按钮')
   assert.ok(cont !== undefined, '应有继续优化按钮')
@@ -760,14 +817,18 @@ test('DONE 的复制/替换/继续优化在优化区右下角，替换为主按�
   assert.ok(copy?.classList.contains('dsh-po-btn--primary') === false, '复制应为次按钮')
 })
 
-test('倒计时与就绪态底部只有停止/开始，没有【关闭】', async () => {
-  stubFetch(() => new Promise<Response>(() => undefined))
-  await mount('把这句话改得更礼貌', { countdownSeconds: 60 })
-  await waitFor(() => document.querySelector('.dsh-po-countdown') !== null, '倒计时')
-  assert.deepEqual(footerLabels(), ['action.stop'], '倒计时底部只有停止')
-  assertNoFooterClose('倒计时')
-  await clickLabel('action.stop')
-  await waitFor(() => findButton('action.start') !== undefined, '停止后回到就绪')
+test('运行态与就绪态底部只有停止/开始，没有【关闭】', async () => {
+  stubFetch((init) => {
+    return new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(new Error('aborted')))
+    })
+  })
+  await mount('把这句话改得更礼貌')
+  await waitFor(() => findAction('stop') !== undefined, '运行中')
+  assert.deepEqual(footerLabels(), ['action.stop'], '运行态底部只有停止')
+  assertNoFooterClose('运行态')
+  await clickAction('stop')
+  await waitFor(() => findAction('start') !== undefined, '停止后回到就绪')
   assert.deepEqual(footerLabels(), ['action.start'], '就绪底部只有开始优化')
   assertNoFooterClose('就绪')
 })
@@ -775,7 +836,7 @@ test('倒计时与就绪态底部只有停止/开始，没有【关闭】', asyn
 test('运行态底部只有停止，没有【关闭】', async () => {
   stubFetch(() => new Promise<Response>(() => undefined))
   await mount('把这句话改得更礼貌')
-  await waitFor(() => findButton('action.stop') !== undefined, '运行中')
+  await waitFor(() => hasAction('stop'), '运行中')
   assert.deepEqual(footerLabels(), ['action.stop'], '运行底部只有停止')
   assertNoFooterClose('运行')
 })
@@ -793,7 +854,7 @@ test('DONE 底部只有优化，没有【关闭】', async () => {
   )
   assert.ok((children[0]?.textContent ?? '').trim() !== '', 'DONE 底部应显示模型名')
   const runbar = footer?.querySelector('[data-dsh-po-runbar]')
-  const optimize = findButton('action.optimize')
+  const optimize = findAction('optimize')
   assert.ok(optimize !== undefined, '应有优化按钮')
   assert.ok(runbar?.contains(optimize) === true, 'DONE 主按钮应在运行栏内（与模型名同一行）')
 })
@@ -803,7 +864,7 @@ test('ERROR 底部只有开始优化，没有【关闭】', async () => {
   await mount('把这句话改得更礼貌')
   await waitFor(() => document.querySelector('.dsh-po-empty[role="alert"]') !== null, '错误块')
   assert.deepEqual(footerLabels(), ['action.start'], 'ERROR 底部只有开始优化')
-  assert.equal(document.querySelector('#dsh-po-history'), null, '首次失败不渲染历史区')
+  assert.ok(document.querySelector('#dsh-po-history') !== null, '首次失败也显示历史区')
   assertNoFooterClose('ERROR')
 })
 
@@ -817,7 +878,7 @@ test('本次结果与历史组共用结果操作组：动作种类与位置保�
   // 当前结果：复制/替换/继续优化都在结果右下角动作行，底部按钮区不再承载结果动作。
   const footer = document.querySelector('.dsh-po-card__footer')
   assert.ok(footer !== null, '应有底部按钮区')
-  assert.deepEqual(kinds(footer), [], '底部不再承载复制/替换')
+  assert.deepEqual(kinds(footer), ['optimize'], '底部只承载主按钮 optimize，不承载复制/替换')
   const resultRow = document.querySelector('[data-dsh-po-opt-region] [data-dsh-po-actions]')
   assert.ok(resultRow !== null, '结果区应有动作行')
   assert.deepEqual(
@@ -838,9 +899,9 @@ test('本次结果与历史组共用结果操作组：动作种类与位置保�
   assert.ok(details !== null, '应有历史区')
   const entry = details.querySelector('.dsh-po-history')
   assert.ok(entry !== null, '应有历史组条目')
-  assert.deepEqual(kinds(entry), ['copy', 'replace'], '历史组动作行是复制 → 替换')
   const historyRow = entry.querySelector('.dsh-po-actions--result')
   assert.ok(historyRow !== null, '历史组动作行应贴结果右下角')
+  assert.deepEqual(kinds(historyRow), ['copy', 'replace'], '历史组动作行是复制 → 替换')
   assert.ok(historyRow.contains(entry.querySelector('[data-dsh-po-action="copy"]')) === true)
 })
 
@@ -889,9 +950,9 @@ test('复制写入当前选中版本全文并回显已复制', async () => {
   const clipboard = stubClipboard()
   try {
     await mountDone('把这句话改得更礼貌')
-    await clickLabel('action.copy')
+    await clickAction('copy')
     assert.deepEqual(clipboard.writes, ['优化后的提示词'], '复制内容应是当前选中版本全文')
-    assert.ok(findButton('action.copied') !== undefined, '应回显已复制')
+    assert.equal(actionLabel('copy'), t('action.copied'), '应回显已复制')
   } finally {
     clipboard.restore()
   }
@@ -909,23 +970,19 @@ test('历史组复制回显「已复制」并在 2 秒后恢复，同一时刻�
     const firstText = first.querySelector('pre[data-dsh-po-result]')?.textContent ?? ''
     const secondText = second.querySelector('pre[data-dsh-po-result]')?.textContent ?? ''
 
-    await act(async () => {
-      findButtonIn(first, tZh('action.copy'))?.click()
-    })
-    assert.ok(findButtonIn(first, tZh('action.copied')) !== undefined, '被点组按钮文本应切为已复制')
-    assert.ok(findButtonIn(second, tZh('action.copy')) !== undefined, '另一组仍是复制')
+    await clickActionIn(first, 'copy')
+    assert.equal(actionLabelIn(first, 'copy'), tZh('action.copied'), '被点组按钮文本应切为已复制')
+    assert.equal(actionLabelIn(second, 'copy'), tZh('action.copy'), '另一组仍是复制')
     assert.deepEqual(clipboard.writes, [firstText], '复制内容是所选组当前显示文本')
 
-    await act(async () => {
-      findButtonIn(second, tZh('action.copy'))?.click()
-    })
-    assert.ok(findButtonIn(second, tZh('action.copied')) !== undefined, '换组后新组回显')
-    assert.ok(findButtonIn(first, tZh('action.copy')) !== undefined, '前一组立即恢复复制')
+    await clickActionIn(second, 'copy')
+    assert.equal(actionLabelIn(second, 'copy'), tZh('action.copied'), '换组后新组回显')
+    assert.equal(actionLabelIn(first, 'copy'), tZh('action.copy'), '前一组立即恢复复制')
 
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 2100))
     })
-    assert.ok(findButtonIn(second, tZh('action.copy')) !== undefined, '2 秒后恢复复制')
+    assert.equal(actionLabelIn(second, 'copy'), tZh('action.copy'), '2 秒后恢复复制')
     assert.deepEqual(clipboard.writes, [firstText, secondText], '两组各复制各自当前显示文本')
   } finally {
     clipboard.restore()
@@ -943,11 +1000,9 @@ test('历史组复制失败时不回显已复制', async () => {
     const details = await openHistory()
     const entry = details.querySelector<HTMLElement>('.dsh-po-history')
     assert.ok(entry !== null, '应有历史组条目')
-    await act(async () => {
-      findButtonIn(entry, tZh('action.copy'))?.click()
-    })
-    assert.ok(findButtonIn(entry, tZh('action.copy')) !== undefined, '失败时按钮文案不变')
-    assert.equal(findButtonIn(entry, tZh('action.copied')), undefined, '失败不回显已复制')
+    await clickActionIn(entry, 'copy')
+    assert.equal(actionLabelIn(entry, 'copy'), tZh('action.copy'), '失败时按钮文案不变')
+    assert.equal(actionLabelIn(entry, 'copy'), tZh('action.copy'), '失败不回显已复制')
   } finally {
     if (descriptor === undefined) Reflect.deleteProperty(globalThis, 'navigator')
     else Object.defineProperty(globalThis, 'navigator', descriptor)
@@ -963,7 +1018,7 @@ test('焦点在结果区时 Ctrl+C 复制当前选中版本', async () => {
       result.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, bubbles: true }))
     })
     assert.deepEqual(clipboard.writes, ['优化后的提示词'], '应复制当前选中版本全文')
-    assert.ok(findButton('action.copied') !== undefined, '应回显已复制')
+    assert.equal(actionLabel('copy'), t('action.copied'), '应回显已复制')
   } finally {
     clipboard.restore()
   }
@@ -972,9 +1027,9 @@ test('焦点在结果区时 Ctrl+C 复制当前选中版本', async () => {
 test('草稿未变化时点替换直接写回并回显已替换', async () => {
   const written: string[] = []
   await mountDone('把这句话改得更礼貌', { setDraft: (text) => written.push(text) })
-  await clickLabel('action.replace')
+  await clickAction('replace')
   assert.deepEqual(written, ['优化后的提示词'], '应整段写回当前选中版本')
-  assert.ok(findButton('action.replaced') !== undefined, '应回显已替换')
+  assert.equal(actionLabel('replace'), t('action.replaced'), '应回显已替换')
 })
 
 test('草稿已变化时先确认；取消则不写回并提示原因', async () => {
@@ -984,11 +1039,11 @@ test('草稿已变化时先确认；取消则不写回并提示原因', async ()
     draftRev: 2,
     setDraft: (text) => written.push(text),
   })
-  await clickLabel('action.replace')
+  await clickAction('replace')
   assert.equal(asked.length, 1, '应弹一次确认')
   assert.deepEqual(written, [], '取消后不写回')
   assert.ok(document.body.textContent?.includes('replace.notWritten') === true, '应说明未写回原因')
-  assert.ok(findButton('action.copy') !== undefined, '结果仍可复制')
+  assert.ok(hasAction('copy'), '结果仍可复制')
 })
 
 test('草稿已变化但确认后整段写回', async () => {
@@ -998,7 +1053,7 @@ test('草稿已变化但确认后整段写回', async () => {
     draftRev: 2,
     setDraft: (text) => written.push(text),
   })
-  await clickLabel('action.replace')
+  await clickAction('replace')
   assert.deepEqual(written, ['优化后的提示词'])
   assert.ok(document.body.textContent?.includes('replace.notWritten') === false)
 })
@@ -1011,25 +1066,25 @@ test('写回抛错时提示失败，按钮仍是替换', async () => {
       throw new Error('写入失败')
     },
   })
-  await clickLabel('action.replace')
+  await clickAction('replace')
   assert.equal(calls, 1)
   assert.ok(document.body.textContent?.includes('replace.failed') === true, '应提示替换未生效')
-  assert.ok(findButton('action.replace') !== undefined, '不应回显已替换')
+  assert.equal(actionLabel('replace'), t('action.replace'), '不应回显已替换')
 })
 
 test('写回后再次点替换不会把自身引起的变化当成用户改动', async () => {
   const asked = stubConfirm(false)
   await mountDone('把这句话改得更礼貌', { setDraft: () => undefined, syncDraft: true })
-  await clickLabel('action.replace')
-  await clickLabel('action.replaced')
+  await clickAction('replace')
+  await clickAction('replace')
   assert.equal(asked.length, 0, '替换自身递增的 draftRev 不应触发确认')
 })
 
 test('宿主不支持写回时隐藏替换并提示手动粘贴', async () => {
   await mountDone('把这句话改得更礼貌', { setDraft: undefined })
   assert.ok(document.body.textContent?.includes('replace.manualPaste') === true, '应提示手动粘贴')
-  assert.ok(findButton('action.replace') === undefined, '不应渲染替换按钮')
-  assert.ok(findButton('action.copy') !== undefined, '复制仍然可用')
+  assert.equal(hasAction('replace'), false, '不应渲染替换按钮')
+  assert.ok(hasAction('copy'), '复制仍然可用')
 })
 
 function jsonResponse(body: unknown): Response {
@@ -1074,7 +1129,7 @@ function stubFirstThenRelease(): () => void {
 
 /** 点击「恢复为当前」并读回编辑框内容（`message` 逐字沿用原断言文案）。 */
 async function restoreAndRead(message: string): Promise<string | undefined> {
-  const restore = findButton('history.restore')
+  const restore = findAction('restore')
   assert.ok(restore !== undefined, message)
   await act(async () => {
     restore?.click()
@@ -1085,7 +1140,7 @@ async function restoreAndRead(message: string): Promise<string | undefined> {
 
 test('继续优化模态框 portal 到 body，Esc 后焦点回到触发按钮', async () => {
   await mountDone('把这句话改得更礼貌')
-  const trigger = findButton('action.continueOptimize')
+  const trigger = findAction('continueOptimize')
   assert.ok(trigger !== undefined)
   await act(async () => {
     trigger.click()
@@ -1116,8 +1171,8 @@ test('点击即折叠：运行期旧组进历史锁定区，完成后折叠并�
   })
   await mount('把这句话改得更礼貌')
   await waitDone()
-  await clickLabel('action.optimize')
-  await waitFor(() => findButton('action.stop') !== undefined, '运行中出现停止按钮')
+  await clickAction('optimize')
+  await waitFor(() => hasAction('stop'), '运行中出现停止按钮')
   // 运行期：旧组已进历史，当前位为空，结果区只显示流式占位。
   assert.equal(
     document.querySelector('pre[data-dsh-po-held-version]'),
@@ -1171,10 +1226,10 @@ test('停止新组后回到空结果态，旧组留在历史且无回滚横幅',
   stubFirstThenHang()
   await mount('把这句话改得更礼貌')
   await waitDone()
-  await clickLabel('action.optimize')
-  await waitFor(() => findButton('action.stop') !== undefined, '运行中出现停止按钮')
-  await clickLabel('action.stop')
-  await waitFor(() => findButton('action.start') !== undefined, '停止后回到可开始优化态')
+  await clickAction('optimize')
+  await waitFor(() => hasAction('stop'), '运行中出现停止按钮')
+  await clickAction('stop')
+  await waitFor(() => hasAction('start'), '停止后回到可开始优化态')
   assert.equal(document.querySelector('.dsh-po-banner'), null, '不应出现回滚横幅')
   assert.ok(document.body.textContent?.includes('state.ready') === true, '应为空结果态')
 
@@ -1191,7 +1246,7 @@ test('继续优化停止后保留结果并显示已停止横幅', async () => {
   await mount('把这句话改得更礼貌', { t: tZh })
   await waitDone(tZh)
 
-  await clickLabel(tZh('action.continueOptimize'))
+  await clickAction('continueOptimize')
   const textarea = document.querySelector<HTMLTextAreaElement>('#dsh-po-iterate-direction')
   assert.ok(textarea !== null, '应有方向输入框')
   const valueSetter = textareaSetter(textarea)
@@ -1199,9 +1254,9 @@ test('继续优化停止后保留结果并显示已停止横幅', async () => {
     valueSetter.call(textarea, '压缩到 3 条')
     Simulate.change(textarea)
   })
-  await clickLabel(tZh('iterate.submit'))
-  await waitFor(() => findButton(tZh('action.stop')) !== undefined, '运行中出现停止按钮')
-  await clickLabel(tZh('action.stop'))
+  await clickAction('iterateSubmit')
+  await waitFor(() => hasAction('stop'), '运行中出现停止按钮')
+  await clickAction('stop')
 
   await waitFor(
     () => document.querySelector('.dsh-po-banner')?.textContent === tZh('state.stopped'),
@@ -1214,7 +1269,7 @@ test('继续优化停止后保留结果并显示已停止横幅', async () => {
   )
   const result = await openDraftView()
   assert.equal(result?.value, '结果 1', '停止继续优化后应保留原结果')
-  assert.ok(findButton(tZh('action.continueOptimize')) !== undefined, '仍可继续优化')
+  assert.ok(hasAction('continueOptimize'), '仍可继续优化')
 })
 
 test('运行期历史区显示但锁定：条目可见、chips 与恢复禁用、无 history.disabled 文案', async () => {
@@ -1229,13 +1284,13 @@ test('运行期历史区显示但锁定：条目可见、chips 与恢复禁用�
   })
   await mount('把这句话改得更礼貌', { t: tZh, setDraft: undefined })
   await waitDone(tZh)
-  await clickLabel(tZh('action.optimize'))
+  await clickAction('optimize')
   await waitFor(
     () => document.querySelectorAll('.dsh-po-history').length === 1,
     '第 2 组完成后出现历史区',
   )
 
-  await clickLabel(tZh('action.optimize'))
+  await clickAction('optimize')
   // 运行期（第 3 组挂起）历史区仍显示，但锁定折叠、条目操作禁用（06 §4）。
   await waitFor(
     () => document.querySelector<HTMLDetailsElement>('#dsh-po-history') !== null,
@@ -1252,7 +1307,7 @@ test('运行期历史区显示但锁定：条目可见、chips 与恢复禁用�
     chips.length >= 1 && chips.every((button) => button.disabled),
     '运行期历史版本 chips 禁用',
   )
-  const restore = findButton(tZh('history.restore'))
+  const restore = findAction('restore')
   assert.ok(restore !== undefined && restore.disabled, '运行期恢复按钮禁用')
   // 提示清理：整条 history.disabled（生成中不可切换历史版本）不再出现。
   assert.equal(
@@ -1284,7 +1339,7 @@ test('新组失败后历史区仍可展开，底部为开始优化', async () =>
   })
   await mount('把这句话改得更礼貌')
   await waitDone()
-  await clickLabel('action.optimize')
+  await clickAction('optimize')
   await waitFor(() => document.querySelector('.dsh-po-empty[role="alert"]') !== null, '错误块')
   assert.deepEqual(footerLabels(), ['action.start'], '失败后底部开始优化')
 
@@ -1300,7 +1355,7 @@ test('继续优化运行期标题使用当前组号', async () => {
   stubFirstThenHang()
   await mount('把这句话改得更礼貌', { t: tZh })
   await waitDone(tZh)
-  await clickLabel(tZh('action.continueOptimize'))
+  await clickAction('continueOptimize')
   const textarea = document.querySelector<HTMLTextAreaElement>('#dsh-po-iterate-direction')
   assert.ok(textarea !== null, '应有方向输入框')
   const valueSetter = textareaSetter(textarea)
@@ -1308,7 +1363,7 @@ test('继续优化运行期标题使用当前组号', async () => {
     valueSetter.call(textarea, '压缩到 3 条')
     Simulate.change(textarea)
   })
-  await clickLabel(tZh('iterate.submit'))
+  await clickAction('iterateSubmit')
   await waitFor(() => document.querySelector('[data-dsh-po-opt-gname]') !== null, '运行中标题')
   const title = document.querySelector('[data-dsh-po-opt-gname]')
   assert.equal(
@@ -1333,7 +1388,7 @@ test('继续优化运行中版本条保留但禁用，当前版本条有 aria-la
   await waitDone()
 
   const fillAndConfirm = async () => {
-    await clickLabel('action.continueOptimize')
+    await clickAction('continueOptimize')
     const textarea = document.querySelector<HTMLTextAreaElement>('#dsh-po-iterate-direction')
     assert.ok(textarea !== null, '应有方向输入框')
     const setter = textareaSetter(textarea)
@@ -1341,7 +1396,7 @@ test('继续优化运行中版本条保留但禁用，当前版本条有 aria-la
       setter.call(textarea, '压缩')
       Simulate.change(textarea)
     })
-    await clickLabel('iterate.submit')
+    await clickAction('iterateSubmit')
   }
 
   await fillAndConfirm()
@@ -1353,7 +1408,7 @@ test('继续优化运行中版本条保留但禁用，当前版本条有 aria-la
   assert.equal(bar?.getAttribute('aria-label'), 'version.groupLabel', '当前版本条应有 aria-label')
 
   await fillAndConfirm()
-  await waitFor(() => findButton('action.stop') !== undefined, '运行中')
+  await waitFor(() => hasAction('stop'), '运行中')
   const chips = [...document.querySelectorAll<HTMLButtonElement>('.dsh-po-versions button')]
   assert.ok(chips.length >= 2, '运行中应保留版本条')
   assert.ok(
@@ -1361,11 +1416,6 @@ test('继续优化运行中版本条保留但禁用，当前版本条有 aria-la
     '运行中版本条应禁用',
   )
 })
-
-/** 在给定根内按精确文案找按钮。 */
-function findButtonIn(root: ParentNode, label: string): HTMLButtonElement | undefined {
-  return [...root.querySelectorAll('button')].find((button) => button.textContent === label)
-}
 
 /** 让优化请求按调用次序返回「结果 1/2/3…」，返回累计请求计数读取器。 */
 function stubSequentialResults() {
@@ -1388,7 +1438,7 @@ async function mountWithGroups(count: number, translate: Translate = t, onClose?
   })
   await waitDone(translate, '第 1 组完成')
   for (let index = 1; index < count; index += 1) {
-    await clickLabel(translate('action.optimize'))
+    await clickAction('optimize')
     await waitFor(
       () => document.querySelectorAll('.dsh-po-history').length === index,
       `第 ${index + 1} 组完成`,
@@ -1422,18 +1472,41 @@ test('历史区默认折叠，展开可见多组且顺序与标识正确', async
   assert.equal(details.open, false, '再次点摘要后收起')
 })
 
-test('t31 优化工作区三行结构与折叠：标题、行1组号+版本、行2结果在前、行3文档框', async () => {
+test('首组完成后历史区展开显示空态文案', async () => {
   await mountDone('把这句话改得更礼貌', { t: tZh })
-  const details = document.querySelector<HTMLDetailsElement>('details[data-dsh-po-opt-details]')
-  assert.ok(details !== null, '优化工作区应是可折叠 details')
-  assert.equal(details.open, true, '优化工作区默认展开')
+  const details = await openHistory()
+  const empty = details.querySelector('[data-dsh-po-history-empty]')
+  assert.ok(empty !== null, '无历史时应渲染空态节点')
+  assert.equal(empty.textContent?.trim(), tZh('history.empty'), '空态文案应为 history.empty')
+})
+
+test('t31 优化工作区三行结构与静态展开：标题、行1组号+版本、行2结果在前、行3文档框', async () => {
+  await mountDone('把这句话改得更礼貌', { t: tZh })
+  const region = document.querySelector<HTMLElement>('[data-dsh-po-opt-region]')
+  assert.ok(region !== null, '优化工作区应存在')
+  assert.equal(region.querySelector('details'), null, '优化工作区不再使用 details')
   assert.equal(
-    details.querySelector('[data-dsh-po-region-title]')?.textContent?.trim(),
+    document.querySelector('[data-dsh-po-opt-details]'),
+    null,
+    '不再暴露优化区 details 锚点',
+  )
+  const optHead = region.querySelector<HTMLElement>('[data-dsh-po-region-head]')
+  assert.ok(optHead !== null, '优化区应有区域头')
+  assert.equal(optHead.tagName, 'DIV', '优化区区域头不是 summary')
+  assert.equal(optHead.getAttribute('aria-disabled'), null, '优化区区域头不带 aria-disabled')
+  assert.equal(optHead.getAttribute('tabindex'), null, '优化区区域头不可聚焦')
+  assert.equal(
+    optHead.querySelector('[data-dsh-po-region-arrow]')?.getAttribute('aria-hidden'),
+    'true',
+    '静态展开箭头对读屏隐藏',
+  )
+  assert.equal(
+    optHead.querySelector('[data-dsh-po-region-title]')?.textContent?.trim(),
     tZh('result.optimizeRegion'),
     '区域头标题为「优化工作区」',
   )
   // 行1：当前优化组 N + 紧邻版本号（单版本也显示 v1）
-  const head = details.querySelector('[data-dsh-po-opt-head]')
+  const head = region.querySelector('[data-dsh-po-opt-head]')
   assert.ok(head !== null, '行1 容器应存在')
   assert.equal(
     head.querySelector('[data-dsh-po-opt-gname]')?.textContent?.trim(),
@@ -1447,14 +1520,14 @@ test('t31 优化工作区三行结构与折叠：标题、行1组号+版本、�
     '单版本也显示 v1',
   )
   // 行2：结果在前、原文在后
-  const segButtons = [...details.querySelectorAll<HTMLButtonElement>('.dsh-po-segrow [role="tab"]')]
+  const segButtons = [...region.querySelectorAll<HTMLButtonElement>('.dsh-po-segrow [role="tab"]')]
   assert.deepEqual(
     segButtons.map((button) => button.id),
     ['dsh-po-result-tab-result', 'dsh-po-result-tab-edit'],
     '行2 分段钮结果在前、原文在后',
   )
   // 行3：结果只读框 min-height 160
-  const doc = details.querySelector<HTMLElement>('pre.dsh-po-doc-md')
+  const doc = region.querySelector<HTMLElement>('pre.dsh-po-doc-md')
   assert.ok(doc !== null, '行3 结果只读框应存在')
   assert.match(
     STYLES,
@@ -1462,47 +1535,45 @@ test('t31 优化工作区三行结构与折叠：标题、行1组号+版本、�
     '结果只读框 min-height 160px',
   )
 
-  // 折叠后仅留区域头（标题仍在），内容隐藏。
-  await clickSummary(details)
-  assert.equal(details.open, false, '可折叠收起')
-  assert.equal(
-    details.querySelector('[data-dsh-po-region-title]')?.textContent?.trim(),
-    tZh('result.optimizeRegion'),
-    '折叠后仍保留区域头标题',
-  )
+  // 点击区域头不改变结构，内容始终展开。
+  await act(async () => {
+    optHead.click()
+  })
+  assert.equal(region.querySelector('details'), null, '点击区域头后仍无 details')
+  assert.ok(region.querySelector('pre.dsh-po-doc-md') !== null, '点击区域头后内容仍可见')
 })
 
-test('DONE 折叠优化区后点「优化」，运行期保持折叠不强制展开', async () => {
+test('DONE 优化区始终展开且不可折叠，跨相位保持静态结构', async () => {
   const release = stubFirstThenRelease()
   await mount('把这句话改得更礼貌', { t: tZh })
   await waitDone(tZh)
-  const before = document.querySelector<HTMLDetailsElement>('details[data-dsh-po-opt-details]')
-  assert.ok(before !== null, '应存在优化区 details')
-  await clickSummary(before)
-  assert.equal(before.open, false, '先折叠优化区')
+  const before = document.querySelector<HTMLElement>('[data-dsh-po-opt-region]')
+  assert.ok(before !== null, 'DONE 应有优化区')
+  assert.equal(before.querySelector('details'), null, 'DONE 优化区没有 details')
 
-  // 进入运行期：折叠态保持，不强制展开（跨相位同构 R1/D1）。
-  await clickLabel(tZh('action.optimize'))
+  // 进入运行期：优化区仍为静态展开结构。
+  await clickAction('optimize')
   await waitFor(
     () => document.querySelector('[data-dsh-po-status="running"]') !== null,
     '进入运行期',
   )
-  const running = document.querySelector<HTMLDetailsElement>('details[data-dsh-po-opt-details]')
-  assert.ok(running !== null, '运行期优化区 details 应存在')
-  assert.equal(running.open, false, '运行期不改写折叠态：DONE 折叠后进入运行期仍为 false')
+  const running = document.querySelector<HTMLElement>('[data-dsh-po-opt-region]')
+  assert.ok(running !== null, '运行期优化区应存在')
+  assert.equal(running.querySelector('details'), null, '运行期优化区没有 details')
   assert.equal(
-    running.querySelector('summary')?.getAttribute('aria-disabled'),
-    'true',
-    '运行期优化区 summary 锁定',
+    running.querySelector('[data-dsh-po-region-head]')?.tagName,
+    'DIV',
+    '运行期优化区区域头不是 summary',
   )
 
-  // 完成回到 DONE 后仍保持折叠（两态 open 一致）。
+  // 完成回到 DONE 后结构不变。
   await act(async () => {
     release?.()
   })
   await waitDone(tZh)
-  const after = document.querySelector<HTMLDetailsElement>('details[data-dsh-po-opt-details]')
-  assert.equal(after?.open, false, '完成后优化区仍保持折叠')
+  const after = document.querySelector<HTMLElement>('[data-dsh-po-opt-region]')
+  assert.ok(after !== null, '完成后优化区应存在')
+  assert.equal(after.querySelector('details'), null, '完成后优化区仍无 details')
 })
 
 test('跨相位同构：DONE 与运行期共用 compare 容器、底部信息行与单一原始块', async () => {
@@ -1525,8 +1596,11 @@ test('跨相位同构：DONE 与运行期共用 compare 容器、底部信息行
     true,
     'DONE 优化区带 dsh-po-compare__result 类名',
   )
-  const doneDetails = document.querySelector<HTMLDetailsElement>('details[data-dsh-po-opt-details]')
-  assert.equal(doneDetails?.open, true, 'DONE 优化区默认展开')
+  assert.equal(
+    document.querySelector('details[data-dsh-po-opt-details]'),
+    null,
+    'DONE 优化区不再使用 details',
+  )
   const doneFoot = document.querySelector('[data-dsh-po-opt-foot]')
   assert.ok(doneFoot !== null, 'DONE 应有常驻底部信息行')
   assert.ok(
@@ -1542,7 +1616,7 @@ test('跨相位同构：DONE 与运行期共用 compare 容器、底部信息行
     'DONE 动作按钮全部可用',
   )
 
-  await clickLabel(tZh('action.optimize'))
+  await clickAction('optimize')
   await waitFor(
     () => document.querySelector('[data-dsh-po-status="running"]') !== null,
     '进入运行期',
@@ -1565,19 +1639,23 @@ test('跨相位同构：DONE 与运行期共用 compare 容器、底部信息行
     runningFoot.querySelector('[data-dsh-po-status="running"]') !== null,
     '运行期状态位在底部信息行',
   )
-  const runningDetails = document.querySelector<HTMLDetailsElement>(
-    'details[data-dsh-po-opt-details]',
+  const runningRegion = document.querySelector<HTMLElement>('[data-dsh-po-opt-region]')
+  assert.ok(runningRegion !== null, '运行期应有优化区')
+  assert.equal(runningRegion.querySelector('details'), null, '运行期优化区没有 details')
+  assert.ok(
+    runningRegion.querySelector('[data-dsh-po-region-arrow]') !== null,
+    '运行期优化区保留静态箭头',
   )
-  assert.equal(runningDetails?.open, doneDetails?.open, '两态 opt details 的 open 属性相等')
 
   await act(async () => {
     release?.()
   })
   await waitDone(tZh)
-  const settledDetails = document.querySelector<HTMLDetailsElement>(
-    'details[data-dsh-po-opt-details]',
+  assert.equal(
+    document.querySelector('[data-dsh-po-opt-region] details'),
+    null,
+    '完成后优化区仍无 details',
   )
-  assert.equal(settledDetails?.open, doneDetails?.open, '完成后 open 仍与首次 DONE 一致')
 })
 
 test('DONE 展开原始区后进入运行期锁定仍展开，完成后保持展开', async () => {
@@ -1602,7 +1680,7 @@ test('DONE 展开原始区后进入运行期锁定仍展开，完成后保持展
   assert.equal(before.open, true, '手动展开原始区')
 
   // 进入运行期：原始区锁定，但保留用户展开态，不被强制折叠（06 §4）。
-  await clickLabel(tZh('action.optimize'))
+  await clickAction('optimize')
   await waitFor(
     () => document.querySelector('[data-dsh-po-status="running"]') !== null,
     '进入运行期',
@@ -1631,7 +1709,7 @@ test('历史区展开后新建组，完成后保持展开（开合状态不重�
   const before = await openHistory()
   assert.equal(before.open, true, '先展开历史区')
 
-  await clickLabel(tZh('action.optimize'))
+  await clickAction('optimize')
   await waitFor(
     () => document.querySelectorAll('.dsh-po-history').length === 2,
     '第 3 组完成，历史 2 组',
@@ -1639,6 +1717,44 @@ test('历史区展开后新建组，完成后保持展开（开合状态不重�
   const after = document.querySelector<HTMLDetailsElement>('#dsh-po-history')
   assert.ok(after !== null, '新组完成后仍有历史区')
   assert.equal(after.open, true, '换相位与再次优化不重置历史区开合，仍保持展开')
+})
+
+test('历史区展开后进入运行期保持展开且锁定，完成后仍展开', async () => {
+  let call = 0
+  let release: (() => void) | undefined
+  stubFetch(() => {
+    call += 1
+    if (call === 1)
+      return Promise.resolve(jsonResponse({ requestId: 'r1', text: '结果 1', durationMs: 1 }))
+    return new Promise<Response>((resolve) => {
+      release = () => resolve(jsonResponse({ requestId: 'r2', text: '结果 2', durationMs: 1 }))
+    })
+  })
+  await mount('把这句话改得更礼貌', { t: tZh })
+  await waitDone(tZh)
+  const before = await openHistory()
+  assert.equal(before.open, true, 'DONE 时先展开历史区')
+
+  await clickAction('optimize')
+  await waitFor(
+    () => document.querySelector('[data-dsh-po-status="running"]') !== null,
+    '进入运行期',
+  )
+  const running = document.querySelector<HTMLDetailsElement>('#dsh-po-history')
+  assert.ok(running !== null, '运行期仍有历史区')
+  assert.equal(running.open, true, '运行期历史区锁定但保持展开')
+  assert.equal(
+    running.querySelector('summary')?.getAttribute('aria-disabled'),
+    'true',
+    '运行期历史区 summary 锁定',
+  )
+
+  await act(async () => {
+    release?.()
+  })
+  await waitDone(tZh)
+  const after = document.querySelector<HTMLDetailsElement>('#dsh-po-history')
+  assert.equal(after?.open, true, '完成后历史区仍保持展开')
 })
 
 /**
@@ -1652,7 +1768,7 @@ async function mountWithHistoryGroup(
   await mount('把这句话改得更礼貌', { t: tZh, ...options })
   await waitDone(tZh, '组 1 v1 完成')
   // 组 1 的 v2：继续优化追加。
-  await clickLabel(tZh('action.continueOptimize'))
+  await clickAction('continueOptimize')
   const textarea = document.querySelector<HTMLTextAreaElement>('#dsh-po-iterate-direction')
   assert.ok(textarea !== null, '应有方向输入框')
   const setter = textareaSetter(textarea)
@@ -1660,13 +1776,13 @@ async function mountWithHistoryGroup(
     setter.call(textarea, '更短一些')
     Simulate.change(textarea)
   })
-  await clickLabel(tZh('iterate.submit'))
+  await clickAction('iterateSubmit')
   await waitFor(
     () => document.querySelectorAll('.dsh-po-compare .dsh-po-versions button').length >= 2,
     '组 1 v2 完成',
   )
   // 组 2 的 v1：把组 1 挤入历史。
-  await clickLabel(tZh('action.optimize'))
+  await clickAction('optimize')
   await waitFor(() => document.querySelector('#dsh-po-history') !== null, '历史区出现')
 
   const details = await openHistory()
@@ -1706,18 +1822,13 @@ test('历史组只读：可查看并复制任意版本，右下角有替换但�
       // 版本条倒序：[0]=v2、[1]=v1（t31）。
       entry.querySelectorAll<HTMLButtonElement>('[role="group"] button')[1]?.click()
     })
-    await act(async () => {
-      findButtonIn(entry, tZh('action.copy'))?.click()
-    })
+    await clickActionIn(entry, 'copy')
     assert.equal(clipboard.writes.at(-1), '结果 1', '可复制历史 v1 全文')
 
     await act(async () => {
       entry.querySelectorAll<HTMLButtonElement>('[role="group"] button')[0]?.click()
     })
-    await act(async () => {
-      // v1 已回显「已复制」时按钮文案会变，改用动作锚点定位（t22）。
-      entry.querySelector<HTMLButtonElement>('[data-dsh-po-action="copy"]')?.click()
-    })
+    await clickActionIn(entry, 'copy')
     assert.equal(clipboard.writes.at(-1), '结果 2', '可复制历史 v2 全文')
 
     assert.equal(seq.callCount(), beforeView, '历史查看与复制不应重发请求')
@@ -1735,11 +1846,9 @@ test('历史组替换：写回历史组当前显示版本的全文，不重发�
   // 默认选中该组末版本 V2；替换取「历史区当前显示版本」，不是当前组的版本。
   const shown = entry.querySelector('pre.dsh-po-preview')?.textContent
   assert.ok(shown !== undefined && shown.length > 0, '历史组应显示某版本全文')
-  await act(async () => {
-    findButtonIn(entry, tZh('action.replace'))?.click()
-  })
+  await clickActionIn(entry, 'replace')
   assert.deepEqual(written, [shown], '替换写回历史组当前显示版本全文')
-  assert.ok(findButtonIn(entry, tZh('action.replaced')) !== undefined, '仅被点的历史组回显已替换')
+  assert.equal(actionLabelIn(entry, 'replace'), tZh('action.replaced'), '仅被点的历史组回显已替换')
   const currentReplace = document.querySelector<HTMLElement>(
     '.dsh-po-opt-region [data-dsh-po-action="replace"]',
   )
@@ -1757,13 +1866,12 @@ test('历史组替换：草稿已变化时先确认，取消则历史组不写�
 
   const entry = document.querySelector<HTMLElement>('#dsh-po-history .dsh-po-history')
   assert.ok(entry !== null, '应有历史组条目')
-  await act(async () => {
-    findButtonIn(entry, tZh('action.replace'))?.click()
-  })
+  await clickActionIn(entry, 'replace')
   assert.deepEqual(confirms, [tZh('confirm.draftChanged')], '先弹一次草稿已变化的确认')
   assert.deepEqual(written, [], '取消后不写回')
-  assert.ok(
-    findButtonIn(entry, tZh('action.replace')) !== undefined,
+  assert.equal(
+    actionLabelIn(entry, 'replace'),
+    tZh('action.replace'),
     '取消后按钮仍是替换，无已替换回显',
   )
 })
@@ -1771,7 +1879,7 @@ test('历史组替换：草稿已变化时先确认，取消则历史组不写�
 test('恢复历史组为当前后不再处于历史只读态：结果可编辑', async () => {
   await mountWithGroups(2, tZh)
   const details = await openHistory()
-  const restore = findButtonIn(details, tZh('history.restore'))
+  const restore = findActionIn(details, 'restore')
   assert.ok(restore !== undefined, '历史组应有恢复为当前')
   await act(async () => {
     restore.click()
@@ -1850,7 +1958,6 @@ test('关闭路径四：卡片打开后再点入口按钮关闭', async () => {
           maxInputChars: 20_000,
           defaultTemplateId: 'user-basic',
           stream: true,
-          countdownSeconds: 0,
         }),
       }),
     )
@@ -1884,7 +1991,7 @@ test('运行中关闭：先中断在途请求再丢弃结果', async () => {
       closed += 1
     },
   })
-  await waitFor(() => findButton('action.stop') !== undefined, '进入运行中')
+  await waitFor(() => hasAction('stop'), '进入运行中')
   assert.equal(observed.signal?.aborted, false, '关闭前请求仍在途')
   await act(async () => {
     document.querySelector<HTMLElement>('[data-dsh-po-backdrop]')?.click()
@@ -1893,29 +2000,43 @@ test('运行中关闭：先中断在途请求再丢弃结果', async () => {
   assert.equal(observed.signal?.aborted, true, '关闭必须先中断在途请求')
 })
 
-test('倒计时中关闭：取消倒计时且不发起请求', async () => {
-  let calls = 0
-  stubFetch(() => {
-    calls += 1
+test('模板清单就绪前关闭：不发起优化请求', async () => {
+  let optimizeCalls = 0
+  let resolveTemplates: ((response: Response) => void) | undefined
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    let url: string
+    if (typeof input === 'string') url = input
+    else if (input instanceof URL) url = input.href
+    else url = input.url
+    if (url.endsWith('/templates')) {
+      return new Promise<Response>((resolve) => {
+        resolveTemplates = resolve
+      })
+    }
+    optimizeCalls += 1
     return new Promise<Response>(() => undefined)
-  })
+  }) as typeof fetch
   let closed = 0
   await mount('把这句话改得更礼貌', {
-    countdownSeconds: 60,
     onClose: () => {
       closed += 1
     },
   })
-  await waitFor(() => document.querySelector('.dsh-po-countdown') !== null, '倒计时')
+  await waitFor(() => resolveTemplates !== undefined, '模板请求已发出')
   await act(async () => {
     document.querySelector<HTMLButtonElement>('.dsh-po-card__close')?.click()
   })
   assert.equal(closed, 1, '应触发 onClose')
-  assert.equal(document.querySelector('.dsh-po-countdown'), null, '关闭后倒计时应消失（已取消）')
+  resolveTemplates?.(
+    new Response(JSON.stringify(templatesBody), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    }),
+  )
   await act(async () => {
     await Promise.resolve()
   })
-  assert.equal(calls, 0, '倒计时中关闭不应发出优化请求')
+  assert.equal(optimizeCalls, 0, '模板就绪前关闭不应补发优化请求')
 })
 
 test('关闭不改写草稿', async () => {
@@ -1936,7 +2057,7 @@ test('替换后关闭：草稿停在替换后的内容，不再写回', async ()
       closed += 1
     },
   })
-  await clickLabel('action.replace')
+  await clickAction('replace')
   assert.deepEqual(written, ['优化后的提示词'], '替换应写回结果全文')
   await act(async () => {
     document.querySelector<HTMLElement>('[data-dsh-po-backdrop]')?.click()
@@ -1954,7 +2075,7 @@ test('恢复历史组为当前：原当前组进历史、标题与选中同步',
     ...document.querySelectorAll('#dsh-po-history .dsh-po-group-title span'),
   ].map((node) => node.textContent)
   assert.deepEqual(beforeLabels, ['优化组 1'], '初始历史为优化组 1')
-  const restore = findButtonIn(details, tZh('history.restore'))
+  const restore = findActionIn(details, 'restore')
   assert.ok(restore !== undefined, '历史组应有恢复为当前')
   await act(async () => {
     restore.click()
@@ -1979,7 +2100,7 @@ test('本次结果就地编辑：按版本保留，切换版本再切回不丢',
   await mount('把这句话改得更礼貌')
   await waitDone()
   // 造 v2：继续优化追加一个版本。
-  await clickLabel('action.continueOptimize')
+  await clickAction('continueOptimize')
   const direction = document.querySelector<HTMLTextAreaElement>('#dsh-po-iterate-direction')
   assert.ok(direction !== null, '应有方向输入框')
   const dirSetter = textareaSetter(direction)
@@ -1987,7 +2108,7 @@ test('本次结果就地编辑：按版本保留，切换版本再切回不丢',
     dirSetter.call(direction, '更短一些')
     Simulate.change(direction)
   })
-  await clickLabel('iterate.submit')
+  await clickAction('iterateSubmit')
   await waitFor(
     () => document.querySelectorAll('.dsh-po-compare .dsh-po-versions button').length >= 2,
     'v2 版本条',
@@ -2030,7 +2151,7 @@ test('复制取编辑后的文本', async () => {
       textareaSetter(result).call(result, '改过的结果')
       Simulate.change(result)
     })
-    await clickLabel('action.copy')
+    await clickAction('copy')
     assert.deepEqual(clipboard.writes, ['改过的结果'], '复制应取编辑后的文本')
   } finally {
     clipboard.restore()
@@ -2046,7 +2167,7 @@ test('替换写回编辑后的文本', async () => {
     textareaSetter(result).call(result, '改过的结果')
     Simulate.change(result)
   })
-  await clickLabel('action.replace')
+  await clickAction('replace')
   assert.deepEqual(written, ['改过的结果'], '替换应写回编辑后的文本')
 })
 
@@ -2065,14 +2186,14 @@ test('继续优化生成中不出现新版本号，完成后一次性追加', as
     })
   })
   const fillAndConfirm = async (text: string) => {
-    await clickLabel(tZh('action.continueOptimize'))
+    await clickAction('continueOptimize')
     const direction = document.querySelector<HTMLTextAreaElement>('#dsh-po-iterate-direction')
     assert.ok(direction !== null, '应有方向输入框')
     await act(async () => {
       textareaSetter(direction).call(direction, text)
       Simulate.change(direction)
     })
-    await clickLabel(tZh('iterate.submit'))
+    await clickAction('iterateSubmit')
   }
   await mount('把这句话改得更礼貌', { t: tZh })
   await waitDone(tZh)
@@ -2082,7 +2203,7 @@ test('继续优化生成中不出现新版本号，完成后一次性追加', as
     'v2 完成',
   )
   await fillAndConfirm('第二轮')
-  await waitFor(() => findButton(tZh('action.stop')) !== undefined, '运行中')
+  await waitFor(() => hasAction('stop'), '运行中')
   const runningChips = [
     ...document.querySelectorAll<HTMLButtonElement>('.dsh-po-versions button'),
   ].map((button) => button.textContent)

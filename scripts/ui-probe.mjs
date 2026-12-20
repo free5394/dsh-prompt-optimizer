@@ -39,7 +39,7 @@ const { browser, page, logs } = await openProbePage({
 const evidence = {}
 
 /**
- * 卡片可能因宿主 autoStart 立即开跑（countdownSeconds=0）：只有「开始优化」按钮存在且可用时才点，
+ * 卡片模板清单就绪后会自动开始：只有「开始优化」按钮存在且可用时才点，
  * 否则视为已经在跑，直接等待完成。避免了「刚打开就开始、按钮已变停止」导致的点击超时。
  */
 async function maybeStart() {
