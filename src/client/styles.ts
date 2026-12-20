@@ -382,20 +382,19 @@ export const STYLES = `
 .dsh-po-original > summary::-webkit-details-marker {
   display: none;
 }
-.dsh-po-preview {
-  margin: 0;
-  padding: 8px 12px;
-  border-radius: var(--dsw-radius-md, 12px);
-  background: var(--dsw-alias-bg-layer-2);
+.dsh-po-textbox {
+  margin: 6px 0 0;
+  box-sizing: border-box;
+  padding: 11px 12px;
+  border: 0.5px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-sm, 8px);
+  background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-primary);
-  font-family: var(--dsw-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
-  font-size: 13px;
-  line-height: 20px;
+  font-family: var(--dsw-font-family);
+  font-size: 12.5px;
+  line-height: 1.7;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-.dsh-po-preview--original {
-  color: var(--dsw-alias-label-secondary);
 }
 .dsh-po-group-title {
   display: flex;
@@ -659,20 +658,9 @@ export const STYLES = `
   outline: 2px solid var(--dsw-alias-state-business-primary);
   outline-offset: 1px;
 }
+/* 结果只读框沿用 .dsh-po-textbox 几何，只额外多一条最小高度（06 §4/§12）；原始区与历史区正文不设最小高。 */
 .dsh-po-doc-md {
-  margin: 6px 0 0;
   min-height: 160px;
-  box-sizing: border-box;
-  padding: 11px 12px;
-  border: 0.5px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-sm, 8px);
-  background: var(--dsw-alias-bg-layer-1);
-  color: var(--dsw-alias-label-primary);
-  font-family: var(--dsw-font-family);
-  font-size: 12.5px;
-  line-height: 1.7;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 .dsh-po-src-edit {
   margin: 6px 0 0;

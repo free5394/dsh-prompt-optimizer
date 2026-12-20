@@ -538,16 +538,12 @@ test('无主区「优化方向」输入；原始区默认折叠、可展开、�
   const original = document.querySelector<HTMLDetailsElement>('details.dsh-po-original')
   assert.ok(original !== null, '原始区应是可折叠控件并常驻')
   assert.equal(original.open, false, '原始区默认折叠')
-  const pre = original.querySelector('pre.dsh-po-preview--original')
+  const pre = original.querySelector('pre[data-dsh-po-original-text]')
   assert.equal(pre?.textContent, draft, '原始区应保留空白与换行、不截断')
   assert.equal(pre?.getAttribute('contenteditable'), null, '原始区只读')
   // jsdom 不级联样式表，单层滚动（t16）改为核对注入样式表的规则本身。
-  assert.doesNotMatch(
-    STYLES,
-    /\.dsh-po-preview--original\s*\{[^}]*max-height:/,
-    '原始区不再限高（单层滚动）',
-  )
-  assert.doesNotMatch(STYLES, /\.dsh-po-preview\s*\{[^}]*overflow:\s*auto/, '原始区不再内部滚动')
+  assert.doesNotMatch(STYLES, /\.dsh-po-textbox\s*\{[^}]*max-height:/, '原始区不再限高（单层滚动）')
+  assert.doesNotMatch(STYLES, /\.dsh-po-textbox\s*\{[^}]*overflow:\s*auto/, '原始区不再内部滚动')
   await clickSummary(original)
   assert.equal(original.open, true, '点摘要后展开')
   assert.equal(pre?.textContent, draft, '展开后内容仍完整不截断')
@@ -724,7 +720,7 @@ test('DONE 信息层级：原始折叠在前、结果在后，无组标题与元
   await mountDone('把这句话改得更礼貌')
   const compare = document.querySelector('[data-dsh-po-compare]')
   assert.ok(compare !== null, '应渲染对照区')
-  const original = compare.querySelector('pre.dsh-po-preview--original')
+  const original = compare.querySelector('pre[data-dsh-po-original-text]')
   const resultPanel = compare.querySelector('[data-dsh-po-result]')
   assert.equal(original?.textContent, '把这句话改得更礼貌')
   assert.equal(resultPanel?.textContent, '优化后的提示词', '默认「结果」视图为只读纯文本')
@@ -1227,7 +1223,7 @@ test('点击即折叠：运行期旧组进历史锁定区，完成后折叠并�
   await waitFor(() => document.querySelector('.dsh-po-history') !== null, '完成后历史区出现')
   assert.equal(readResultText(), '结果 2', '完成后当前位应是新组结果')
   assert.equal(
-    document.querySelector('.dsh-po-history pre.dsh-po-preview')?.textContent,
+    document.querySelector('.dsh-po-history [data-dsh-po-result]')?.textContent,
     '结果 1',
     '完成后旧组应折进历史',
   )
@@ -1866,7 +1862,7 @@ test('历史组替换：写回历史组当前显示版本的全文，不重发�
   const entry = document.querySelector<HTMLElement>('#dsh-po-history .dsh-po-history')
   assert.ok(entry !== null, '应有历史组条目')
   // 默认选中该组末版本 V2；替换取「历史区当前显示版本」，不是当前组的版本。
-  const shown = entry.querySelector('pre.dsh-po-preview')?.textContent
+  const shown = entry.querySelector('[data-dsh-po-result]')?.textContent
   assert.ok(shown !== undefined && shown.length > 0, '历史组应显示某版本全文')
   await clickActionIn(entry, 'replace')
   assert.deepEqual(written, [shown], '替换写回历史组当前显示版本全文')
@@ -2323,7 +2319,7 @@ test('切换历史选中后「恢复为当前」带的是本地选中的那个�
     chips[1]?.click()
   })
   assert.equal(
-    entry.querySelector('pre.dsh-po-preview')?.textContent,
+    entry.querySelector('[data-dsh-po-result]')?.textContent,
     '结果 1',
     '切到 v1 后历史组展示结果 1',
   )

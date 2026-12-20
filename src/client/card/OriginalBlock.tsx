@@ -33,7 +33,7 @@ export function OriginalBlock(props: OriginalBlockProps) {
         </span>
       }
     >
-      <pre className="dsh-po-preview dsh-po-preview--original" data-dsh-po-original-text="">
+      <pre className="dsh-po-textbox" data-dsh-po-original-text="">
         {text}
       </pre>
     </Region>

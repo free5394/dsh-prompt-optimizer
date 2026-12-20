@@ -159,7 +159,7 @@ export function OptRegion(props: OptRegionProps): ReactNode {
               id="dsh-po-result-panel-result"
               role="tabpanel"
               aria-labelledby="dsh-po-result-tab-result"
-              className="dsh-po-doc-md"
+              className="dsh-po-textbox dsh-po-doc-md"
               aria-live={locked ? 'polite' : undefined}
               data-dsh-po-result=""
             >
