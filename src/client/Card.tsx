@@ -31,6 +31,7 @@ import { trapTabFocus } from './card/focus.ts'
 import { createResultActions } from './card/result-actions.ts'
 import { useFlash } from './card/use-flash.ts'
 import { IterateModal } from './card/IterateModal.tsx'
+import { HistoryRegion } from './card/HistoryRegion.tsx'
 import { Region } from './card/Region.tsx'
 import { VersionChips } from './card/VersionChips.tsx'
 import { computeLayout, type CardLayout } from './card-layout.ts'
@@ -706,99 +707,6 @@ export function Card(props: CardProps) {
     .join(' ')
 
   /**
-   * 历史优化区：DONE/ERROR/READY 可折叠；运行期（locked）锁定折叠与条目操作（06 §4）。
-   * 06 §4：位于结果区下方、按时间倒序；运行期只展示条目，不显示只读/写回提示与动作行。
-   */
-  const historyRegion = (locked: boolean) => (
-    <div className="dsh-po-card__section">
-      <Region
-        id="dsh-po-history"
-        className="dsh-po-details"
-        anchor="data-dsh-po-history"
-        open={historyExpanded}
-        setOpen={setHistoryExpanded}
-        locked={locked}
-        title={t('history.title', { count: historyGroups.length })}
-      >
-        <div className="dsh-po-hist-list">
-          {historyGroups.length === 0 ? (
-            <p className="dsh-po-hist-empty" data-dsh-po-history-empty="">
-              {t('history.empty')}
-            </p>
-          ) : null}
-          {historyGroups.map((entry) => {
-            const item = entry.group
-            const ordinal = entry.ordinal
-            const selected = entry.selectedId
-            const selectedText = item.versions.find((each) => each.id === selected)?.text
-            return (
-              <div key={item.id} className="dsh-po-history" data-dsh-po-history-group="">
-                <div className="dsh-po-group-title" data-dsh-po-group-title="">
-                  <span>{t('result.groupLabel', { n: ordinal })}</span>
-                  {/* R-05：历史组版本 chip 与组名同一行、可折行；restore 右对齐，不单列一行。 */}
-                  <VersionChips
-                    versions={item.versions}
-                    selectedId={selected}
-                    inline
-                    disabled={locked}
-                    t={t}
-                    versionBaseNumber={versionBaseNumber}
-                    onSelect={(versionId) => {
-                      setHistorySelection((current) => ({ ...current, [item.id]: versionId }))
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className="dsh-po-btn dsh-po-btn--text dsh-po-history__restore"
-                    data-dsh-po-action="restore"
-                    disabled={locked}
-                    onClick={() => {
-                      dispatch({
-                        type: 'restoreGroup',
-                        groupId: item.id,
-                        versionId: selected,
-                      })
-                    }}
-                  >
-                    {t('history.restore')}
-                  </button>
-                </div>
-                <pre className="dsh-po-preview" data-dsh-po-result="">
-                  {selectedText ?? ''}
-                </pre>
-                {locked ? null : <p className="dsh-po-card__hint">{t('history.readonly')}</p>}
-                {locked || canSetDraft ? null : (
-                  <p className="dsh-po-card__hint">{t('replace.manualPaste')}</p>
-                )}
-                {/* 06 §4/§7：历史组结果右下角复制 + 替换，不提供继续优化。运行期锁定不渲染。 */}
-                {locked ? null : (
-                  <div className="dsh-po-actions dsh-po-actions--result" data-dsh-po-actions="">
-                    <ResultActions
-                      actions={createResultActions(selectedText, {
-                        copyFlashId: `${FLASH.historyCopied}:${item.id}`,
-                        replaceFlashId: `${FLASH.historyReplaced}:${item.id}`,
-                        onCopied: flash.flash,
-                        isFlashing: (id) => flash.showing.has(id),
-                        writeBack: writeBackAsAction,
-                        canReplace: canSetDraft,
-                        copyVariant: canSetDraft ? 'secondary' : 'primary',
-                        copiedLabel: t('action.copied'),
-                        copyLabel: t('action.copy'),
-                        replacedLabel: t('action.replaced'),
-                        replaceLabel: t('action.replace'),
-                      })}
-                    />
-                  </div>
-                )}
-              </div>
-            )
-          })}
-        </div>
-      </Region>
-    </div>
-  )
-
-  /**
    * 优化工作区：运行期与 DONE 共用一套外壳与三行（跨相位同构，06 §4）。
    * locked 只影响可交互性与 aria-disabled，不改变任何 open、不增删任何行。
    */
@@ -1040,7 +948,23 @@ export function Card(props: CardProps) {
                 {optRegion(regionsLocked)}
               </div>
               {/* 历史优化常显：运行期锁定折叠与条目操作，不显示禁用提示。 */}
-              {historyRegion(regionsLocked)}
+              <HistoryRegion
+                t={t}
+                history={historyGroups}
+                versionBaseNumber={versionBaseNumber}
+                expanded={historyExpanded}
+                setExpanded={setHistoryExpanded}
+                locked={regionsLocked}
+                canSetDraft={canSetDraft}
+                onSelectVersion={(groupId, versionId) => {
+                  setHistorySelection((current) => ({ ...current, [groupId]: versionId }))
+                }}
+                onRestore={(groupId, versionId) => {
+                  dispatch({ type: 'restoreGroup', groupId, versionId })
+                }}
+                flash={flash}
+                writeBack={writeBackAsAction}
+              />
             </>
           )}
 
