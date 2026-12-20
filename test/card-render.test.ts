@@ -2236,3 +2236,79 @@ test('继续优化生成中不出现新版本号，完成后一次性追加', as
   const resultField = document.querySelector<HTMLTextAreaElement>('textarea[data-dsh-po-result]')
   assert.equal(resultField?.value, '结果 3', '「原文」视图为可编辑 textarea 且展示 v3')
 })
+
+test('本次结果的复制与替换回显可同时亮（两块回显互不干扰）', async () => {
+  const clipboard = stubClipboard()
+  const written: string[] = []
+  try {
+    await mountDone('把这句话改得更礼貌', { setDraft: (text) => written.push(text) })
+    await clickAction('copy')
+    assert.equal(actionLabel('copy'), t('action.copied'), '复制回显已复制')
+    await clickAction('replace')
+    assert.equal(actionLabel('replace'), t('action.replaced'), '替换回显已替换')
+    assert.equal(actionLabel('copy'), t('action.copied'), '复制回显仍保留（两块同时亮）')
+  } finally {
+    clipboard.restore()
+  }
+})
+
+test('2 秒回显窗口内卸载卡片：不报错，计时器随卸载清掉', async () => {
+  const clipboard = stubClipboard()
+  try {
+    await mountDone('把这句话改得更礼貌')
+    await clickAction('copy')
+    assert.equal(actionLabel('copy'), t('action.copied'), '复制回显已亮')
+    // 借 afterEach 的同一入口：卸载挂载的根。
+    await act(async () => {
+      for (const root of roots.splice(0)) root.unmount()
+    })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 2100))
+    })
+    assert.equal(roots.length, 0, '卸载后不再挂载任何根')
+    assert.equal(document.querySelector('[data-dsh-po-card]'), null, '卡片已从 DOM 移除')
+  } finally {
+    clipboard.restore()
+  }
+})
+
+test('历史组替换回显：只回显被点的那一组，另一组仍为替换', async () => {
+  await mountWithGroups(3, tZh)
+  const confirms = stubConfirm(true)
+  const details = await openHistory()
+  const entries = [...details.querySelectorAll<HTMLElement>('.dsh-po-history')]
+  const first = entries[0]
+  const second = entries[1]
+  assert.ok(first !== undefined && second !== undefined, '历史应有 2 组')
+
+  await clickActionIn(first, 'replace')
+  assert.equal(actionLabelIn(first, 'replace'), tZh('action.replaced'), '被点组回显已替换')
+  assert.equal(actionLabelIn(second, 'replace'), tZh('action.replace'), '另一组仍是替换')
+
+  await clickActionIn(second, 'replace')
+  assert.equal(confirms.length, 1, '第二组的替换因草稿基线已变，先弹一次确认')
+  assert.equal(actionLabelIn(second, 'replace'), tZh('action.replaced'), '换组后新组回显')
+  assert.equal(actionLabelIn(first, 'replace'), tZh('action.replace'), '前一组立即恢复替换')
+})
+
+test('切换历史选中后「恢复为当前」带的是本地选中的那个版本', async () => {
+  stubSequentialResults()
+  const { entry } = await mountWithHistoryGroup()
+  const chips = [...entry.querySelectorAll<HTMLButtonElement>('[role="group"] button')]
+  assert.equal(chips.length, 2, '历史组应有 2 个版本')
+  // 版本条倒序：[0]=v2、[1]=v1。
+  await act(async () => {
+    chips[1]?.click()
+  })
+  assert.equal(
+    entry.querySelector('pre.dsh-po-preview')?.textContent,
+    '结果 1',
+    '切到 v1 后历史组展示结果 1',
+  )
+  const restore = findActionIn(entry, 'restore')
+  assert.ok(restore !== undefined, '应有恢复为当前')
+  await act(async () => {
+    restore.click()
+  })
+  assert.equal(readResultText(), '结果 1', '恢复后当前显示的是本地选中的 v1')
+})
