@@ -165,6 +165,44 @@ async function waitForToken(timeoutMs = 120_000) {
   throw new Error(`等不到宿主 token（${timeoutMs}ms）：看 ${hostLog} 与 ${hostErrLog}`)
 }
 
+/**
+ * 起宿主前先构建：`dist/index.js` 与 `dist/client.js` 是插件入口，宿主 boot 时
+ * 从 profile 的链接里 import 它们。
+ *
+ * 为什么必须先于 `startHost()`：全新 worktree 里 `dist/` 还没构建（gitignore），
+ * 宿主 import 插件直接失败（err log：`Cannot find module …/dist/index.js`），
+ * 之后 `verify:ui` 里的 `build` 再把产物补上，宿主也不会重新 import——所有路由 404、
+ * 入口不出现，要等 ui-probe 15 秒超时才报「找不到 [data-dsh-po-entry]」。
+ */
+function buildBeforeHost() {
+  log('构建插件产物（宿主 boot 时要 import dist/index.js 与 dist/client.js）')
+  run('pnpm', ['run', 'build'], { cwd: repoRoot })
+}
+
+/**
+ * 起宿主后确认插件真的加载了：未带会话访问 `/templates` 应被宿主挡下（401/403/503），
+ * 而不是 404（路由不存在 = 插件未激活）。
+ *
+ * 为什么加这一步：404 时后面的 `verify:ui` 会以「找不到 [data-dsh-po-entry]」超时失败，
+ * 报错完全指不到插件加载失败；这里把宿主 err log 里的 import 失败行直接抛出来。
+ */
+async function assertPluginLoaded(origin) {
+  const response = await fetch(`${origin}/dsh-prompt-optimizer/templates`, {
+    redirect: 'manual',
+    signal: AbortSignal.timeout(5000),
+  })
+  if (response.status !== 404) return
+  const errLog = existsSync(hostErrLog) ? readFileSync(hostErrLog, 'utf8') : ''
+  const hint = errLog
+    .split(/\r?\n/)
+    .filter((line) => line.includes('did not activate') || line.includes('failed to import'))
+    .slice(0, 3)
+    .join('\n')
+  throw new Error(
+    `宿主未加载 dsh-prompt-optimizer：/dsh-prompt-optimizer/templates 返回 404${hint === '' ? '' : `（${hint}）`}`,
+  )
+}
+
 async function waitForHttp(url, timeoutMs = 60_000) {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
@@ -246,10 +284,12 @@ async function main() {
       await sleep(500)
     }
 
+    buildBeforeHost()
     prepareProfile()
     child = startHost()
     const url = await waitForToken()
     await waitForHttp(url)
+    await assertPluginLoaded(new URL(url).origin)
     log('已取到宿主 token，开始 pnpm run verify:ui（不打印 token）')
     const verify = spawnSync('pnpm', ['run', 'verify:ui'], {
       cwd: repoRoot,
