@@ -32,12 +32,24 @@ import { ERROR_I18N_KEY } from '../shared/errors.ts'
 import { charCount } from '../shared/text.ts'
 import { ApiFailure, fetchTemplates, runOptimize } from './api.ts'
 import { resolveIterateTemplate, viewOf, type CardViewModel } from './card/card-view.ts'
+import { useFlash } from './card/use-flash.ts'
 import { computeLayout, type CardLayout } from './card-layout.ts'
 import { ResultActions, type ResultAction } from './ResultActions.tsx'
 import { groupTemplates, templateName, uiLanguage } from './template-groups.ts'
 import type { InputActions, InputState, SnapshotSelectorHook, Translate } from './types.ts'
 
 /** 宿主设置页路径；缺少模型时从错误卡片跳转到这里。 */
+/** 四处 2 秒回显的 id：本次结果与历史组各两个，互不干扰。 */
+const FLASH = {
+  copied: 'copied',
+  replaced: 'replaced',
+  historyCopied: 'history-copied',
+  historyReplaced: 'history-replaced',
+} as const
+
+/** 回显时长（06-ui §7）。 */
+const FLASH_MS = 2000
+
 const SETTINGS_PATH = '/settings'
 
 /** 替换未写回时的提示文案键。 */
@@ -108,13 +120,14 @@ export function Card(props: CardProps) {
   // 初始 id 与硬编码的 user 模式抢先发请求（03-data-model §2 的回退也就失效）。
   const [templatesSettled, setTemplatesSettled] = useState(false)
   const [templatesErrors, setTemplatesErrors] = useState<readonly TemplateLoadError[]>([])
-  const [copied, setCopied] = useState(false)
+  // 「已复制 / 已替换」回显：一个计时表按 id 管四处（本次结果与历史组各两个）。
+  const flash = useFlash(FLASH_MS)
+  const copied = flash.showing.has(FLASH.copied)
+  /** 按「前缀:组 id」取回显里的组 id；没有时返回 undefined。 */
+  const flashedId = (prefix: string, groupId: string): string | undefined =>
+    flash.showing.has(`${prefix}:${groupId}`) ? groupId : undefined
   // 替换未能写回时给出的原因：草稿已变化（用户取消确认）或写入本身失败。
   const [replaceNotice, setReplaceNotice] = useState<'changed' | 'failed' | null>(null)
-  /** 历史组替换的已替换回显：只回显刚被点的那一组，避免误读成「当前结果已替换」。 */
-  const [historyReplaced, setHistoryReplaced] = useState<string | null>(null)
-  /** 历史组复制的已复制回显：同一时刻只回显被点的那一组（计划 R2）。 */
-  const [historyCopied, setHistoryCopied] = useState<string | null>(null)
   const [stillGenerating, setStillGenerating] = useState(false)
   // 继续优化模态框：只存在于组件本地状态，确认时才生成 PendingRun（规格 03 §2）。
   const [iterateOpen, setIterateOpen] = useState(false)
@@ -148,9 +161,6 @@ export function Card(props: CardProps) {
   // 与 latest/phaseRef/closeRef 一致：用 ref 缓存最新值供事件回调读取，仓库
   // .oxlintrc.json 已把 react/refs 设为 off 并注明此写法有意为之。
   iterateOpenRef.current = iterateOpen
-  const copyTimerRef = useRef<number | undefined>(undefined)
-  const historyTimerRef = useRef<number | undefined>(undefined)
-  const historyCopyTimerRef = useRef<number | undefined>(undefined)
   const abortRef = useRef<AbortController | null>(null)
   const latest = useRef({ draft, draftRev })
   latest.current = { draft, draftRev }
@@ -326,14 +336,10 @@ export function Card(props: CardProps) {
     }
   }, [anchor])
 
-  /** 组件卸载时中止在途请求并清掉复制计时，覆盖所有关闭路径。 */
+  /** 组件卸载时中止在途请求，覆盖所有关闭路径（回显计时由 useFlash 自行清理）。 */
   useEffect(
     () => () => {
       abortRef.current?.abort()
-      if (copyTimerRef.current !== undefined) window.clearTimeout(copyTimerRef.current)
-      if (historyTimerRef.current !== undefined) window.clearTimeout(historyTimerRef.current)
-      if (historyCopyTimerRef.current !== undefined)
-        window.clearTimeout(historyCopyTimerRef.current)
     },
     [],
   )
@@ -462,16 +468,12 @@ export function Card(props: CardProps) {
     void startRef.current()
   }, [state.phase, templatesSettled])
 
-  /** 写剪贴板并把「已复制」回显保持 2 秒；text 为空时不写。 */
+  /** 写剪贴板并让「已复制」回显开始计时；text 为空时不写。 */
   const copyText = (text: string | undefined): void => {
     if (text === undefined) return
     void navigator.clipboard?.writeText(text).then(
-      () => {
-        setCopied(true)
-        window.clearTimeout(copyTimerRef.current)
-        copyTimerRef.current = window.setTimeout(() => setCopied(false), 2000)
-      },
-      () => setCopied(false),
+      () => flash.flash(FLASH.copied),
+      () => undefined,
     )
   }
 
@@ -825,7 +827,7 @@ export function Card(props: CardProps) {
             const ordinal = entry.ordinal
             const selected = entry.selectedId
             const selectedText = item.versions.find((each) => each.id === selected)?.text
-            const isReplaced = historyReplaced === item.id
+            const isReplaced = flashedId(FLASH.historyReplaced, item.id) !== undefined
             return (
               <div key={item.id} className="dsh-po-history" data-dsh-po-history-group="">
                 <div className="dsh-po-group-title" data-dsh-po-group-title="">
@@ -870,7 +872,11 @@ export function Card(props: CardProps) {
                       actions={[
                         {
                           kind: 'copy',
-                          label: t(historyCopied === item.id ? 'action.copied' : 'action.copy'),
+                          label: t(
+                            flashedId(FLASH.historyCopied, item.id) === undefined
+                              ? 'action.copy'
+                              : 'action.copied',
+                          ),
                           variant: canSetDraft ? 'secondary' : 'primary',
                           onClick: () => {
                             if (selectedText === undefined) return
@@ -878,19 +884,8 @@ export function Card(props: CardProps) {
                             if (written === undefined) return
                             // 仅成功回显：失败静默不改文案（计划 R3）。
                             void written.then(
-                              () => {
-                                setHistoryCopied(item.id)
-                                if (historyCopyTimerRef.current !== undefined) {
-                                  window.clearTimeout(historyCopyTimerRef.current)
-                                }
-                                historyCopyTimerRef.current = window.setTimeout(
-                                  () => setHistoryCopied(null),
-                                  2000,
-                                )
-                              },
-                              () => {
-                                // 复制失败不回显。
-                              },
+                              () => flash.flash(`${FLASH.historyCopied}:${item.id}`),
+                              () => undefined,
                             )
                           },
                         },
@@ -904,14 +899,7 @@ export function Card(props: CardProps) {
                                   if (selectedText === undefined) return
                                   setReplaceNotice(null)
                                   if (!writeBack(selectedText)) return
-                                  setHistoryReplaced(item.id)
-                                  if (historyTimerRef.current !== undefined) {
-                                    window.clearTimeout(historyTimerRef.current)
-                                  }
-                                  historyTimerRef.current = window.setTimeout(
-                                    () => setHistoryReplaced(null),
-                                    2000,
-                                  )
+                                  flash.flash(`${FLASH.historyReplaced}:${item.id}`)
                                 },
                               },
                             ]
