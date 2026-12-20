@@ -4,6 +4,22 @@
  *
  * 打开卡片即进入优化流程（首次打开模板列表就绪后自动开始），
  * 所以测试通过「首次打开自动建组」进入 DONE，而不是先点开始。
+ *
+ * ## 测试地图（新增用例前必读）
+ *
+ * 本文件的桩是**全局态**，用例之间会互相污染；单跑一个用例与整文件跑的差别经常来自这里。
+ *
+ * | 桩 / 助手 | 状态在哪 | 何时失效 | 什么时候要自己设 |
+ * | --- | --- | --- | --- |
+ * | `stubFetch(handler)` | `globalThis.fetch` | 永不自清，直到下一次 `stubFetch` | 每个需要优化请求的用例；`mountDone` 会重设它 |
+ * | `stubSequentialResults()` | 同上，按调用序号返回「结果 1/2/3…」 | 同上 | 用 `mountWithGroups` / `mountWithHistoryGroup` 前，要「结果 N」可预测时必须先调 |
+ * | `stubFirstThenHang()` / `stubFirstThenRelease()` | 同上 | 同上 | 需要「首组完成、新组运行中」的用例 |
+ * | `stubConfirm(answer)` | `dom.window.confirm` | 永不自清 | 草稿基线已变仍要替换成功（`true`）或断言取消（`false`）时 |
+ * | `stubClipboard()` | `globalThis.navigator.clipboard` | 由返回值 `restore()` 还原，放在 `try/finally` | 任何点「复制」的用例 |
+ * | `mount*` 挂载的 root | 模块级 `roots` 数组 | `afterEach` 统一 `unmount` | 用例内要提前卸载时 `roots.splice(0)` 后逐个 `unmount()` |
+ *
+ * `mountDone(draft)` 自带 `stubFetch`，会覆盖你事先设好的桩；要验证失败/中止分支请自己
+ * `stubFetch` 再 `mount`。`mountWithGroups` 与 `mountWithHistoryGroup` 都**不**替你设序贯桩。
  */
 
 import assert from 'node:assert/strict'
