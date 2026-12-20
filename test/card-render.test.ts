@@ -2336,7 +2336,7 @@ function regionHeadCells(head: Element): string[] {
   return [...head.children].map((child) => {
     if (child.hasAttribute('data-dsh-po-region-arrow')) return 'arrow'
     if (child.hasAttribute('data-dsh-po-region-title')) return 'title'
-    if (child.classList.contains('dsh-po-region-meta')) return 'meta'
+    if (child.hasAttribute('data-dsh-po-region-meta')) return 'meta'
     return 'other'
   })
 }
@@ -2383,7 +2383,7 @@ test('三区正文共用 .dsh-po-textbox；只有优化区结果框另带 .dsh-p
   await mountWithHistoryGroup()
   const original = document.querySelector('[data-dsh-po-original-text]')
   const result = document.querySelector('[data-dsh-po-opt-region] [data-dsh-po-result]')
-  const history = document.querySelector('.dsh-po-history [data-dsh-po-result]')
+  const history = document.querySelector('[data-dsh-po-history-group] [data-dsh-po-result]')
   for (const node of [original, result, history]) {
     assert.ok(node !== null, '三区都应渲染正文容器')
     assert.ok(node.classList.contains('dsh-po-textbox'), '正文容器都带 .dsh-po-textbox')
