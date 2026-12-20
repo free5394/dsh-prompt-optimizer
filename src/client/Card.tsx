@@ -32,6 +32,7 @@ import { ERROR_I18N_KEY } from '../shared/errors.ts'
 import { charCount } from '../shared/text.ts'
 import { ApiFailure, fetchTemplates, runOptimize } from './api.ts'
 import { resolveIterateTemplate, viewOf, type CardViewModel } from './card/card-view.ts'
+import { copyToClipboard } from './card/clipboard.ts'
 import { useFlash } from './card/use-flash.ts'
 import { computeLayout, type CardLayout } from './card-layout.ts'
 import { ResultActions, type ResultAction } from './ResultActions.tsx'
@@ -471,7 +472,7 @@ export function Card(props: CardProps) {
   /** 写剪贴板并让「已复制」回显开始计时；text 为空时不写。 */
   const copyText = (text: string | undefined): void => {
     if (text === undefined) return
-    void navigator.clipboard?.writeText(text).then(
+    void copyToClipboard(text)?.then(
       () => flash.flash(FLASH.copied),
       () => undefined,
     )
@@ -880,7 +881,7 @@ export function Card(props: CardProps) {
                           variant: canSetDraft ? 'secondary' : 'primary',
                           onClick: () => {
                             if (selectedText === undefined) return
-                            const written = navigator.clipboard?.writeText(selectedText)
+                            const written = copyToClipboard(selectedText)
                             if (written === undefined) return
                             // 仅成功回显：失败静默不改文案（计划 R3）。
                             void written.then(
