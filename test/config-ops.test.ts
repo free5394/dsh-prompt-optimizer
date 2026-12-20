@@ -67,6 +67,24 @@ describe('parseDraft', () => {
     assert.equal(cleared.value.modelOverride, null)
   })
 
+  it('推理等级留空表示跟随模型默认，产出 null', () => {
+    const parsed = parseDraft(
+      draftFromConfig(
+        config({ modelOverride: 'deepseek-official/deepseek-reasoner', reasoningEffort: 'high' }),
+      ),
+    )
+    assert.equal(parsed.ok, true)
+    if (!parsed.ok) return
+    assert.equal(parsed.value.reasoningEffort, 'high')
+    const cleared = parseDraft({
+      ...draftFromConfig(config({ reasoningEffort: 'high' })),
+      reasoningEffort: '  ',
+    })
+    assert.equal(cleared.ok, true)
+    if (!cleared.ok) return
+    assert.equal(cleared.value.reasoningEffort, null)
+  })
+
   it('数字越界报 invalidNumber 并带上字段与范围', () => {
     const result = parseDraft({ ...draftFromConfig(config()), maxInputChars: '200001' })
     assert.equal(result.ok, false)
@@ -141,6 +159,15 @@ describe('buildConfigOps', () => {
     const current = config({ modelOverride: 'deepseek-official/deepseek-chat' })
     const ops = buildConfigOps(current, { ...current, modelOverride: null })
     assert.deepEqual(ops, [{ op: 'unset', path: ['modelOverride'] }])
+  })
+
+  it('推理等级从有到无时发 unset，缺省 undefined 时不发', () => {
+    const current = config({ reasoningEffort: 'high' })
+    assert.deepEqual(buildConfigOps(current, { ...current, reasoningEffort: null }), [
+      { op: 'unset', path: ['reasoningEffort'] },
+    ])
+    const missing = { ...config(), reasoningEffort: undefined }
+    assert.deepEqual(buildConfigOps(missing, { ...config(), reasoningEffort: null }), [])
   })
 
   it('值与当前一致时不产生操作', () => {

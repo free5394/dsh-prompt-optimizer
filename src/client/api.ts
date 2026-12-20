@@ -8,6 +8,7 @@
 import type {
   ApiErrorBody,
   ErrorCode,
+  ModelsResponse,
   OptimizeRequestBody,
   OptimizeResultBody,
   SseDone,
@@ -15,7 +16,7 @@ import type {
   SseStart,
   TemplatesResponse,
 } from '../shared/api.ts'
-import { OPTIMIZE_PATH, TEMPLATES_PATH } from '../shared/api.ts'
+import { MODELS_PATH, OPTIMIZE_PATH, TEMPLATES_PATH } from '../shared/api.ts'
 import { codeForStatus, ERROR_RETRYABLE, isErrorCode } from '../shared/errors.ts'
 import { SseParseError, SseParser } from '../shared/sse.ts'
 
@@ -47,6 +48,17 @@ export async function fetchTemplates(signal?: AbortSignal): Promise<TemplatesRes
   })
   if (!response.ok) throw await toFailure(response)
   return (await response.json()) as TemplatesResponse
+}
+
+/** 拉取模型与推理等级清单。 */
+export async function fetchModels(signal?: AbortSignal): Promise<ModelsResponse> {
+  const response = await fetch(MODELS_PATH, {
+    credentials: 'same-origin',
+    headers: { 'accept-language': acceptLanguage() },
+    signal,
+  })
+  if (!response.ok) throw await toFailure(response)
+  return (await response.json()) as ModelsResponse
 }
 
 /** 流式优化回调。 */

@@ -16,6 +16,9 @@ export const OPTIMIZE_PATH = `${ROUTE_BASE}/optimize`
 /** `POST`：幂等重扫用户模板目录。 */
 export const RELOAD_PATH = `${ROUTE_BASE}/reload`
 
+/** `GET`：provider / 模型 / 推理等级清单，供设置页下拉使用。 */
+export const MODELS_PATH = `${ROUTE_BASE}/models`
+
 /** 请求体上限（256 KiB）。 */
 export const MAX_BODY_BYTES = 256 * 1024
 
@@ -93,6 +96,49 @@ export interface ModelRoute {
   readonly model: string
 }
 
+/** 会话模型选择：浏览器侧透传的当前会话选择，可带推理等级。 */
+export interface SessionModel extends ModelRoute {
+  readonly reasoningEffort?: string
+}
+
+/** 模型支持的一档推理等级。 */
+export interface ModelEffort {
+  readonly id: string
+  readonly name: string
+}
+
+/** 模型的推理等级信息；宿主未声明时 `efforts` 为空数组。 */
+export interface ModelReasoning {
+  readonly efforts: readonly ModelEffort[]
+  readonly defaultEffort?: string
+}
+
+/** `GET /models` 里的单条模型。 */
+export interface ModelInfo {
+  readonly id: string
+  readonly name: string
+  readonly reasoning: ModelReasoning
+}
+
+/** `GET /models` 里的单个 provider 及其模型。 */
+export interface ProviderModels {
+  readonly id: string
+  readonly name: string
+  readonly models: readonly ModelInfo[]
+}
+
+/** 模型清单读取期的单条失败；不阻断其余条目返回。 */
+export interface ModelFailure {
+  readonly id: string
+  readonly message: string
+}
+
+/** `GET /models` 响应体。 */
+export interface ModelsResponse {
+  readonly providers: readonly ProviderModels[]
+  readonly failures: readonly ModelFailure[]
+}
+
 /** `POST /optimize` 请求体。 `templateId` 与 `direction` 缺省时省略字段。 */
 export interface OptimizeRequestBody {
   readonly prompt: string
@@ -100,6 +146,10 @@ export interface OptimizeRequestBody {
   readonly templateId?: string
   readonly direction?: string
   readonly stream?: boolean
+  /** 配置模型时使用的推理等级；仅在使用配置模型时下发。 */
+  readonly reasoningEffort?: string
+  /** 当前会话的模型选择；跟随会话默认时由浏览器侧透传。 */
+  readonly sessionModel?: SessionModel
 }
 
 /** `POST /optimize` 的非流式响应体。 */

@@ -3,7 +3,7 @@
  *
  * 承担五件事：
  * 1. 提供 6 项配置的 schemastery 描述，让宿主设置页能渲染并持久化默认值；
- * 2. 注册 `GET /templates`、`POST /reload`、`POST /optimize` 三条业务路由；
+ * 2. 注册 `GET /templates`、`GET /models`、`POST /reload`、`POST /optimize` 四条业务路由；
  * 3. 保留 issue #1 的两条只读契约探针路由；
  * 4. 注册模型工具 `optimize_prompt`，与 `/optimize` 共用一条优化管线；
  * 5. 把宿主的 `llm` / `agentDefaultModel` / `connection` 服务适配成工具与探针依赖。
@@ -16,7 +16,7 @@
 import { readFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
-import { OPTIMIZE_PATH, RELOAD_PATH, TEMPLATES_PATH } from './shared/api.ts'
+import { MODELS_PATH, OPTIMIZE_PATH, RELOAD_PATH, TEMPLATES_PATH } from './shared/api.ts'
 /**
  * 宿主 Cordis 上下文的最小面。
  *
@@ -41,6 +41,7 @@ import type { AgentDefaultModelLike, LlmLike } from './server/host.ts'
 import { Config, readConfig } from './server/confige-schema.ts'
 import { probeHandler, readService, streamHandler } from './server/prober-wiring.ts'
 import {
+  modelsHandler,
   optimizeHandler,
   reloadHandler,
   templatesHandler,
@@ -123,6 +124,7 @@ export function apply(ctx: HostContext, config?: unknown): void {
     { path: PROBE_PATH, handler: probeHandler(ctx) },
     { path: PROBE_STREAM_PATH, handler: streamHandler() },
     { path: TEMPLATES_PATH, handler: templatesHandler(deps) },
+    { path: MODELS_PATH, handler: modelsHandler(deps) },
     { path: RELOAD_PATH, handler: reloadHandler(deps) },
     { path: OPTIMIZE_PATH, handler: optimizeHandler(deps) },
   ]

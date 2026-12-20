@@ -6,7 +6,7 @@
 
 import { randomBytes } from 'node:crypto'
 
-import type { ErrorCode, ModelRoute, OptimizeMode } from '../shared/api.ts'
+import type { ErrorCode, ModelRoute, OptimizeMode, SessionModel } from '../shared/api.ts'
 import { MAX_DIRECTION_CHARS, MAX_RENDERED_BYTES, OPTIMIZE_MODES } from '../shared/api.ts'
 import type { PromptOptimizerConfig } from '../shared/config.ts'
 import { charCount } from '../shared/text.ts'
@@ -20,6 +20,8 @@ export interface CheckedRequest {
   readonly templateId?: string
   readonly direction: string
   readonly stream: boolean
+  readonly reasoningEffort?: string
+  readonly sessionModel?: SessionModel
 }
 
 /** 校验结果。 */
@@ -71,14 +73,43 @@ export function checkOptimizeBody(input: unknown, maxInputChars: number): Reques
   if (stream !== undefined && typeof stream !== 'boolean') {
     return bad('stream 必须是布尔值')
   }
+  const reasoningEffort = body.reasoningEffort
+  if (
+    reasoningEffort !== undefined &&
+    (typeof reasoningEffort !== 'string' || reasoningEffort.length === 0)
+  ) {
+    return bad('reasoningEffort 必须是非空字符串')
+  }
+  const sessionModel = parseSessionModel(body.sessionModel)
+  if (sessionModel === null) {
+    return bad('sessionModel 必须是含非空 provider / model 的对象')
+  }
   const value: CheckedRequest = {
     prompt,
     mode,
     direction: directionText,
     stream: stream ?? true,
     ...(typeof templateId === 'string' ? { templateId } : {}),
+    ...(typeof reasoningEffort === 'string' ? { reasoningEffort } : {}),
+    ...(sessionModel === undefined ? {} : { sessionModel }),
   }
   return { ok: true, value }
+}
+
+/** 解析请求体里的 `sessionModel`；缺省返回 undefined，形状非法返回 null。 */
+function parseSessionModel(value: unknown): SessionModel | undefined | null {
+  if (value === undefined) return undefined
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null
+  const body = value as Record<string, unknown>
+  if (typeof body.provider !== 'string' || body.provider.length === 0) return null
+  if (typeof body.model !== 'string' || body.model.length === 0) return null
+  const effort = body.reasoningEffort
+  if (effort !== undefined && (typeof effort !== 'string' || effort.length === 0)) return null
+  return {
+    provider: body.provider,
+    model: body.model,
+    ...(typeof effort === 'string' ? { reasoningEffort: effort } : {}),
+  }
 }
 
 /** 解析 `provider/model` 形式的模型覆盖；非法返回 undefined。 */
@@ -89,13 +120,37 @@ export function parseModelOverride(value: unknown): ModelRoute | undefined {
   return { provider: value.slice(0, at), model: value.slice(at + 1) }
 }
 
-/** 决定本次请求用的模型路由；配置了覆盖时只认覆盖，非法覆盖视为无可用模型。 */
+/**
+ * 决定本次请求用的模型路由。
+ *
+ * 优先级：配置覆盖 → 透传的会话模型 → 宿主默认模型。配置了覆盖时只认覆盖，
+ * 非法覆盖视为无可用模型，不回退。
+ */
 export function resolveModelRoute(
   config: PromptOptimizerConfig,
-  selection: ModelRoute | undefined,
+  sessionModel: SessionModel | undefined,
+  fallback: ModelRoute | undefined,
 ): ModelRoute | undefined {
-  if (config.modelOverride === null) return selection
-  return parseModelOverride(config.modelOverride)
+  if (config.modelOverride !== null) return parseModelOverride(config.modelOverride)
+  if (sessionModel !== undefined)
+    return { provider: sessionModel.provider, model: sessionModel.model }
+  return fallback
+}
+
+/**
+ * 决定本次请求用的推理等级。
+ *
+ * 使用配置模型时取请求体下发的等级，缺省用配置里的等级；跟随会话默认时取
+ * 会话选择里的等级，缺失回落到宿主默认模型的等级。
+ */
+export function resolveReasoningEffort(
+  config: PromptOptimizerConfig,
+  requested: string | undefined,
+  sessionModel: SessionModel | undefined,
+  fallback: SessionModel | undefined,
+): string | undefined {
+  if (config.modelOverride !== null) return requested ?? config.reasoningEffort ?? undefined
+  return sessionModel?.reasoningEffort ?? fallback?.reasoningEffort
 }
 
 /** 渲染结果或长度检查失败。 */

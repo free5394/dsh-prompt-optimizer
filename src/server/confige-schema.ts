@@ -1,7 +1,7 @@
 /**
  * 插件配置的 schemastery 描述与读取。
  *
- * 五项配置的形状与默认值来自 `shared/config.ts`；宿主按 `Config` 导出渲染设置页并
+ * 六项配置的形状与默认值来自 `shared/config.ts`；宿主按 `Config` 导出渲染设置页并
  * 持久化。`volatile()` 字段在 Cordis 中是带 `get()` 的实时包装，读取时逐层拆到标量。
  */
 
@@ -17,7 +17,7 @@ function describe<T>(schema: Schemastery<any, T, any>, defaultValue: T, descript
   return schema.default(defaultValue).description(description).volatile()
 }
 
-/** 五项配置的 schemastery 描述；默认值来自共享常量。 */
+/** 六项配置的 schemastery 描述；默认值来自共享常量。 */
 export const Config = z.object({
   defaultTemplateId: describe(
     z.string(),
@@ -35,6 +35,11 @@ export const Config = z.object({
     z.union([z.string(), z.const(null)]),
     CONFIG_DEFAULTS.modelOverride,
     '固定模型选择；null 表示跟随 agentDefaultModel',
+  ),
+  reasoningEffort: describe(
+    z.union([z.string(), z.const(null)]),
+    CONFIG_DEFAULTS.reasoningEffort,
+    '推理等级；null 表示跟随模型默认',
   ),
 })
 

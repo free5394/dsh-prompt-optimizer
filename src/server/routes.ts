@@ -1,5 +1,5 @@
 /**
- * HTTP 路由层：`GET /templates`、`POST /reload`、`POST /optimize`。
+ * HTTP 路由层：`GET /templates`、`GET /models`、`POST /reload`、`POST /optimize`。
  *
  * 只做与 socket 相关的事，业务判断都在 `optimize.ts` 与 `templates.ts` 里，
  * 便于脱离 HTTP 单测；SSE 的帧形、心跳与背压搬到 `sse-writer.ts`。
@@ -7,10 +7,19 @@
 
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
-import type { ApiErrorBody, ErrorCode, ReloadResponse, TemplatesResponse } from '../shared/api.ts'
+import type {
+  ApiErrorBody,
+  ErrorCode,
+  ModelFailure,
+  ModelInfo,
+  ModelsResponse,
+  ProviderModels,
+  ReloadResponse,
+  TemplatesResponse,
+} from '../shared/api.ts'
 import { MAX_BODY_BYTES } from '../shared/api.ts'
 import { ERROR_STATUS, messageOf } from '../shared/errors.ts'
-import type { LlmStreamChunk } from './host.ts'
+import type { LlmLike, LlmModelInfo, LlmStreamChunk } from './host.ts'
 import { canRespond, sendJson } from './http.ts'
 import { checkOptimizeBody, createRequestId } from './optimize.ts'
 import { collectCompletion, prepareOptimize, type OptimizeDeps } from './pipeline.ts'
@@ -25,6 +34,18 @@ export interface RouteDeps extends OptimizeDeps {
 
 /** `/optimize` 只接受 JSON 请求体（`04-api.md` §1；也是 CSRF 约束之一）。 */
 const JSON_CONTENT_TYPE = /^application\/json\b/i
+
+/** 模型清单缓存有效期（毫秒）。 */
+const MODELS_CACHE_TTL_MS = 60_000
+
+/** 进程内模型清单缓存；按 `llm` 句柄身份失效，句柄更换即重读。 */
+let modelsCache:
+  { readonly llm: LlmLike; readonly at: number; readonly body: ModelsResponse } | undefined
+
+/** 清空模型清单缓存。 */
+export function clearModelsCache(): void {
+  modelsCache = undefined
+}
 
 /**
  * 统一错误响应；状态码默认取自共享码表。
@@ -114,6 +135,106 @@ export function reloadHandler(deps: RouteDeps) {
   }
 }
 
+/** `GET /models`：provider / 模型 / 推理等级清单；失败一律 200 + 空清单。 */
+export function modelsHandler(deps: RouteDeps) {
+  return (req: IncomingMessage, res: ServerResponse): void => {
+    if (preflight(req, res, 'GET')) return
+    void collectModels(deps).then((body) => {
+      if (!canRespond(res)) return
+      sendJson(res, 200, body)
+    })
+  }
+}
+
+/** 取模型清单：命中缓存直接返回，否则读一次宿主并写缓存。 */
+async function collectModels(deps: RouteDeps): Promise<ModelsResponse> {
+  const llm = deps.llm()
+  if (llm === undefined) {
+    return { providers: [], failures: [{ id: 'llm', message: '宿主没有可用的 llm 服务' }] }
+  }
+  const cached = modelsCache
+  if (cached !== undefined && cached.llm === llm && Date.now() - cached.at < MODELS_CACHE_TTL_MS) {
+    return cached.body
+  }
+  const body = await readModels(llm, deps)
+  modelsCache = { llm, at: Date.now(), body }
+  return body
+}
+
+/** 读宿主模型清单；宿主缺接口时退回默认模型单条，逐条失败只记 failures。 */
+async function readModels(llm: LlmLike, deps: RouteDeps): Promise<ModelsResponse> {
+  const failures: ModelFailure[] = []
+  if (llm.listProviders === undefined || llm.listModels === undefined) {
+    const selection = deps.defaultModel()?.currentSelection()
+    if (selection === undefined) {
+      return {
+        providers: [],
+        failures: [{ id: 'listProviders', message: '宿主未提供模型清单接口' }],
+      }
+    }
+    return {
+      providers: [
+        {
+          id: selection.provider,
+          name: selection.provider,
+          models: [{ id: selection.model, name: selection.model, reasoning: { efforts: [] } }],
+        },
+      ],
+      failures,
+    }
+  }
+  let providers
+  try {
+    providers = llm.listProviders()
+  } catch (error) {
+    return { providers: [], failures: [{ id: 'listProviders', message: messageOf(error) }] }
+  }
+  const out: ProviderModels[] = []
+  for (const provider of providers) {
+    let models: readonly LlmModelInfo[]
+    try {
+      models = await llm.listModels(provider.id)
+    } catch (error) {
+      failures.push({ id: provider.id, message: messageOf(error) })
+      continue
+    }
+    const entries: ModelInfo[] = []
+    for (const model of models) entries.push(await readModelInfo(llm, provider.id, model, failures))
+    out.push({ id: provider.id, name: provider.name, models: entries })
+  }
+  return { providers: out, failures }
+}
+
+/** 读单条模型的推理等级；失败时保留模型并记一条 failure。 */
+async function readModelInfo(
+  llm: LlmLike,
+  providerId: string,
+  model: LlmModelInfo,
+  failures: ModelFailure[],
+): Promise<ModelInfo> {
+  const base = { id: model.id, name: model.name }
+  if (llm.resolveModelInfo === undefined) return { ...base, reasoning: { efforts: [] } }
+  try {
+    const info = await llm.resolveModelInfo(providerId, model.id)
+    const reasoning = info.reasoning
+    return {
+      ...base,
+      reasoning: {
+        efforts: (reasoning?.efforts ?? []).map((effort) => ({
+          id: effort.id,
+          name: effort.name,
+        })),
+        ...(reasoning?.defaultEffort === undefined
+          ? {}
+          : { defaultEffort: reasoning.defaultEffort }),
+      },
+    }
+  } catch (error) {
+    failures.push({ id: `${providerId}/${model.id}`, message: messageOf(error) })
+    return { ...base, reasoning: { efforts: [] } }
+  }
+}
+
 /** `POST /optimize`。 */
 export function optimizeHandler(deps: RouteDeps) {
   return (req: IncomingMessage, res: ServerResponse): void => {
@@ -175,12 +296,13 @@ async function handleOptimize(
     config,
     request,
     pickLanguage(req.headers['accept-language']),
+    'http',
   )
   if (!prepared.ok) {
     return fail(prepared.code, prepared.message)
   }
   requestId = prepared.requestId
-  const { templateId, route, llm } = prepared
+  const { templateId, route, llm, reasoningEffort } = prepared
 
   const controller = new AbortController()
   let finished = false
@@ -196,6 +318,7 @@ async function handleOptimize(
     chunks = llm.stream({
       provider: route.provider,
       model: route.model,
+      ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
       messages: prepared.messages,
       system: prepared.system,
       signal: controller.signal,

@@ -17,11 +17,12 @@
 | `maxInputChars`     | `number`         | `20000`                               | `1000–200000` 的整数                                                                                                                                                                                                                                                                                                                                                                                                     | 每次请求前          | NFR-03   |
 | `stream`            | `boolean`        | `true`                                | —                                                                                                                                                                                                                                                                                                                                                                                                                        | 每次请求时          | FR-14    |
 | `modelOverride`     | `string \| null` | `null`                                | 形如 `provider/model`；`null` 表示使用会话默认模型                                                                                                                                                                                                                                                                                                                                                                       | 每次请求时          | FR-24    |
+| `reasoningEffort`   | `string \| null` | `null`                                | 推理等级 id，取值来自所选模型 `resolveModelInfo` 返回的推理等级列表；`null` 表示跟随模型默认。仅在指定具体模型（`modelOverride` 非空）时生效                                                                                                                                                                                                                                                                             | 每次请求时          | FR-24    |
 
 **校验规则**：
 
 - 数值越界由 schemastery 在保存时拒绝，并在设置页显示范围提示。
-- 配置共 5 项；旧配置中残留的 `countdownSeconds` 被忽略且不报错，不做迁移。
+- 配置共 6 项；旧配置中残留的 `countdownSeconds` 被忽略且不报错，不做迁移。
 - 卡片内不提供任何配置修改入口（D-11）。
 
 ## 2. 客户端卡片状态模型（仅说明）

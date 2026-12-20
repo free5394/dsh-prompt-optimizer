@@ -243,6 +243,81 @@ describe('POST /optimize', () => {
     assert.equal((JSON.parse(res.body()) as { code: string }).code, 'E_NO_MODEL')
   })
 
+  it('配置模型与请求体的推理等级一起下发到 llm.stream', async () => {
+    let seen: { provider: string; model: string; reasoningEffort?: string } | undefined
+    const llm = {
+      stream: (options: { provider: string; model: string; reasoningEffort?: string }) => {
+        seen = options
+        return streamOf([
+          { type: 'text-delta', text: 'ok' },
+          { type: 'finish', reason: { kind: 'stop' } },
+        ])
+      },
+      resolveModelInfo: async () => ({
+        reasoning: {
+          efforts: [
+            { id: 'low', name: '低' },
+            { id: 'high', name: '高' },
+          ],
+        },
+      }),
+    }
+    const res = await post(
+      optimizeHandler(
+        deps({
+          llm: () => llm,
+          config: () => ({ ...CONFIG, modelOverride: 'foo/bar', reasoningEffort: 'high' }),
+        }),
+      ),
+      { prompt: '你好', mode: 'user', stream: false, reasoningEffort: 'low' },
+    )
+    assert.equal(res.statusCode, 200)
+    assert.equal(seen?.provider, 'foo')
+    assert.equal(seen?.model, 'bar')
+    assert.equal(seen?.reasoningEffort, 'low')
+  })
+
+  it('配置模型不支持的推理等级返回 E_NO_MODEL', async () => {
+    const llm = {
+      stream: () => streamOf([]),
+      resolveModelInfo: async () => ({ reasoning: { efforts: [{ id: 'low', name: '低' }] } }),
+    }
+    const res = await post(
+      optimizeHandler(
+        deps({
+          llm: () => llm,
+          config: () => ({ ...CONFIG, modelOverride: 'foo/bar', reasoningEffort: 'bogus' }),
+        }),
+      ),
+      { prompt: '你好', mode: 'user', stream: false },
+    )
+    assert.equal(res.statusCode, 409)
+    assert.equal((JSON.parse(res.body()) as { code: string }).code, 'E_NO_MODEL')
+  })
+
+  it('跟随会话默认时用 sessionModel 及其推理等级', async () => {
+    let seen: { provider: string; model: string; reasoningEffort?: string } | undefined
+    const llm = {
+      stream: (options: { provider: string; model: string; reasoningEffort?: string }) => {
+        seen = options
+        return streamOf([
+          { type: 'text-delta', text: 'ok' },
+          { type: 'finish', reason: { kind: 'stop' } },
+        ])
+      },
+    }
+    const res = await post(optimizeHandler(deps({ llm: () => llm })), {
+      prompt: '你好',
+      mode: 'user',
+      stream: false,
+      sessionModel: { provider: 'session-p', model: 'session-m', reasoningEffort: 'medium' },
+    })
+    assert.equal(res.statusCode, 200)
+    assert.equal(seen?.provider, 'session-p')
+    assert.equal(seen?.model, 'session-m')
+    assert.equal(seen?.reasoningEffort, 'medium')
+  })
+
   it('流式返回 start/delta/done，done.text 为完整结果', async () => {
     const llm = {
       stream: () =>

@@ -17,10 +17,14 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { Simulate } from 'react-dom/test-utils'
 
-import { ConfigForm, type TemplateListProvider } from '../src/client/ConfigForm.tsx'
+import {
+  ConfigForm,
+  type ModelListProvider,
+  type TemplateListProvider,
+} from '../src/client/ConfigForm.tsx'
 import { fallbackTranslate } from '../src/client/locale.ts'
 import type { ConfigFormHandle, ConfigFormSnapshot } from '../src/client/types.ts'
-import type { TemplateSummary } from '../src/shared/api.ts'
+import type { ModelsResponse, TemplateSummary } from '../src/shared/api.ts'
 import { CONFIG_DEFAULTS, type PromptOptimizerConfig } from '../src/shared/config.ts'
 
 Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true)
@@ -114,7 +118,47 @@ const TEMPLATES: readonly TemplateSummary[] = [
   tpl('iterate-general', '通用迭代', 'Iterate', 'iterate', true),
 ]
 
-async function mount(form: FakeForm, options: { readonly templates?: TemplateListProvider } = {}) {
+/** 固定模型清单：按 provider 分组，reasoner 带两个推理等级，chat 没有等级。 */
+const MODELS: ModelsResponse = {
+  providers: [
+    {
+      id: 'deepseek-official',
+      name: 'DeepSeek',
+      models: [
+        {
+          id: 'deepseek-chat',
+          name: 'DeepSeek Chat',
+          reasoning: { efforts: [] },
+        },
+        {
+          id: 'deepseek-reasoner',
+          name: 'DeepSeek Reasoner',
+          reasoning: {
+            efforts: [
+              { id: 'low', name: 'Low' },
+              { id: 'high', name: 'High' },
+            ],
+            defaultEffort: 'high',
+          },
+        },
+      ],
+    },
+    {
+      id: 'magpie',
+      name: 'Magpie',
+      models: [{ id: 'auto', name: 'Auto', reasoning: { efforts: [] } }],
+    },
+  ],
+  failures: [],
+}
+
+interface MountOptions {
+  readonly templates?: TemplateListProvider
+  readonly models?: ModelListProvider
+  readonly currentModel?: () => string | undefined
+}
+
+async function mount(form: FakeForm, options: MountOptions = {}) {
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
@@ -125,6 +169,8 @@ async function mount(form: FakeForm, options: { readonly templates?: TemplateLis
         form,
         t: fallbackTranslate,
         templates: options.templates ?? (async () => TEMPLATES),
+        models: options.models ?? (async () => MODELS),
+        currentModel: options.currentModel,
       }),
     )
   })
@@ -195,12 +241,19 @@ test('加载中显示加载提示', async () => {
   assert.equal(container.textContent, fallbackTranslate('config.loading'))
 })
 
-test('就绪时渲染全部 5 个字段并带当前值', async () => {
+test('就绪时渲染全部 6 个字段并带当前值', async () => {
   const form = new FakeForm({
     value: { ...BASE, maxInputChars: 25_000 },
   })
   const container = await mount(form)
-  const keys = ['defaultTemplateId', 'templateDir', 'maxInputChars', 'stream', 'modelOverride']
+  const keys = [
+    'defaultTemplateId',
+    'templateDir',
+    'maxInputChars',
+    'stream',
+    'modelOverride',
+    'reasoningEffort',
+  ]
   for (const key of keys) {
     assert.ok(container.querySelector(`#dsh-po-config-${key}`) !== null, `缺少字段 ${key}`)
   }
@@ -211,8 +264,8 @@ test('就绪时渲染全部 5 个字段并带当前值', async () => {
   )
   assert.equal(
     container.querySelectorAll('.dsh-po-config__field').length,
-    5,
-    '设置页只渲染 5 个字段',
+    6,
+    '设置页只渲染 6 个字段',
   )
   assert.equal(input(container, 'maxInputChars').value, '25000')
   assert.equal(input(container, 'maxInputChars').getAttribute('min'), '1000')
@@ -328,7 +381,10 @@ test('数字清空时按必填拒绝', async () => {
 })
 
 test('模型写法不合法时拒绝保存', async () => {
-  const { form, container } = await mountForm()
+  const form = new FakeForm()
+  const container = await mount(form, {
+    models: async () => ({ providers: [], failures: [] }),
+  })
   await act(async () => type(container, 'modelOverride', 'no-slash'))
   await click(saveButton(container))
   assert.equal(form.calls.length, 0)
@@ -336,6 +392,143 @@ test('模型写法不合法时拒绝保存', async () => {
     container.querySelector('.dsh-po-config__error')?.textContent,
     fallbackTranslate('config.invalidModel'),
   )
+})
+
+test('模型下拉首项跟随主会话默认并显示当前模型，等级置灰', async () => {
+  const form = new FakeForm()
+  const container = await mount(form, {
+    currentModel: () => 'deepseek-official/deepseek-chat',
+  })
+  const model = select(container, 'modelOverride')
+  assert.equal(model.value, '', '默认选中跟随主会话默认')
+  assert.equal(
+    model.querySelector('option')?.textContent,
+    '跟随主会话默认（当前：deepseek-official/deepseek-chat）',
+  )
+  const groups = [...model.querySelectorAll('optgroup')]
+  assert.deepEqual(
+    groups.map((group) => group.getAttribute('label')),
+    ['DeepSeek', 'Magpie'],
+    '按 provider 分组',
+  )
+  assert.deepEqual(
+    [...model.querySelectorAll('option')].map((option) => option.value),
+    ['', 'deepseek-official/deepseek-chat', 'deepseek-official/deepseek-reasoner', 'magpie/auto'],
+    '选项值统一为 provider/model',
+  )
+  const effort = select(container, 'reasoningEffort')
+  assert.equal(effort.disabled, true, '未指定具体模型时等级置灰')
+  assert.equal(effort.value, '')
+  assert.equal(effort.querySelector('option')?.textContent, '模型默认')
+})
+
+test('模型与等级同排一格，等级紧跟模型', async () => {
+  const { container } = await mountForm()
+  const row = container.querySelector('.dsh-po-config__model-row')
+  assert.ok(row !== null, '模型与等级应同在一个模型行容器里')
+  assert.equal(row.querySelectorAll('.dsh-po-config__field').length, 2, '模型行包含模型与等级两格')
+  const controls = [...row.querySelectorAll('select')].map((element) => element.id)
+  assert.deepEqual(
+    controls,
+    ['dsh-po-config-modelOverride', 'dsh-po-config-reasoningEffort'],
+    '等级控件紧随模型控件',
+  )
+})
+
+test('选模型与等级后保存 provider/model 与 reasoningEffort', async () => {
+  const { form, container } = await mountForm()
+  const model = select(container, 'modelOverride')
+  await act(async () => {
+    Simulate.change(model, { target: { value: 'deepseek-official/deepseek-reasoner' } } as never)
+  })
+  const effort = select(container, 'reasoningEffort')
+  assert.equal(effort.disabled, false, '选中带等级的模型后等级可选')
+  assert.deepEqual(
+    [...effort.querySelectorAll('option')].map((option) => option.value),
+    ['', 'low', 'high'],
+    '等级选项来自该模型 reasoning.efforts',
+  )
+  await act(async () => {
+    Simulate.change(effort, { target: { value: 'high' } } as never)
+  })
+  await click(saveButton(container))
+  assert.equal(form.calls.length, 1)
+  assert.deepEqual(form.calls[0]?.ops, [
+    { op: 'set', path: ['modelOverride'], value: 'deepseek-official/deepseek-reasoner' },
+    { op: 'set', path: ['reasoningEffort'], value: 'high' },
+  ])
+})
+
+test('切回跟随主会话默认后清空等级并禁用等级控件', async () => {
+  const form = new FakeForm({
+    value: {
+      ...BASE,
+      modelOverride: 'deepseek-official/deepseek-reasoner',
+      reasoningEffort: 'high',
+    },
+  })
+  const container = await mount(form)
+  const model = select(container, 'modelOverride')
+  assert.equal(model.value, 'deepseek-official/deepseek-reasoner')
+  assert.equal(select(container, 'reasoningEffort').value, 'high')
+  await act(async () => {
+    Simulate.change(model, { target: { value: '' } } as never)
+  })
+  const effort = select(container, 'reasoningEffort')
+  assert.equal(effort.disabled, true)
+  assert.equal(effort.value, '')
+  await click(saveButton(container))
+  assert.equal(form.calls.length, 1)
+  assert.deepEqual(form.calls[0]?.ops, [
+    { op: 'unset', path: ['modelOverride'] },
+    { op: 'unset', path: ['reasoningEffort'] },
+  ])
+})
+
+test('切到没有等级的模型时清掉原等级并提示不可用', async () => {
+  const form = new FakeForm({
+    value: {
+      ...BASE,
+      modelOverride: 'deepseek-official/deepseek-reasoner',
+      reasoningEffort: 'high',
+    },
+  })
+  const container = await mount(form)
+  const model = select(container, 'modelOverride')
+  await act(async () => {
+    Simulate.change(model, { target: { value: 'deepseek-official/deepseek-chat' } } as never)
+  })
+  const effort = select(container, 'reasoningEffort')
+  assert.equal(effort.disabled, true, '该模型没有等级时置灰')
+  assert.equal(effort.value, '', '新模型不支持的等级应被清掉')
+  assert.ok(
+    container.textContent?.includes(fallbackTranslate('config.effort.unavailable')) === true,
+    '字段说明提示该模型没有可选等级',
+  )
+})
+
+test('模型清单加载中显示禁用下拉', async () => {
+  const form = new FakeForm()
+  const container = await mount(form, { models: () => new Promise<ModelsResponse>(() => {}) })
+  const model = container.querySelector<HTMLSelectElement>('#dsh-po-config-modelOverride')
+  assert.ok(model !== null && model.tagName === 'SELECT', '加载中应是下拉而不是文本框')
+  assert.equal(model.disabled, true)
+  assert.equal(model.querySelector('option')?.textContent, '正在加载模型清单…')
+  assert.equal(container.querySelector('#dsh-po-config-reasoningEffort'), null, '加载中不显示等级')
+})
+
+test('模型清单为空时降级文本框并隐藏等级控件', async () => {
+  const form = new FakeForm()
+  const container = await mount(form, {
+    models: async () => ({ providers: [], failures: [{ id: 'listProviders', message: '无' }] }),
+  })
+  const model = input(container, 'modelOverride')
+  assert.equal(model.disabled, false)
+  assert.ok(
+    container.textContent?.includes(fallbackTranslate('config.modelUnavailable')) === true,
+    '降级说明可见',
+  )
+  assert.equal(container.querySelector('#dsh-po-config-reasoningEffort'), null, '降级时隐藏等级')
 })
 
 test('没有改动时不发写操作但提示已保存', async () => {

@@ -8,7 +8,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
 
-import { checkOptimizeBody, parseModelOverride, resolveModelRoute } from '../src/server/optimize.ts'
+import {
+  checkOptimizeBody,
+  parseModelOverride,
+  resolveModelRoute,
+  resolveReasoningEffort,
+} from '../src/server/optimize.ts'
 import { buildPrompt } from '../src/server/optimize.ts'
 import { createTemplateLibrary } from '../src/server/template-library.ts'
 import { pickLanguage } from '../src/server/templates.ts'
@@ -86,6 +91,50 @@ describe('checkOptimizeBody', () => {
     assert.equal(result.ok, false)
     if (!result.ok) assert.equal(result.code, 'E_BAD_REQUEST')
   })
+
+  it('接受合法的 reasoningEffort 与 sessionModel', () => {
+    const result = checkOptimizeBody(
+      {
+        prompt: 'a',
+        mode: 'user',
+        reasoningEffort: 'high',
+        sessionModel: { provider: 'p', model: 'm', reasoningEffort: 'low' },
+      },
+      20000,
+    )
+    assert.equal(result.ok, true)
+    if (result.ok) {
+      assert.equal(result.value.reasoningEffort, 'high')
+      assert.deepEqual(result.value.sessionModel, {
+        provider: 'p',
+        model: 'm',
+        reasoningEffort: 'low',
+      })
+    }
+  })
+
+  it('拒绝非法的 reasoningEffort 与 sessionModel', () => {
+    const badEfforts = [
+      { prompt: 'a', mode: 'user', reasoningEffort: '' },
+      { prompt: 'a', mode: 'user', reasoningEffort: 3 },
+    ]
+    for (const body of badEfforts) {
+      const result = checkOptimizeBody(body, 20000)
+      assert.equal(result.ok, false)
+      if (!result.ok) assert.equal(result.code, 'E_BAD_REQUEST')
+    }
+    const badModels = [
+      { provider: 'p' },
+      { provider: '', model: 'm' },
+      { provider: 'p', model: 'm', reasoningEffort: '' },
+      'p/m',
+    ]
+    for (const sessionModel of badModels) {
+      const result = checkOptimizeBody({ prompt: 'a', mode: 'user', sessionModel }, 20000)
+      assert.equal(result.ok, false)
+      if (!result.ok) assert.equal(result.code, 'E_BAD_REQUEST')
+    }
+  })
 })
 
 describe('模型解析', () => {
@@ -103,20 +152,90 @@ describe('模型解析', () => {
     const override = resolveModelRoute(
       { ...CONFIG, modelOverride: 'a/b' },
       { provider: 'c', model: 'd' },
+      { provider: 'e', model: 'f' },
     )
     assert.deepEqual(override, { provider: 'a', model: 'b' })
-    assert.deepEqual(resolveModelRoute(CONFIG, { provider: 'c', model: 'd' }), {
-      provider: 'c',
-      model: 'd',
+    assert.deepEqual(
+      resolveModelRoute(CONFIG, { provider: 'c', model: 'd' }, { provider: 'e', model: 'f' }),
+      { provider: 'c', model: 'd' },
+    )
+    assert.deepEqual(resolveModelRoute(CONFIG, undefined, { provider: 'e', model: 'f' }), {
+      provider: 'e',
+      model: 'f',
     })
-    assert.equal(resolveModelRoute(CONFIG, undefined), undefined)
+    assert.equal(resolveModelRoute(CONFIG, undefined, undefined), undefined)
   })
 
   it('非法配置覆盖不回退到默认模型', () => {
     assert.equal(
-      resolveModelRoute({ ...CONFIG, modelOverride: 'bad' }, { provider: 'c', model: 'd' }),
+      resolveModelRoute(
+        { ...CONFIG, modelOverride: 'bad' },
+        { provider: 'c', model: 'd' },
+        { provider: 'e', model: 'f' },
+      ),
       undefined,
     )
+  })
+
+  it('使用配置模型时推理等级取请求体或配置', () => {
+    const configured: PromptOptimizerConfig = {
+      ...CONFIG,
+      modelOverride: 'a/b',
+      reasoningEffort: 'high',
+    }
+    assert.equal(
+      resolveReasoningEffort(
+        configured,
+        'low',
+        { provider: 'c', model: 'd', reasoningEffort: 'x' },
+        undefined,
+      ),
+      'low',
+    )
+    assert.equal(
+      resolveReasoningEffort(
+        configured,
+        undefined,
+        { provider: 'c', model: 'd', reasoningEffort: 'x' },
+        undefined,
+      ),
+      'high',
+    )
+    assert.equal(
+      resolveReasoningEffort(
+        { ...configured, reasoningEffort: null },
+        undefined,
+        undefined,
+        undefined,
+      ),
+      undefined,
+    )
+  })
+
+  it('跟随会话默认时推理等级取会话选择，缺失回落宿主默认', () => {
+    assert.equal(
+      resolveReasoningEffort(
+        CONFIG,
+        'ignored',
+        { provider: 'c', model: 'd', reasoningEffort: 'medium' },
+        { provider: 'e', model: 'f', reasoningEffort: 'low' },
+      ),
+      'medium',
+    )
+    assert.equal(
+      resolveReasoningEffort(
+        CONFIG,
+        undefined,
+        { provider: 'c', model: 'd' },
+        {
+          provider: 'e',
+          model: 'f',
+          reasoningEffort: 'low',
+        },
+      ),
+      'low',
+    )
+    assert.equal(resolveReasoningEffort(CONFIG, undefined, undefined, undefined), undefined)
   })
 })
 

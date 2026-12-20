@@ -111,6 +111,7 @@ export async function runOptimizeTool(
     config,
     checked.value,
     pickLanguageForPrompt(checked.value.prompt),
+    'tool',
   )
   if (!prepared.ok) throw new ToolFailure(prepared.message, prepared.code)
 
@@ -123,6 +124,9 @@ export async function runOptimizeTool(
       prepared.llm.stream({
         provider: prepared.route.provider,
         model: prepared.route.model,
+        ...(prepared.reasoningEffort === undefined
+          ? {}
+          : { reasoningEffort: prepared.reasoningEffort }),
         messages: prepared.messages,
         system: prepared.system,
         signal: abort.signal,

@@ -14,7 +14,13 @@ import type { ErrorCode, ModelRoute, OptimizeMode, TemplateLanguage } from '../s
 import type { PromptOptimizerConfig } from '../shared/config.ts'
 import { messageOf } from '../shared/errors.ts'
 import type { AgentDefaultModelLike, LlmLike, LlmStreamChunk } from './host.ts'
-import { buildPrompt, createRequestId, resolveModelRoute, type CheckedRequest } from './optimize.ts'
+import {
+  buildPrompt,
+  createRequestId,
+  resolveModelRoute,
+  resolveReasoningEffort,
+  type CheckedRequest,
+} from './optimize.ts'
 import type { TemplateLibrary } from './template-library.ts'
 import type { LlmMessage } from './templates.ts'
 
@@ -36,6 +42,8 @@ interface PreparedOptimize {
   readonly templateId: string
   readonly mode: OptimizeMode
   readonly route: ModelRoute
+  /** 本次请求使用的推理等级；缺省由模型默认决定。 */
+  readonly reasoningEffort?: string
   readonly llm: LlmLike
   readonly system: string
   readonly messages: readonly LlmMessage[]
@@ -69,6 +77,7 @@ export async function prepareOptimize(
   config: PromptOptimizerConfig,
   request: CheckedRequest,
   language: TemplateLanguage,
+  source: 'http' | 'tool',
 ): Promise<PrepareOutcome> {
   const prompt = buildPrompt(request, config, language, deps.templates())
   if (!prompt.ok) return prompt
@@ -77,13 +86,25 @@ export async function prepareOptimize(
   if (llm === undefined) {
     return { ok: false, code: 'E_NO_MODEL', message: '宿主没有可用的 llm 服务' }
   }
-  const route = resolveModelRoute(config, deps.defaultModel()?.currentSelection())
+  // 会话模型只由浏览器侧透传；工具来源不读它，只认配置与宿主默认。
+  const sessionModel = source === 'http' ? request.sessionModel : undefined
+  const fallback = deps.defaultModel()?.currentSelection()
+  const route = resolveModelRoute(config, sessionModel, fallback)
   if (route === undefined) {
     return { ok: false, code: 'E_NO_MODEL', message: '未配置可用模型' }
   }
+  const reasoningEffort = resolveReasoningEffort(
+    config,
+    source === 'http' ? request.reasoningEffort : undefined,
+    sessionModel,
+    fallback,
+  )
   if (config.modelOverride !== null && llm.resolveModelInfo !== undefined) {
     try {
-      await llm.resolveModelInfo(route.provider, route.model)
+      const info = await llm.resolveModelInfo(route.provider, route.model)
+      if (reasoningEffort !== undefined && !supportsEffort(info, reasoningEffort)) {
+        return { ok: false, code: 'E_NO_MODEL', message: '配置的推理等级不可用' }
+      }
     } catch {
       return { ok: false, code: 'E_NO_MODEL', message: '配置的模型不可用' }
     }
@@ -95,10 +116,19 @@ export async function prepareOptimize(
     templateId: prompt.templateId,
     mode: request.mode,
     route,
+    ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
     llm,
     system: prompt.system,
     messages: prompt.messages,
   }
+}
+
+/** 模型是否声明支持该推理等级；宿主未返回等级信息时视为不支持。 */
+function supportsEffort(
+  info: { readonly reasoning?: { readonly efforts: readonly { readonly id: string }[] } },
+  effort: string,
+): boolean {
+  return info.reasoning?.efforts.some((item) => item.id === effort) ?? false
 }
 
 /** 聚合后的文本与用量。 */

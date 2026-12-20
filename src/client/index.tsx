@@ -70,6 +70,10 @@ function readRuntimeConfig(ctx: ClientContext): RuntimeConfig {
       stream: typeof value.stream === 'boolean' ? value.stream : picked.stream,
       modelOverride:
         typeof value.modelOverride === 'string' ? value.modelOverride : fallback.modelOverride,
+      reasoningEffort:
+        typeof value.reasoningEffort === 'string'
+          ? value.reasoningEffort
+          : fallback.reasoningEffort,
     }
   } catch {
     return fallback

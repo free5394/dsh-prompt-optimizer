@@ -254,6 +254,51 @@ describe('optimize_prompt 失败路径', () => {
     await expectCode(runOptimizeTool(tool, { prompt: '写清楚', mode: 'user' }, LIVE), 'E_NO_MODEL')
   })
 
+  it('工具只读配置，忽略参数里的 sessionModel 与 reasoningEffort', async () => {
+    let seen: LlmStreamOptions | undefined
+    const tool = deps({
+      llm: () => ({
+        stream: (options) => {
+          seen = options
+          return streamOf(options, ['ok'])
+        },
+      }),
+    })
+    await runOptimizeTool(
+      tool,
+      {
+        prompt: '写清楚',
+        mode: 'user',
+        sessionModel: { provider: 'session-p', model: 'session-m' },
+        reasoningEffort: 'high',
+      },
+      LIVE,
+    )
+    assert.equal(seen?.provider, ROUTE.provider)
+    assert.equal(seen?.model, ROUTE.model)
+    assert.equal(seen?.reasoningEffort, undefined)
+  })
+
+  it('配置模型与推理等级一起下发到 llm.stream', async () => {
+    let seen: LlmStreamOptions | undefined
+    const tool = deps({
+      config: { modelOverride: 'deepseek/deepseek-chat', reasoningEffort: 'high' },
+      llm: () => ({
+        stream: (options) => {
+          seen = options
+          return streamOf(options, ['ok'])
+        },
+        resolveModelInfo: async () => ({
+          reasoning: { efforts: [{ id: 'high', name: '高' }] },
+        }),
+      }),
+    })
+    await runOptimizeTool(tool, { prompt: '写清楚', mode: 'user' }, LIVE)
+    assert.equal(seen?.provider, 'deepseek')
+    assert.equal(seen?.model, 'deepseek-chat')
+    assert.equal(seen?.reasoningEffort, 'high')
+  })
+
   it('模型流内失败报 E_MODEL_FAILED', async () => {
     const tool = deps({
       llm: () => ({

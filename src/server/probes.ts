@@ -21,6 +21,7 @@ const EXPECTED_DEFAULTS: PromptOptimizerConfig = {
   maxInputChars: 20000,
   stream: true,
   modelOverride: null,
+  reasoningEffort: null,
 }
 
 /** 探针读取的宿主句柄；缺服务时对应项为 undefined。 */
@@ -65,7 +66,8 @@ export function configEvidence(config: PromptOptimizerConfig): string {
   for (const key of CONFIG_KEYS) {
     // schemastery 对 `.default(null)` 的字段在缺省时会省略该键；统一补成 null，
     // 避免「默认值相同但键缺失」被误判为配置漂移。
-    picked[key] = key === 'modelOverride' ? (config.modelOverride ?? null) : config[key]
+    picked[key] =
+      key === 'modelOverride' || key === 'reasoningEffort' ? (config[key] ?? null) : config[key]
   }
   return JSON.stringify(picked)
 }

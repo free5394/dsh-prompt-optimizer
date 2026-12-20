@@ -52,6 +52,8 @@ export interface RuntimeConfig {
   readonly stream: boolean
   /** 指定模型（provider/model）；缺省表示会话默认模型。仅用于卡片底部展示。 */
   readonly modelOverride?: string | null
+  /** 指定推理等级；缺省表示跟随模型默认。 */
+  readonly reasoningEffort?: string | null
 }
 
 /** 槽位注册选项；只声明本插件用到的字段。 */

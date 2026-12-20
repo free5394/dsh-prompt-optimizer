@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 
-import type { TemplateSummary } from '../shared/api.ts'
+import type { ModelInfo, ModelsResponse, ProviderModels, TemplateSummary } from '../shared/api.ts'
 import type { PromptOptimizerConfig } from '../shared/config.ts'
-import { fetchTemplates } from './api.ts'
+import { fetchModels, fetchTemplates } from './api.ts'
 import {
   configFromValues,
   decideSync,
@@ -44,10 +44,38 @@ export type TemplateListProvider = () => Promise<readonly TemplateSummary[]>
 /** 默认提供者：复用卡片已有的模板清单请求（同接口、同 `Accept-Language` 口径）。 */
 const fetchTemplateList: TemplateListProvider = async () => (await fetchTemplates()).templates
 
+/** 模型清单提供者：默认走真实请求，测试注入固定清单覆盖三态。 */
+export type ModelListProvider = () => Promise<ModelsResponse>
+
+/** 默认提供者：`GET /dsh-prompt-optimizer/models`，与设置页共用同一接口。 */
+const fetchModelList: ModelListProvider = () => fetchModels()
+
+/** 下拉选项值统一用 `provider/model`，与 `modelOverride` 的保存格式一致。 */
+function modelValue(providerId: string, modelId: string): string {
+  return `${providerId}/${modelId}`
+}
+
+/** 按 `provider/model` 在清单里找模型；找不到返回 undefined。 */
+function findModel(providers: readonly ProviderModels[], value: string): ModelInfo | undefined {
+  for (const provider of providers) {
+    for (const model of provider.models) {
+      if (modelValue(provider.id, model.id) === value) return model
+    }
+  }
+  return undefined
+}
+
 export interface ConfigFormProps extends LocalizedSlotProps {
   readonly form?: ConfigFormHandle<PromptOptimizerConfig>
   /** 模板清单来源；缺省走真实请求。 */
   readonly templates?: TemplateListProvider
+  /** 模型清单来源；缺省走真实请求。 */
+  readonly models?: ModelListProvider
+  /**
+   * 当前主会话的模型选择（`provider/model` 或 `provider/model / 等级`），用于
+   * 「跟随主会话默认（当前：…）」文案；缺省只显示通用文案。
+   */
+  readonly currentModel?: () => string | undefined
 }
 
 interface FieldShellProps {
@@ -79,7 +107,7 @@ function FieldShell({ field, id, label, hintId, hint, toggle, children }: FieldS
   )
 }
 
-export function ConfigForm({ form, t, templates }: ConfigFormProps) {
+export function ConfigForm({ form, t, templates, models, currentModel }: ConfigFormProps) {
   const translate = t ?? ((key: string) => key)
   const store = useMemo(
     () =>
@@ -110,6 +138,9 @@ export function ConfigForm({ form, t, templates }: ConfigFormProps) {
     undefined,
   )
   const [templateState, setTemplateState] = useState<'loading' | 'ready' | 'failed'>('loading')
+  /** 模型清单：`undefined` 表示尚未拿到；`failed` 与空清单都降级为文本输入。 */
+  const [modelList, setModelList] = useState<ModelsResponse | undefined>(undefined)
+  const [modelState, setModelState] = useState<'loading' | 'ready' | 'failed'>('loading')
 
   const clearNoticeTimer = (): void => {
     if (noticeTimer.current !== undefined) {
@@ -155,6 +186,29 @@ export function ConfigForm({ form, t, templates }: ConfigFormProps) {
     }
   }, [templates])
 
+  // 模型清单只取一次；失败或没有任何模型时模型字段降级为文本输入、等级控件隐藏。
+  useEffect(() => {
+    let cancelled = false
+    const load = models ?? fetchModelList
+    setModelState('loading')
+    void load().then(
+      (response) => {
+        if (cancelled) return
+        const hasModels = response.providers.some((provider) => provider.models.length > 0)
+        setModelList(response)
+        setModelState(hasModels ? 'ready' : 'failed')
+      },
+      () => {
+        if (cancelled) return
+        setModelList(undefined)
+        setModelState('failed')
+      },
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [models])
+
   useEffect(() => {
     const incoming = snapshot.value
     if (incoming === undefined) return
@@ -191,6 +245,19 @@ export function ConfigForm({ form, t, templates }: ConfigFormProps) {
   const templateGroups = templateList === undefined ? [] : groupTemplates(templateList, language)
   /** 下拉可用条件：清单拿到且非空；否则降级文本输入。 */
   const templateSelectable = templateState === 'ready' && templateGroups.length > 0
+  const providers = modelList?.providers ?? []
+  /** 模型下拉可用条件：清单拿到且至少有一个模型；否则降级文本输入。 */
+  const modelSelectable = modelState === 'ready' && providers.length > 0
+  const selectedModel =
+    modelSelectable && typeof draft.modelOverride === 'string'
+      ? findModel(providers, draft.modelOverride)
+      : undefined
+  const effortOptions = selectedModel?.reasoning.efforts ?? []
+  const sessionModel = currentModel?.()
+  const followDefaultLabel =
+    sessionModel === undefined || sessionModel === ''
+      ? translate('config.model.followDefault')
+      : translate('config.model.followDefaultCurrent', { current: sessionModel })
 
   const describeIssue = (issue: ValidationIssue): string => {
     const field = 'field' in issue ? translate(`config.field.${issue.field}`) : ''
@@ -209,6 +276,15 @@ export function ConfigForm({ form, t, templates }: ConfigFormProps) {
     clearNoticeTimer()
     setStatus('idle')
     setError(undefined)
+  }
+
+  /** 切模型时清掉新模型不支持的等级，避免保存一个该模型没有的等级。 */
+  const changeModel = (next: string): void => {
+    const effort = String(draft.reasoningEffort ?? '')
+    const info = next === '' ? undefined : findModel(providers, next)
+    const keeps = info !== undefined && info.reasoning.efforts.some((item) => item.id === effort)
+    update('modelOverride', next)
+    if (!keeps) update('reasoningEffort', '')
   }
 
   const fail = () => {
@@ -351,6 +427,114 @@ export function ConfigForm({ form, t, templates }: ConfigFormProps) {
               </FieldShell>
             )
           }
+          if (field.kind === 'model') {
+            const current = String(draft.modelOverride ?? '')
+            const effortId = 'dsh-po-config-reasoningEffort'
+            const effortHintId = `${effortId}-hint`
+            // 加载中：禁用下拉显示「正在加载模型清单…」，等级控件随清单一起等待。
+            if (modelState === 'loading') {
+              return (
+                <div
+                  className="dsh-po-config__model-row dsh-po-config__model-row--single"
+                  key={field.key}
+                >
+                  <FieldShell {...shell} hint={translate('config.model.loading')}>
+                    <select
+                      className="dsh-po-select"
+                      id={id}
+                      value=""
+                      disabled
+                      aria-describedby={hintId}
+                    >
+                      <option value="">{translate('config.model.loading')}</option>
+                    </select>
+                  </FieldShell>
+                </div>
+              )
+            }
+            // 降级：清单失败或为空时退回文本框，降级状态在字段说明里可见。
+            if (!modelSelectable) {
+              return (
+                <div
+                  className="dsh-po-config__model-row dsh-po-config__model-row--single"
+                  key={field.key}
+                >
+                  <FieldShell {...shell} hint={translate('config.modelUnavailable')}>
+                    <input
+                      id={id}
+                      type="text"
+                      value={current}
+                      disabled={disabled}
+                      aria-describedby={hintId}
+                      onChange={(event) => update(field.key, event.target.value)}
+                    />
+                  </FieldShell>
+                </div>
+              )
+            }
+            // 当前值不在清单里（模型被移除或清单降级后残留）时补一个同值临时项。
+            const missing = current !== '' && selectedModel === undefined
+            const effort = current === '' ? '' : String(draft.reasoningEffort ?? '')
+            const effortDisabled = disabled || current === '' || effortOptions.length === 0
+            const effortMissing =
+              !effortDisabled && effort !== '' && !effortOptions.some((item) => item.id === effort)
+            const effortHint =
+              current !== '' && effortOptions.length === 0
+                ? translate('config.effort.unavailable')
+                : translate('config.hint.reasoningEffort')
+            return (
+              <div className="dsh-po-config__model-row" key={field.key}>
+                <FieldShell {...shell} hint={hint}>
+                  <select
+                    className="dsh-po-select"
+                    id={id}
+                    value={current}
+                    disabled={disabled}
+                    aria-describedby={hintId}
+                    onChange={(event) => changeModel(event.target.value)}
+                  >
+                    <option value="">{followDefaultLabel}</option>
+                    {missing && <option value={current}>{current}</option>}
+                    {providers.map((provider) => (
+                      <optgroup key={provider.id} label={provider.name}>
+                        {provider.models.map((model) => (
+                          <option key={model.id} value={modelValue(provider.id, model.id)}>
+                            {model.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                  </select>
+                </FieldShell>
+                <FieldShell
+                  field="reasoningEffort"
+                  id={effortId}
+                  label={translate('config.field.reasoningEffort')}
+                  hintId={effortHintId}
+                  hint={effortHint}
+                >
+                  <select
+                    className="dsh-po-select"
+                    id={effortId}
+                    value={effort}
+                    disabled={effortDisabled}
+                    aria-describedby={effortHintId}
+                    onChange={(event) => update('reasoningEffort', event.target.value)}
+                  >
+                    <option value="">{translate('config.effort.default')}</option>
+                    {effortMissing && <option value={effort}>{effort}</option>}
+                    {effortOptions.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name}
+                      </option>
+                    ))}
+                  </select>
+                </FieldShell>
+              </div>
+            )
+          }
+          // 推理等级与模型同排一格，由 `model` 分支一起渲染。
+          if (field.kind === 'effort') return null
           if (field.kind === 'number') {
             const min = field.min ?? 0
             const max = field.max ?? 0

@@ -10,8 +10,11 @@ import { CONFIG_DEFAULTS, type PromptOptimizerConfig } from '../shared/config.ts
 /** 一个字段的渲染方式与校验范围。 */
 export interface FieldSpec {
   readonly key: keyof PromptOptimizerConfig
-  /** `template` 走模板下拉，取不到清单时降级为文本框。 */
-  readonly kind: 'text' | 'number' | 'toggle' | 'template'
+  /**
+   * `template` 走模板下拉，取不到清单时降级为文本框；`model` 与 `effort`
+   * 是设置页同排一格的模型 + 推理等级组合，`effort` 不单独渲染。
+   */
+  readonly kind: 'text' | 'number' | 'toggle' | 'template' | 'model' | 'effort'
   readonly min?: number
   readonly max?: number
 }
@@ -19,14 +22,15 @@ export interface FieldSpec {
 /**
  * 表单渲染的字段；顺序同时决定渲染顺序与写操作顺序。
  *
- * 顺序与 `docs/spec/06-ui.md` §11 的 5 项设置一致。
+ * 顺序与 `docs/spec/06-ui.md` §11 的 6 项设置一致。
  */
 export const FIELDS: readonly FieldSpec[] = [
   { key: 'defaultTemplateId', kind: 'template' },
   { key: 'templateDir', kind: 'text' },
   { key: 'maxInputChars', kind: 'number', min: 1000, max: 200_000 },
   { key: 'stream', kind: 'toggle' },
-  { key: 'modelOverride', kind: 'text' },
+  { key: 'modelOverride', kind: 'model' },
+  { key: 'reasoningEffort', kind: 'effort' },
 ]
 
 /** 草稿：文本字段存字符串，开关存布尔。 */
@@ -98,6 +102,10 @@ export function configFromValues(
   let normalizedModel = fallback.modelOverride
   if (model === null) normalizedModel = null
   else if (typeof model === 'string') normalizedModel = model
+  const effort = values.reasoningEffort
+  let normalizedEffort = fallback.reasoningEffort
+  if (effort === null) normalizedEffort = null
+  else if (typeof effort === 'string') normalizedEffort = effort
   return {
     // 没进表单的字段沿用宿主值或默认值，避免一次保存把它们悄悄重置成默认。
     ...fallback,
@@ -106,6 +114,7 @@ export function configFromValues(
     maxInputChars: count(),
     stream: typeof values.stream === 'boolean' ? values.stream : fallback.stream,
     modelOverride: normalizedModel,
+    reasoningEffort: normalizedEffort,
   }
 }
 
@@ -127,6 +136,11 @@ export function parseDraft(draft: Draft): ParseResult {
     if (field.key === 'modelOverride') {
       if (text !== '' && !MODEL_PATTERN.test(text))
         return { ok: false, issue: { key: 'config.invalidModel' } }
+      value[field.key] = text === '' ? null : text
+      continue
+    }
+    if (field.key === 'reasoningEffort') {
+      // 空串表示跟随模型默认等级；非空时由服务端 `resolveModelInfo` 校验。
       value[field.key] = text === '' ? null : text
       continue
     }
@@ -157,7 +171,7 @@ export function parseDraft(draft: Draft): ParseResult {
 /**
  * 只把有差异的字段转成写操作。
  *
- * `modelOverride` 的清除判断走 `?? null` 归一化：宿主 schemastery 字段缺省时
+ * `modelOverride` 与 `reasoningEffort` 的清除判断走 `?? null` 归一化：宿主 schemastery 字段缺省时
  * `.get()` 返回 `undefined` 而不是 `null`，直接与 `null` 比较会恒真并每次多发
  * 一条空 `unset`。归一化口径与 `src/server/probes.ts` 的 `configEvidence` 一致。
  */
@@ -166,7 +180,7 @@ export function buildConfigOps(current: unknown, next: Record<string, unknown>):
   const base = (current ?? {}) as Record<string, unknown>
   for (const field of FIELDS) {
     const value = next[field.key]
-    if (field.key === 'modelOverride' && value === null) {
+    if ((field.key === 'modelOverride' || field.key === 'reasoningEffort') && value === null) {
       if ((base[field.key] ?? null) !== null) ops.push({ op: 'unset', path: [field.key] })
       continue
     }

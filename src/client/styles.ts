@@ -299,6 +299,20 @@ export const STYLES = `
   gap: 4px;
   min-width: 0;
 }
+.dsh-po-config__model-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 16px;
+}
+.dsh-po-config__model-row--single {
+  grid-template-columns: 1fr;
+}
+@media (max-width: 560px) {
+  .dsh-po-config__model-row {
+    grid-template-columns: 1fr;
+  }
+}
 .dsh-po-config__field--toggle {
   display: grid;
   grid-template-columns: 1fr auto;
