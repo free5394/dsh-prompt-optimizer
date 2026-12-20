@@ -19,18 +19,16 @@ import {
   type CardState,
   type DraftBaseline,
 } from '../shared/card.ts'
-import { charCount } from '../shared/text.ts'
-
 import { viewOf, type CardViewModel } from './card/card-view.ts'
 import { copyToClipboard } from './card/clipboard.ts'
 import { trapTabFocus } from './card/focus.ts'
+import { OriginalBlock } from './card/OriginalBlock.tsx'
 import { createResultActions } from './card/result-actions.ts'
 import { useCardRun } from './card/use-card-run.ts'
 import { useFlash } from './card/use-flash.ts'
 import { IterateModal } from './card/IterateModal.tsx'
 import { OptRegion } from './card/OptRegion.tsx'
 import { HistoryRegion } from './card/HistoryRegion.tsx'
-import { Region } from './card/Region.tsx'
 import { computeLayout, type CardLayout } from './card-layout.ts'
 import type { ResultAction } from './ResultActions.tsx'
 import { groupTemplates, templateName, uiLanguage } from './template-groups.ts'
@@ -387,36 +385,6 @@ export function Card(props: CardProps) {
   // 受控折叠与锁定复位的语义见 card/Region.tsx：三处折叠区共用一套实现。
 
   /**
-   * 原始文本块。只读、提供折叠控件且默认折叠；展开后保留原始空白与换行、
-   * 不截断，超长内容由预览区的最大高度 + 内部滚动承载（规格 06 §4、FR-18）。
-   * 未完成态与 DONE 态各复用一次；展开态由受控 React state 维护，摘要点击
-   * preventDefault，锁定态由 onToggle 守卫复位。
-   */
-  /**
-   * 原始文本块。只读、提供折叠控件且默认折叠；展开后保留原始空白与换行、
-   * 不截断，超长内容由预览区的最大高度 + 内部滚动承载（规格 06 §4、FR-18）。
-   * 未完成态与 DONE 态各复用一次。
-   */
-  const originalBlock = (
-    <Region
-      className="dsh-po-original"
-      anchor="data-dsh-po-original"
-      open={originalExpanded}
-      setOpen={setOriginalExpanded}
-      locked={regionsLocked}
-      title={t('result.original')}
-      meta={
-        <span className="dsh-po-region-meta" data-dsh-po-original-count="">
-          {charCount(state.snapshot.text)}
-        </span>
-      }
-    >
-      <pre className="dsh-po-preview dsh-po-preview--original" data-dsh-po-original-text="">
-        {state.snapshot.text}
-      </pre>
-    </Region>
-  )
-  /**
    * 运行期唯一状态文案（06 §3/§4）：停止中 → 8 秒未出首字 → 尚无内容 → 已有内容，
    * 按优先级互斥取一，只出现在结果区的状态位里。
    */
@@ -632,7 +600,13 @@ export function Card(props: CardProps) {
             <>
               <div className="dsh-po-card__section dsh-po-compare" data-dsh-po-compare="">
                 {isError ? null : resultBanner()}
-                {originalBlock}
+                <OriginalBlock
+                  t={t}
+                  text={state.snapshot.text}
+                  open={originalExpanded}
+                  setOpen={setOriginalExpanded}
+                  locked={regionsLocked}
+                />
                 <OptRegion
                   t={t}
                   state={state}
