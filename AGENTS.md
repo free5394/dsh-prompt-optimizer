@@ -9,6 +9,7 @@
 - `main` 受 ruleset `protect-main` 保护：禁止 force push、禁止删除、要求线性历史；普通快进推送仍允许。
 - 子代理与自动化产出的改动一律推到 `dsh-*` 或 `feat/*` 分支并开 PR，不直推 `main`；`main` 只由人类合并，且只允许 squash。worktree 的检出目录名就是它的分支名（`dsh-<worktree 后缀>`），直接推它，不必另起分支名。
 - 发布标签 `v*` 受 ruleset `protect-release-tags` 保护：禁止移动、覆盖与删除。
+- 改动完成并通过验证后可直接提交（按类型拆分提交），不必等用户另行指示；推送仍按既有纪律，未获指示不推送分支。
 - **开工前先同步再读**：worktree 的检出点停在创建时的 `main`，读代码前先 `git fetch origin && git merge --ff-only origin/main`；`--ff-only` 失败即停，不改用 rebase。细节见 `CONTRIBUTING.md`「在 worktree 里开工前先装依赖」。
 
 ## 质量门
@@ -20,6 +21,10 @@
 - 门禁自检：`pnpm run probe:quality` 造违规夹具逐层验证「拦得住」，CI 在 `verify` 之后跑它。
 - 改过 `src/client/**` 的推送由 `pre-push` 强制 `verify:ui`（未给 `DSH_UI_URL` 时自动跑 `pnpm run verify:ui:host`，或 `DSH_UI_SKIP=1` 显式跳过并在 PR 写明）；`pnpm run verify:ui:host -- --profile po-<worktree 后缀> --port 3099` 一条命令完成起宿主、取 token、`build` 与探针，细节见 `CONTRIBUTING.md`「宿主界面探针」，运行时证据记录在 `docs/spikes/host-contract-probes.md`。`scripts/ui-*-probe.mjs` 是验证前端行为的唯一入口，单测与 JSDOM 不覆盖宿主集成。
 - 只跑单个测试文件用 `pnpm run test:one <文件>`（如 `pnpm run test:one test/card-render.test.ts`），省去全量 `test:dot`；改完一个模块先跑它再走全量门禁。
+
+## 交付证明
+
+- 任何交付 = 可复现命令 + 绑定 commit 的原始证据 + 反例验证 + 未验项声明；缺一项就视为未证明。对应到本仓库：可复现命令是 `verify:full` / `verify:ui:host` 等门禁命令，原始证据落在带 commit 的目录（如 `.scratch/ui-probe/verify-<sha>/`），反例验证是 `pnpm run probe:quality` 确认门禁对缺陷会红，未验项声明写进交付说明或 PR（哪些只被单测覆盖、哪些真机未验）。
 
 ## 代码地图
 
