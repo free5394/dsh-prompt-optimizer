@@ -50,10 +50,19 @@ function assertBytes(text: string, max: number, message: string): void {
 }
 
 /**
- * 文件大小预检：超过 {@link MAX_TEMPLATE_BYTES} 的字面文本直接失败。
+ * 读取前的体积预检：扫描侧只看 `stat.size`，不整份读入。
  *
- * 扫描阶段在 `readFileSync` 之前用 `stat.size` 先判一次，省去整文件读入；
- * 这里只做同一判定的纯文本版本，供校验用例与调用方复用同一消息。
+ * 与 {@link assertTemplateFileSize} 共用同一条错误消息；它挡在 `readFileSync` 之前，
+ * 避免把超过上限的文件整份读进内存。
+ */
+export function assertTemplateStatSize(size: number): void {
+  if (size > MAX_TEMPLATE_BYTES) {
+    throw new TemplateFileError(`模板文件不能超过 ${String(MAX_TEMPLATE_BYTES)} 字节`)
+  }
+}
+
+/**
+ * 文件大小兜底：对已读入的文本按字节再判一次（覆盖只有文本、没有 stat 的调用方与单测）。
  */
 export function assertTemplateFileSize(text: string): void {
   assertBytes(text, MAX_TEMPLATE_BYTES, `模板文件不能超过 ${String(MAX_TEMPLATE_BYTES)} 字节`)

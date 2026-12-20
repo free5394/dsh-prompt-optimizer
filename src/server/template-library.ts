@@ -16,7 +16,7 @@ import { messageOf } from '../shared/errors.ts'
 import type { TemplateDescriptor } from './templates.ts'
 
 import { BUILTIN_TEMPLATES } from './builtin-templates.ts'
-import { assertTemplateFileSize, parseTemplate } from './template-parse.ts'
+import { assertTemplateFileSize, assertTemplateStatSize, parseTemplate } from './template-parse.ts'
 import { compareTemplates, summarize } from './templates.ts'
 
 /** 内置模板的 id；用户文件与它重名时只告警、不进 errors。 */
@@ -214,6 +214,7 @@ function scan(
       if (!stat.isFile()) {
         continue
       }
+      assertTemplateStatSize(stat.size)
       text = readFileSync(path, 'utf8')
       assertTemplateFileSize(text)
     } catch (error) {
