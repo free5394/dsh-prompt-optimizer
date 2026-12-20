@@ -33,7 +33,7 @@ const RAW_EN = fileURLToPath(new URL('../locale/en.json', import.meta.url))
 
 /** 退役键名单（与 `scripts/check-locale-keys.mjs` 读同一份）：豁免死键，但仍须在词典里。 */
 const RETIRED_KEYS = new Set<string>(
-  JSON.parse(readFileSync(new URL('../locale/retired.json', import.meta.url), 'utf8')),
+  JSON.parse(readFileSync(new URL('../scripts/locale-retired.json', import.meta.url), 'utf8')),
 )
 
 /**

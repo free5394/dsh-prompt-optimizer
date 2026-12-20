@@ -81,7 +81,8 @@ const KEY_RE = /^[a-z][a-zA-Z0-9]*(\.[a-zA-Z0-9]+)+$/
 const BASELINE = new Set([])
 
 /**
- * 退役名单（数据在 `locale/retired.json`）：已被新键取代、界面不再渲染，但按决定暂留
+ * 退役名单（数据在 `scripts/locale-retired.json`；不放 `locale/`，宿主会把该目录下的
+ * json 当展示清单扫，放进去会让插件详情页打不开）：已被新键取代、界面不再渲染，但按决定暂留
  * 词典与 §7 表等待清理批次的键。`test/locale.test.ts` 的死键用例读同一份文件。
  *
  * 为什么单列：死键检查会拦「zh 有、源码无引用」，而「保留退役」恰恰要求暂时留下
@@ -93,7 +94,7 @@ const BASELINE = new Set([])
  * stale 提示打印出来。
  */
 const RETIRED_KEYS = new Set(
-  JSON.parse(readFileSync(new URL('../locale/retired.json', import.meta.url), 'utf8')),
+  JSON.parse(readFileSync(new URL('./locale-retired.json', import.meta.url), 'utf8')),
 )
 
 /**
