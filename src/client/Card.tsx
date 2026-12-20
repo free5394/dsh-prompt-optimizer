@@ -7,12 +7,7 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type {
-  CSSProperties,
-  KeyboardEvent as ReactKeyboardEvent,
-  MouseEvent as ReactMouseEvent,
-  ReactNode,
-} from 'react'
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
 import type { OptimizeRequestBody, TemplateLoadError } from '../shared/api.ts'
@@ -34,6 +29,7 @@ import { resolveIterateTemplate, viewOf, type CardViewModel } from './card/card-
 import { copyToClipboard } from './card/clipboard.ts'
 import { createResultActions } from './card/result-actions.ts'
 import { useFlash } from './card/use-flash.ts'
+import { Region } from './card/Region.tsx'
 import { VersionChips } from './card/VersionChips.tsx'
 import { computeLayout, type CardLayout } from './card-layout.ts'
 import { ResultActions, type ResultAction } from './ResultActions.tsx'
@@ -561,28 +557,7 @@ export function Card(props: CardProps) {
   const running = view.running
   const runningGroupNumber = view.runningGroupNumber
   const regionsLocked = view.regionsLocked
-  // 受控折叠：摘要点击一律 preventDefault 阻止 <summary> 的原生开合，改由 React state
-  // 决定 open —— 否则浏览器「先重渲染再执行默认动作」会把 open 再翻一次，与 state 脱钩。
-  // 锁定态不改 state，open 自然保持不变；各 <details> 的 onToggle 守卫是唯一复位手段，
-  // 只兜住 jsdom:27 这类无视 preventDefault、且把 toggle 事件异步排队的宿主（测试等一拍）。
-  /** 锁定时把被宿主翻开的 `<details>` 复位回受控 open（三处共用）。 */
-  const detailsLockProps = (locked: boolean, isOpen: boolean) => ({
-    onToggle: (event: { currentTarget: HTMLDetailsElement }) => {
-      if (locked && event.currentTarget.open !== isOpen) event.currentTarget.open = isOpen
-    },
-  })
-  const regionToggleProps = (
-    locked: boolean,
-    isOpen: boolean,
-    setOpen: (next: boolean) => void,
-  ): { 'aria-disabled'?: true; onClick: (event: ReactMouseEvent<HTMLElement>) => void } => ({
-    ...(locked ? { 'aria-disabled': true as const } : {}),
-    onClick: (event: ReactMouseEvent<HTMLElement>) => {
-      event.preventDefault()
-      if (locked) return
-      setOpen(!isOpen)
-    },
-  })
+  // 受控折叠与锁定复位的语义见 card/Region.tsx：三处折叠区共用一套实现。
   const preview = view.preview
 
   /**
@@ -595,29 +570,29 @@ export function Card(props: CardProps) {
    * 未完成态与 DONE 态各复用一次；展开态由受控 React state 维护，摘要点击
    * preventDefault，锁定态由 onToggle 守卫复位。
    */
+  /**
+   * 原始文本块。只读、提供折叠控件且默认折叠；展开后保留原始空白与换行、
+   * 不截断，超长内容由预览区的最大高度 + 内部滚动承载（规格 06 §4、FR-18）。
+   * 未完成态与 DONE 态各复用一次。
+   */
   const originalBlock = (
-    <details
+    <Region
       className="dsh-po-original"
-      data-dsh-po-original=""
+      anchor="data-dsh-po-original"
       open={originalExpanded}
-      {...detailsLockProps(regionsLocked, originalExpanded)}
-    >
-      <summary
-        className="dsh-po-region-head"
-        data-dsh-po-region-head=""
-        {...regionToggleProps(regionsLocked, originalExpanded, setOriginalExpanded)}
-      >
-        <span className="dsh-po-region-title" data-dsh-po-region-title="">
-          {t('result.original')}
-        </span>
+      setOpen={setOriginalExpanded}
+      locked={regionsLocked}
+      title={t('result.original')}
+      meta={
         <span className="dsh-po-region-meta" data-dsh-po-original-count="">
           {charCount(state.snapshot.text)}
         </span>
-      </summary>
+      }
+    >
       <pre className="dsh-po-preview dsh-po-preview--original" data-dsh-po-original-text="">
         {state.snapshot.text}
       </pre>
-    </details>
+    </Region>
   )
   /**
    * 运行期唯一状态文案（06 §3/§4）：停止中 → 8 秒未出首字 → 尚无内容 → 已有内容，
@@ -752,22 +727,15 @@ export function Card(props: CardProps) {
    */
   const historyRegion = (locked: boolean) => (
     <div className="dsh-po-card__section">
-      <details
+      <Region
         id="dsh-po-history"
         className="dsh-po-details"
-        data-dsh-po-history=""
+        anchor="data-dsh-po-history"
         open={historyExpanded}
-        {...detailsLockProps(locked, historyExpanded)}
+        setOpen={setHistoryExpanded}
+        locked={locked}
+        title={t('history.title', { count: historyGroups.length })}
       >
-        <summary
-          className="dsh-po-region-head"
-          data-dsh-po-region-head=""
-          {...regionToggleProps(locked, historyExpanded, setHistoryExpanded)}
-        >
-          <span className="dsh-po-region-title" data-dsh-po-region-title="">
-            {t('history.title', { count: historyGroups.length })}
-          </span>
-        </summary>
         <div className="dsh-po-hist-list">
           {historyGroups.length === 0 ? (
             <p className="dsh-po-hist-empty" data-dsh-po-history-empty="">
@@ -842,7 +810,7 @@ export function Card(props: CardProps) {
             )
           })}
         </div>
-      </details>
+      </Region>
     </div>
   )
 
