@@ -7,6 +7,9 @@
 import assert from 'node:assert/strict'
 import { afterEach, describe, it } from 'node:test'
 
+// DOM 全局由 jsdom 预加载；这里显式 import 兜住直接 `node --test` 的路径
+// （react-dom 在模块求值那一刻判定 canUseDOM，顺序错了会静默退回 IE9 polyfill）。
+import { dom } from './jsdom.ts'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 
@@ -31,7 +34,7 @@ interface ProbeHost {
 
 function mount(durationMs: number): ProbeHost {
   let latest: Flash = { showing: new Set(), flash: () => undefined }
-  const container = document.createElement('div')
+  const container = dom.window.document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
   roots.push(root)
