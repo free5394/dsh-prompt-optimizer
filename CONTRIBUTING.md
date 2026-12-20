@@ -245,6 +245,7 @@ node scripts/ui-config-probe.mjs http://127.0.0.1:3080 .scratch/ui-probe
 ```
 
 - 浏览器路径按 `EDGE_PATH` → 常见 Microsoft Edge 安装位置解析，找不到时脚本以退出码 2 列出候选路径；换 Chrome 时把 `EDGE_PATH` 指向其可执行文件。
+- **容器 / 无 Edge 的机器**上（例如本机只有 Playwright 自带的 Chromium）脚本会以退出码 2 报「找不到浏览器可执行文件」；把 `EDGE_PATH` 指到 Playwright 的 Chromium 即可，例如 `EDGE_PATH=/root/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome pnpm run verify:ui:host -- --profile po-<worktree 后缀> --port 3099`（2026-12-20 实测通过）。
 - 宿主文案集中在脚本顶部的 `TEXT` 表；宿主改文案后用 `--text=<键>=<值>` 覆盖，`--text=<值>` 单独覆盖「继续」。
 - 证据写到 `outDir` 下的 `evidence.json`（或 `config-evidence.json`、`host-smoke-evidence.json`）与截图，只读操作，不改宿主数据。
 - `ui-probe` 覆盖卡片五态、原始提示词展开、错误分支、焦点陷阱与卡片/输入区重叠；`ui-config-probe` 覆盖配置表单字段、越界拒绝与保存，其证据由 `ui-config-assert` 判定控件形态（06 §11）。
