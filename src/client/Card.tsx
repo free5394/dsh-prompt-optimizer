@@ -10,6 +10,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
+import type { SessionModel } from '../shared/api.ts'
 import {
   canStart,
   createCardState,
@@ -58,6 +59,10 @@ export interface CardProps {
   readonly streaming: boolean
   /** 底部左侧展示的模型名（provider/model）；缺省显示「默认模型」。 */
   readonly modelLabel?: string
+  /** 配置里指定的推理等级；仅配置了具体模型时传入，随请求体下发。 */
+  readonly reasoningEffort?: string
+  /** 打开卡片时读到的主会话模型选择；随请求体下发，供「跟随主会话默认」使用。 */
+  readonly sessionModel?: SessionModel
   readonly onClose: () => void
 }
 
@@ -73,6 +78,8 @@ export function Card(props: CardProps) {
     maxInputChars,
     streaming,
     modelLabel,
+    reasoningEffort,
+    sessionModel,
     onClose,
   } = props
   const draft = props.useInput((state) => state.draft)
@@ -128,8 +135,14 @@ export function Card(props: CardProps) {
   // 写回自身引起的 draftRev 递增被当成「用户改过草稿」再弹一次确认。
   const baselineRef = useRef<DraftBaseline>({ text: initialDraft, rev: initialRev })
   const requestBase = useMemo(
-    () => ({ mode: state.mode, templateId: state.templateId, stream: streaming }),
-    [state.mode, state.templateId, streaming],
+    () => ({
+      mode: state.mode,
+      templateId: state.templateId,
+      stream: streaming,
+      ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+      ...(sessionModel === undefined ? {} : { sessionModel }),
+    }),
+    [state.mode, state.templateId, streaming, reasoningEffort, sessionModel],
   )
 
   const dispatch = useCallback((event: Parameters<typeof reduceCard>[1]) => {

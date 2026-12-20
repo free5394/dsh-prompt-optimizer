@@ -32,10 +32,30 @@ export interface SnapshotSelectorHook<T> {
   <S>(selector: (state: T) => S): S
 }
 
+/** 会话当前模型选择（宿主 `modelSelection` 投影里的条目）。 */
+export interface SessionModelSelection {
+  readonly provider?: string
+  readonly model?: string
+  readonly reasoningEffort?: string
+}
+
+/** 会话 `modelSelection` 投影：待生效优先，其次上次生效。 */
+export interface ModelSelectionProjection {
+  readonly lastUsed: SessionModelSelection | null
+  readonly pending: SessionModelSelection | null
+}
+
+/** 会话投影读取 hook；只声明本插件读取的 `modelSelection` 投影。 */
+export type UseProjectionHook = <S>(
+  key: 'modelSelection',
+  selector: (value: ModelSelectionProjection | undefined) => S,
+) => S
+
 /** 槽位组件拿到的标准 props（session scope）。 */
 export interface SessionSlotProps {
   readonly useInput?: SnapshotSelectorHook<InputState>
   readonly inputActions?: InputActions
+  readonly useProjection?: UseProjectionHook
 }
 
 /** 带 locale 的槽位 props。 */

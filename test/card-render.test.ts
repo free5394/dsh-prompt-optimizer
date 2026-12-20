@@ -41,8 +41,10 @@ import { STYLES } from '../src/client/styles.ts'
 import type {
   InputActions,
   InputState,
+  RuntimeConfig,
   SnapshotSelectorHook,
   Translate,
+  UseProjectionHook,
 } from '../src/client/types.ts'
 
 Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true)
@@ -2327,4 +2329,111 @@ test('切换历史选中后「恢复为当前」带的是本地选中的那个�
     restore.click()
   })
   assert.equal(readResultText(), '结果 1', '恢复后当前显示的是本地选中的 v1')
+})
+
+/** 入口按钮用例共用：草稿固定非空、plain 阶段。 */
+const ENTRY_INPUT: InputState = { draft: '把这句话改得更礼貌', draftRev: 1, phase: 'plain' }
+const entryInput: SnapshotSelectorHook<InputState> = (selector) => selector(ENTRY_INPUT)
+const entryActions: InputActions = { setDraft: () => undefined, submit: () => undefined }
+
+/** 挂载入口按钮；config 缺省走 CONFIG_DEFAULTS 形状的运行时配置。 */
+async function mountEntry(options: {
+  readonly config?: () => RuntimeConfig
+  readonly useProjection?: UseProjectionHook
+}): Promise<HTMLButtonElement> {
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  roots.push(root)
+  await act(async () => {
+    root.render(
+      createElement(EntryButton, {
+        useInput: entryInput,
+        inputActions: entryActions,
+        t,
+        config:
+          options.config ??
+          (() => ({ maxInputChars: 20_000, defaultTemplateId: 'user-basic', stream: true })),
+        ...(options.useProjection === undefined ? {} : { useProjection: options.useProjection }),
+      }),
+    )
+  })
+  const entry = container.querySelector<HTMLButtonElement>('[data-dsh-po-entry]')
+  assert.ok(entry !== null, '应渲染入口按钮')
+  return entry
+}
+
+/** 点开卡片并等首次优化请求发出，返回请求体 JSON。 */
+async function openAndCaptureBody(entry: HTMLButtonElement): Promise<Record<string, unknown>> {
+  let body: Record<string, unknown> | undefined
+  stubFetch((init) => {
+    body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>
+    return Promise.resolve(
+      new Response(JSON.stringify({ requestId: 'req_1', text: '优化后的提示词', durationMs: 5 }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    )
+  })
+  await act(async () => {
+    entry.click()
+  })
+  await waitFor(() => body !== undefined, '优化请求已发出')
+  return body ?? {}
+}
+
+test('入口按钮：跟随主会话默认时把主会话模型选择带入请求体', async () => {
+  const useProjection: UseProjectionHook = (_key, selector) =>
+    selector({
+      lastUsed: { provider: 'alpha', model: 'last', reasoningEffort: 'low' },
+      pending: { provider: 'alpha', model: 'next', reasoningEffort: 'high' },
+    })
+  const entry = await mountEntry({ useProjection })
+  const body = await openAndCaptureBody(entry)
+  assert.deepEqual(body.sessionModel, {
+    provider: 'alpha',
+    model: 'next',
+    reasoningEffort: 'high',
+  })
+  assert.equal('reasoningEffort' in body, false, '跟随主会话时不应单独下发配置等级')
+})
+
+test('入口按钮：pending 为空时回落到 lastUsed', async () => {
+  const useProjection: UseProjectionHook = (_key, selector) =>
+    selector({
+      lastUsed: { provider: 'beta', model: 'solo' },
+      pending: null,
+    })
+  const entry = await mountEntry({ useProjection })
+  const body = await openAndCaptureBody(entry)
+  assert.deepEqual(body.sessionModel, { provider: 'beta', model: 'solo' })
+  assert.equal('reasoningEffort' in body, false, '会话未指定等级时不带该字段')
+})
+
+test('入口按钮：配置了具体模型与等级时请求体带上 reasoningEffort', async () => {
+  const useProjection: UseProjectionHook = (_key, selector) =>
+    selector({
+      lastUsed: { provider: 'alpha', model: 'last' },
+      pending: null,
+    })
+  const entry = await mountEntry({
+    useProjection,
+    config: () => ({
+      maxInputChars: 20_000,
+      defaultTemplateId: 'user-basic',
+      stream: true,
+      modelOverride: 'alpha/x',
+      reasoningEffort: 'low',
+    }),
+  })
+  const body = await openAndCaptureBody(entry)
+  assert.equal(body.reasoningEffort, 'low')
+  assert.deepEqual(body.sessionModel, { provider: 'alpha', model: 'last' })
+})
+
+test('入口按钮：宿主不提供会话投影时不带 sessionModel', async () => {
+  const entry = await mountEntry({})
+  const body = await openAndCaptureBody(entry)
+  assert.equal('sessionModel' in body, false)
+  assert.equal('reasoningEffort' in body, false)
 })

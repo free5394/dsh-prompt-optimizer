@@ -14,13 +14,16 @@ import { CONFIG_DEFAULTS } from '../shared/config.ts'
 import { Card } from './Card.tsx'
 import { ErrorBoundary } from './ErrorBoundary.tsx'
 import { Tooltip } from './Tooltip.tsx'
+import type { SessionModel } from '../shared/api.ts'
 import type {
   InputActions,
   InputState,
   LocalizedSlotProps,
   RuntimeConfig,
+  SessionModelSelection,
   SnapshotSelectorHook,
   Translate,
+  UseProjectionHook,
 } from './types.ts'
 
 const EMPTY_INPUT: InputState = { draft: '', draftRev: 0, phase: 'plain' }
@@ -40,15 +43,56 @@ interface EntryButtonViewProps {
   readonly phase: InputState['phase']
   readonly draft: string
   readonly draftRev: number
+  /** 主会话当前模型选择；打开卡片时快照一次，随后随请求体下发。 */
+  readonly sessionModel?: SessionModel
 }
 
-/** 入口按钮：按宿主是否提供 `useInput` 选择实现。 */
+/** 把投影里的模型选择收窄成请求体可用的形状；缺 provider/model 时视为未知。 */
+function toSessionModel(
+  selection: SessionModelSelection | null | undefined,
+): SessionModel | undefined {
+  if (selection === null || selection === undefined) return undefined
+  const { provider, model, reasoningEffort } = selection
+  if (typeof provider !== 'string' || provider === '') return undefined
+  if (typeof model !== 'string' || model === '') return undefined
+  return typeof reasoningEffort === 'string' && reasoningEffort !== ''
+    ? { provider, model, reasoningEffort }
+    : { provider, model }
+}
+
+/** 入口按钮：按宿主是否提供 `useInput` / `useProjection` 选择实现。 */
 export function EntryButton(props: LocalizedSlotProps) {
-  const { useInput } = props
-  return useInput === undefined ? (
-    <StandaloneButton {...props} />
-  ) : (
-    <ConnectedButton {...props} useInput={useInput} />
+  const { useInput, useProjection } = props
+  if (useInput === undefined) return <StandaloneButton {...props} />
+  if (useProjection === undefined) return <ConnectedButton {...props} useInput={useInput} />
+  return <ProjectedButton {...props} useInput={useInput} useProjection={useProjection} />
+}
+
+/** 宿主提供了会话投影：额外订阅主会话当前的模型选择。 */
+function ProjectedButton({
+  useInput,
+  useProjection,
+  ...rest
+}: LocalizedSlotProps & {
+  readonly useInput: SnapshotSelectorHook<InputState>
+  readonly useProjection: UseProjectionHook
+}) {
+  const phase = useInput((state) => state.phase)
+  const draft = useInput((state) => state.draft)
+  const draftRev = useInput((state) => state.draftRev)
+  const selection = useProjection(
+    'modelSelection',
+    (value) => value?.pending ?? value?.lastUsed ?? null,
+  )
+  return (
+    <EntryButtonView
+      {...rest}
+      useInput={useInput}
+      phase={phase}
+      draft={draft}
+      draftRev={draftRev}
+      sessionModel={toSessionModel(selection)}
+    />
   )
 }
 
@@ -85,19 +129,24 @@ function EntryButtonView({
   phase,
   draft,
   draftRev,
+  sessionModel,
 }: EntryButtonViewProps) {
   const disabled = phase !== 'plain' || inputActions === undefined || t === undefined
-  const [snapshot, setSnapshot] = useState<{ draft: string; rev: number } | null>(null)
+  const [snapshot, setSnapshot] = useState<{
+    draft: string
+    rev: number
+    sessionModel?: SessionModel
+  } | null>(null)
   const [tooltipVisible, setTooltipVisible] = useState(false)
   // 空草稿提示：点入口若输入为空/纯空白，弹轻量 toast（约 3 秒），不打开卡片。
   const [emptyToastVisible, setEmptyToastVisible] = useState(false)
   const buttonRef = useRef<HTMLButtonElement>(null)
   const timerRef = useRef<number | undefined>(undefined)
   const toastTimerRef = useRef<number | undefined>(undefined)
-  const latest = useRef({ draft, draftRev })
+  const latest = useRef({ draft, draftRev, sessionModel })
   useEffect(() => {
-    latest.current = { draft, draftRev }
-  }, [draft, draftRev])
+    latest.current = { draft, draftRev, sessionModel }
+  }, [draft, draftRev, sessionModel])
 
   const clearTimer = () => {
     if (timerRef.current !== undefined) {
@@ -153,12 +202,26 @@ function EntryButtonView({
     }
     setSnapshot((current) => {
       if (current !== null) return null
-      return { draft: latest.current.draft, rev: latest.current.draftRev }
+      const opened: { draft: string; rev: number; sessionModel?: SessionModel } = {
+        draft: latest.current.draft,
+        rev: latest.current.draftRev,
+      }
+      if (latest.current.sessionModel !== undefined)
+        opened.sessionModel = latest.current.sessionModel
+      return opened
     })
   }
 
   const open = snapshot !== null
   const runtime: RuntimeConfig = config?.() ?? CONFIG_DEFAULTS
+  // 只有配置了具体模型才下发推理等级；跟随主会话时等级随 sessionModel 走。
+  const reasoningEffort =
+    typeof runtime.modelOverride === 'string' &&
+    typeof runtime.reasoningEffort === 'string' &&
+    runtime.modelOverride !== '' &&
+    runtime.reasoningEffort !== ''
+      ? runtime.reasoningEffort
+      : undefined
 
   return (
     <>
@@ -224,6 +287,8 @@ function EntryButtonView({
             maxInputChars={runtime.maxInputChars}
             streaming={runtime.stream}
             modelLabel={runtime.modelOverride ?? undefined}
+            reasoningEffort={reasoningEffort}
+            sessionModel={snapshot.sessionModel}
             onClose={() => setSnapshot(null)}
           />
         </ErrorBoundary>

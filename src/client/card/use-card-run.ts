@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react'
 
-import type { OptimizeRequestBody, TemplateLoadError } from '../../shared/api.ts'
+import type { OptimizeRequestBody, SessionModel, TemplateLoadError } from '../../shared/api.ts'
 import { MAX_DIRECTION_CHARS } from '../../shared/api.ts'
 import {
   pickDefaultTemplate,
@@ -23,11 +23,15 @@ import { resolveIterateTemplate } from './card-view.ts'
 /** reducer 事件的窄化口；调用方只需要能派发事件。 */
 type Dispatch = (event: Parameters<typeof reduceCard>[1]) => void
 
-/** 请求体里「每次新建组都带上」的三项。 */
+/** 请求体里「每次新建组都带上」的固定项：模式、模板、流式开关与模型选择。 */
 export interface RequestBase {
   readonly mode: CardState['mode']
   readonly templateId: string
   readonly stream: boolean
+  /** 配置里指定的推理等级；仅在配置了具体模型时携带（04-api §8）。 */
+  readonly reasoningEffort?: string
+  /** 主会话当前模型选择；由入口按钮在打开卡片时读取一次，用于「跟随主会话默认」。 */
+  readonly sessionModel?: SessionModel
 }
 
 /** 编排属性。 */
