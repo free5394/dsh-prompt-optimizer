@@ -1,8 +1,8 @@
 /**
  * 版本 chip 组：结果区与历史组共用同一套渲染与选择语义（06 §4/§7）。
  *
- * `inline` 只影响布局（历史组与组名同一行，R-05）；`onSelect` 缺省时选中事件
- * 直接派发给 reducer 的 `version` 动作。
+ * `inline` 只影响布局（历史组与组名同一行，R-05）；`onSelect` 由调用方提供：
+ * 本次结果派发 reducer 的 `version`，历史组写本地选中；缺省时点击不动状态。
  */
 
 import type { ReactNode } from 'react'
