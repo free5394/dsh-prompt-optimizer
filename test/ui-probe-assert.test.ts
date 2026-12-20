@@ -116,6 +116,9 @@ function passEvidence(): OptimizeEvidence {
     resultStillEdited: true,
     errorFooterButtons: ['开始优化'],
     errorTemplateDisabled: false,
+    errorBlockInOptRegion: true,
+    errorBannerInOptRegion: true,
+    errorBannerOutsideOptRegion: false,
     composerMatchesResult: true,
     cardAfterClose: 0,
     cardAfterAbort: 0,
@@ -374,6 +377,20 @@ test('错误态底部不是唯一「开始优化」或模板被锁 → 失败', 
     { ...passEvidence(), errorFooterButtons: ['重试'], errorTemplateDisabled: true },
     '错误态底部应只有',
     '错误态模板不应被锁',
+  )
+})
+
+test('错误块不在优化区、错误横幅跑到 compare 顶部 → 失败', () => {
+  expectFail(
+    {
+      ...passEvidence(),
+      errorBlockInOptRegion: false,
+      errorBannerInOptRegion: false,
+      errorBannerOutsideOptRegion: true,
+    },
+    '错误块应位于优化工作区内容位',
+    '错误横幅应位于优化区错误块内',
+    '错误横幅不应渲染在 compare 顶部',
   )
 })
 

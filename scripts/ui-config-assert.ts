@@ -44,6 +44,18 @@ const NUMBER_FIELD_KEYS = ['maxInputChars'] as const
 /** 默认模板下拉的两个分组，顺序与卡片下拉一致（06-ui §11）。 */
 const TEMPLATE_GROUPS = ['用户提示词', '系统提示词'] as const
 
+/** 设置页应渲染的 5 个字段标签（06-ui §11，countdownSeconds 已移除）。 */
+const CONFIG_FIELD_LABELS = [
+  '默认模板',
+  '用户模板目录',
+  '输入上限',
+  '流式输出',
+  '指定模型',
+] as const
+
+/** 已移除的倒计时字段标签，不得再出现在设置页（issue #94）。 */
+const REMOVED_COUNTDOWN_LABEL = '倒计时秒数'
+
 /** 本期不进下拉的模板前缀：迭代模板只在「继续优化」界面出现（06-ui §14）。 */
 const EXCLUDED_PREFIX = 'iterate'
 
@@ -80,6 +92,14 @@ export function evaluateConfigEvidence(evidence: ConfigEvidence): AssertionResul
     failures.push(
       `配置区没有渲染：期望 1 个 [data-plugin-config]，实际 ${String(evidence.configSection ?? '未记录')}`,
     )
+  }
+  const sectionText = evidence.sectionText ?? ''
+  const missingLabels = CONFIG_FIELD_LABELS.filter((label) => !sectionText.includes(label))
+  if (missingLabels.length > 0) {
+    failures.push(`设置页缺少字段标签：${missingLabels.join('、')}（§11 五项配置）`)
+  }
+  if (sectionText.includes(REMOVED_COUNTDOWN_LABEL)) {
+    failures.push(`设置页仍残留已移除的「${REMOVED_COUNTDOWN_LABEL}」字段（#94 移除倒计时）`)
   }
 
   // §11 允许两条路径：清单可用时是原生下拉，取不到清单时降级文本输入。

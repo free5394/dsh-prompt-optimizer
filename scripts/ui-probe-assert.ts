@@ -170,6 +170,12 @@ export interface OptimizeEvidence {
   resultStillEdited?: boolean
   errorFooterButtons?: string[]
   errorTemplateDisabled?: boolean
+  /** ERROR 错误块是否位于优化工作区内容位（06-ui §3 ERROR）。 */
+  errorBlockInOptRegion?: boolean
+  /** 错误横幅是否位于优化区错误块内。 */
+  errorBannerInOptRegion?: boolean
+  /** 错误横幅是否错误地渲染在 compare 顶部（原始区之前）。 */
+  errorBannerOutsideOptRegion?: boolean
   composerMatchesResult?: boolean
   cardAfterClose?: number
   cardAfterAbort?: number
@@ -453,6 +459,15 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
   }
   if (evidence.errorTemplateDisabled === true) {
     failures.push('错误态模板不应被锁：允许换模板后重新开始')
+  }
+  if (evidence.errorBlockInOptRegion !== true) {
+    failures.push('错误块应位于优化工作区内容位（[data-dsh-po-opt-region] [data-dsh-po-error]）')
+  }
+  if (evidence.errorBannerInOptRegion !== true) {
+    failures.push('错误横幅应位于优化区错误块内')
+  }
+  if (evidence.errorBannerOutsideOptRegion !== false) {
+    failures.push('错误横幅不应渲染在 compare 顶部（原始区之前）')
   }
   // 运行期三区锁定与优化区开合口径（06-ui.md §3 RUNNING / §4 优化工作区）。
   // 快照必填：缺证据即失败，防止新口径「没采集」被当成「已通过」。

@@ -98,6 +98,22 @@ async function readOptimizeRegion() {
     const head = region.querySelector('[data-dsh-po-region-head]')
     const title = region.querySelector('[data-dsh-po-region-title]')
     const arrow = region.querySelector('[data-dsh-po-region-arrow]')
+    const details = region instanceof HTMLDetailsElement ? region : region.querySelector('details')
+    const summary = details instanceof HTMLDetailsElement ? details.querySelector('summary') : null
+    const style = window.getComputedStyle(region)
+    const open =
+      details instanceof HTMLDetailsElement
+        ? details.open
+        : style.display !== 'none' && style.visibility !== 'hidden'
+    const locked =
+      head?.getAttribute('aria-disabled') === 'true' ||
+      summary?.getAttribute('aria-disabled') === 'true'
+    let arrowTransform = ''
+    if (arrow !== null) {
+      arrowTransform = window.getComputedStyle(arrow).transform
+    } else if (summary !== null) {
+      arrowTransform = window.getComputedStyle(summary, '::before').transform
+    }
     const headerInteractive =
       head !== null &&
       (head.tagName === 'SUMMARY' ||
@@ -106,11 +122,11 @@ async function readOptimizeRegion() {
         head.getAttribute('role') === 'button' ||
         head.getAttribute('aria-disabled') !== null)
     return {
-      open: true,
-      locked: false,
-      arrow: arrow === null ? '' : window.getComputedStyle(arrow).transform,
+      open,
+      locked,
+      arrow: arrowTransform,
       title: title?.textContent?.trim() ?? null,
-      isDetails: region instanceof HTMLDetailsElement || region.querySelector('details') !== null,
+      isDetails: details !== null,
       arrowHidden: arrow?.getAttribute('aria-hidden') === 'true',
       headerInteractive,
     }
@@ -839,6 +855,18 @@ try {
   await page.waitForSelector('[data-dsh-po-error]', { timeout: 20_000 })
   evidence.errorFooterButtons = await page.locator('[data-dsh-po-footer] button').allTextContents()
   evidence.errorTemplateDisabled = await page.locator('[data-dsh-po-template]').isDisabled()
+  evidence.errorBlockInOptRegion = await page.evaluate(
+    () => document.querySelector('[data-dsh-po-opt-region] [data-dsh-po-error]') !== null,
+  )
+  evidence.errorBannerInOptRegion = await page.evaluate(
+    () =>
+      document.querySelector(
+        '[data-dsh-po-opt-region] [data-dsh-po-error] [data-dsh-po-banner="error"]',
+      ) !== null,
+  )
+  evidence.errorBannerOutsideOptRegion = await page.evaluate(
+    () => document.querySelector('[data-dsh-po-compare] > [data-dsh-po-banner="error"]') !== null,
+  )
   await page.screenshot({ path: resolve(outDir, 'card-error.png'), fullPage: true })
   await page.unroute('**/dsh-prompt-optimizer/optimize')
   await page.getByRole('button', { name: TEXT.close, exact: true }).last().click()

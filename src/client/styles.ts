@@ -608,8 +608,7 @@ export const STYLES = `
   width: 100%;
   margin-bottom: 4px;
 }
-.dsh-po-region-head[aria-disabled='true'],
-.dsh-po-card__label[aria-disabled='true'] {
+.dsh-po-region-head[aria-disabled='true'] {
   cursor: default;
 }
 .dsh-po-region-title {

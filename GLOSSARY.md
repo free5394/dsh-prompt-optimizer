@@ -38,7 +38,7 @@ _Avoid_: 倒计时区、四区布局、可折叠优化区。
 
 ## 区域头（Region head）
 
-三个区域共用的标题行（`data-dsh-po-region-head`）：标题 `data-dsh-po-region-title` 为 13 px / 600 / primary，箭头 `data-dsh-po-region-arrow` 为 11 px / secondary。原始区与历史区用 `details`/`summary` 包裹，箭头随展开旋转；优化区为普通容器 + 静态展开箭头（`aria-hidden="true"`），不可点击、无键盘处理、无 `aria-disabled`。
+三个区域共用的标题行（`data-dsh-po-region-head`）：标题 `data-dsh-po-region-title` 为 13 px / 600 / primary，箭头 `data-dsh-po-region-arrow` 为 11 px / tertiary。原始区与历史区用 `details`/`summary` 包裹，箭头随展开旋转；优化区为普通容器 + 静态展开箭头（`aria-hidden="true"`），不可点击、无键盘处理、无 `aria-disabled`。
 
 _Avoid_: 区块标题、折叠按钮（优化区不是按钮）。
 

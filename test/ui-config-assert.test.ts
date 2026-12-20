@@ -138,6 +138,26 @@ test('配置区没有渲染 → 失败', () => {
   expectFail({ ...passEvidence(), configSection: 0 }, '配置区')
 })
 
+test('设置页缺少字段标签 → 失败', () => {
+  expectFail(
+    {
+      ...passEvidence(),
+      sectionText: '配置\n默认模板\n用户模板目录\n输入上限\n流式输出',
+    },
+    '指定模型',
+  )
+})
+
+test('设置页残留倒计时字段 → 失败', () => {
+  expectFail(
+    {
+      ...passEvidence(),
+      sectionText: '配置\n默认模板\n用户模板目录\n输入上限\n倒计时秒数\n流式输出\n指定模型',
+    },
+    '倒计时秒数',
+  )
+})
+
 test('控件既不是下拉也不是文本输入 → 失败', () => {
   expectFail({ ...passEvidence(), templateTag: 'DIV' }, '原生下拉')
 })
@@ -149,7 +169,8 @@ test('清单不可用时降级文本输入且降级说明可见 → PASS', () =>
     templateTag: 'INPUT',
     templateOptions: [],
     templateGroups: [],
-    sectionText: '配置\n默认模板\n模板清单不可用，直接填写模板 id。',
+    sectionText:
+      '配置\n默认模板\n用户模板目录\n输入上限\n流式输出\n指定模型\n模板清单不可用，直接填写模板 id。',
   })
   assert.deepEqual(result, { ok: true, failures: [] })
 })

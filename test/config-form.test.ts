@@ -204,6 +204,16 @@ test('就绪时渲染全部 5 个字段并带当前值', async () => {
   for (const key of keys) {
     assert.ok(container.querySelector(`#dsh-po-config-${key}`) !== null, `缺少字段 ${key}`)
   }
+  assert.equal(
+    container.querySelector('#dsh-po-config-countdownSeconds'),
+    null,
+    '倒计时字段已移除，不应再渲染',
+  )
+  assert.equal(
+    container.querySelectorAll('.dsh-po-config__field').length,
+    5,
+    '设置页只渲染 5 个字段',
+  )
   assert.equal(input(container, 'maxInputChars').value, '25000')
   assert.equal(input(container, 'maxInputChars').getAttribute('min'), '1000')
   assert.equal(input(container, 'maxInputChars').getAttribute('max'), '200000')

@@ -90,9 +90,9 @@ export function configFromValues(
     const raw = values[key]
     return typeof raw === 'string' ? raw : fallback[key]
   }
-  const count = (key: 'maxInputChars'): number => {
-    const raw = values[key]
-    return typeof raw === 'number' && Number.isFinite(raw) ? raw : fallback[key]
+  const count = (): number => {
+    const raw = values.maxInputChars
+    return typeof raw === 'number' && Number.isFinite(raw) ? raw : fallback.maxInputChars
   }
   const model = values.modelOverride
   let normalizedModel = fallback.modelOverride
@@ -103,7 +103,7 @@ export function configFromValues(
     ...fallback,
     defaultTemplateId: text('defaultTemplateId'),
     templateDir: text('templateDir'),
-    maxInputChars: count('maxInputChars'),
+    maxInputChars: count(),
     stream: typeof values.stream === 'boolean' ? values.stream : fallback.stream,
     modelOverride: normalizedModel,
   }

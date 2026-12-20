@@ -696,7 +696,7 @@ export function Card(props: CardProps) {
   const footerActions = (): ReactNode => {
     if (running) {
       return (
-        <button type="button" className="dsh-po-btn" onClick={stop}>
+        <button type="button" className="dsh-po-btn" data-dsh-po-action="stop" onClick={stop}>
           {t('action.stop')}
         </button>
       )
@@ -709,6 +709,7 @@ export function Card(props: CardProps) {
         <button
           type="button"
           className={done ? 'dsh-po-btn dsh-po-btn--primary dsh-po-btn--lg' : 'dsh-po-btn'}
+          data-dsh-po-action={done ? 'optimize' : 'stopping'}
           disabled={!done}
           onClick={done ? () => void start() : undefined}
         >
@@ -720,6 +721,7 @@ export function Card(props: CardProps) {
       <button
         type="button"
         className="dsh-po-btn dsh-po-btn--primary"
+        data-dsh-po-action="start"
         disabled={!canStart(state)}
         onClick={() => void start()}
       >
@@ -762,7 +764,7 @@ export function Card(props: CardProps) {
     },
   ]
 
-  /** DONE 顶部横幅：失败优先，其次「已停止」提示。 */
+  /** 结果横幅：失败优先，其次「已停止」提示；ERROR 时由优化区错误块渲染。 */
   const resultBanner = (): ReactNode => {
     if (state.errorCode !== undefined) {
       return (
@@ -965,8 +967,9 @@ export function Card(props: CardProps) {
           <p className="dsh-po-card__hint">{t('state.ready')}</p>
         </div>
       ) : null}
-      {!isReady && isError ? (
+      {isError ? (
         <div className="dsh-po-empty" role="alert" data-dsh-po-error="">
+          {resultBanner()}
           <p className="dsh-po-empty__title">{t('state.error')}</p>
           <p className="dsh-po-error-text">
             {t(ERROR_I18N_KEY[state.errorCode ?? 'E_INTERNAL'] ?? 'error.internal', {
@@ -1175,7 +1178,7 @@ export function Card(props: CardProps) {
           {state.phase === 'closed' ? null : (
             <>
               <div className="dsh-po-card__section dsh-po-compare" data-dsh-po-compare="">
-                {resultBanner()}
+                {isError ? null : resultBanner()}
                 {originalBlock}
                 {optRegion(regionsLocked)}
               </div>
