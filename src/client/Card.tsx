@@ -10,24 +10,22 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
-import type { OptimizeRequestBody, TemplateLoadError } from '../shared/api.ts'
-import { MAX_DIRECTION_CHARS } from '../shared/api.ts'
 import {
   canStart,
   createCardState,
   draftChanged,
-  pickDefaultTemplate,
   reduceCard,
   selectedVersion,
   type CardState,
   type DraftBaseline,
 } from '../shared/card.ts'
 import { charCount } from '../shared/text.ts'
-import { ApiFailure, fetchTemplates, runOptimize } from './api.ts'
-import { resolveIterateTemplate, viewOf, type CardViewModel } from './card/card-view.ts'
+
+import { viewOf, type CardViewModel } from './card/card-view.ts'
 import { copyToClipboard } from './card/clipboard.ts'
 import { trapTabFocus } from './card/focus.ts'
 import { createResultActions } from './card/result-actions.ts'
+import { useCardRun } from './card/use-card-run.ts'
 import { useFlash } from './card/use-flash.ts'
 import { IterateModal } from './card/IterateModal.tsx'
 import { OptRegion } from './card/OptRegion.tsx'
@@ -89,11 +87,6 @@ export function Card(props: CardProps) {
   )
   // 首帧不量 DOM：尺寸在 useLayoutEffect 里按锚点算好再绘制，避免渲染期副作用。
   const [layout, setLayout] = useState<CardLayout>({ left: 0, width: 0, maxHeight: 0 })
-  const [templatesFailed, setTemplatesFailed] = useState(false)
-  // 模板清单是否已有结果（成功或失败）。自动开始要等它，否则会拿着配置里的
-  // 初始 id 与硬编码的 user 模式抢先发请求（03-data-model §2 的回退也就失效）。
-  const [templatesSettled, setTemplatesSettled] = useState(false)
-  const [templatesErrors, setTemplatesErrors] = useState<readonly TemplateLoadError[]>([])
   // 「已复制 / 已替换」回显：一个计时表按 id 管四处（本次结果与历史组各两个）。
   const flash = useFlash(FLASH_MS)
   // 替换未能写回时给出的原因：草稿已变化（用户取消确认）或写入本身失败。
@@ -136,11 +129,6 @@ export function Card(props: CardProps) {
   // 替换的比对基准。初始是打开卡片时的快照；替换成功后改写成结果文本，避免
   // 写回自身引起的 draftRev 递增被当成「用户改过草稿」再弹一次确认。
   const baselineRef = useRef<DraftBaseline>({ text: initialDraft, rev: initialRev })
-  // start / 相位 / 布防的 ref 副本：供 effect、计时器与事件回调读取最新值。
-  const startRef = useRef<() => void>(() => {})
-  const phaseRef = useRef<CardState['phase']>(state.phase)
-  phaseRef.current = state.phase
-  const armedRef = useRef(false)
   const requestBase = useMemo(
     () => ({ mode: state.mode, templateId: state.templateId, stream: streaming }),
     [state.mode, state.templateId, streaming],
@@ -150,125 +138,20 @@ export function Card(props: CardProps) {
     setState((current) => reduceCard(current, event))
   }, [])
 
-  /** 视口或布局变化时重算位置。 */
-  const relayout = useCallback(() => setLayout(computeLayout(anchor)), [anchor])
+  // 模板加载、请求编排与首开自动开始都在 use-card-run 里；这里只接它的产出。
+  const { templatesFailed, templatesErrors, close, start, continueOptimize, stop } = useCardRun({
+    state,
+    dispatch,
+    update: setState,
+    requestBase,
+    maxInputChars,
+    iterateDirection,
+    setIterateOpen,
+    onClose,
+    abortRef,
+  })
 
-  /**
-   * 量一次「头部 + 主体内容 + 底部」的自然高度，作为卡片显式高度的依据。
-   *
-   * 量的是主体内部内容容器的 `scrollHeight`：主体自己带 `overflow: auto`，
-   * 一旦卡片被 `maxHeight` 夹住，`offsetHeight` 只会返回夹后的值，量不出真实高度。
-   * 观测对象同样是内容容器而不是卡片根节点，否则会形成
-   * 「改高度 → 触发观测 → 再改高度」的回环。量不到（无布局环境、高度为 0）时
-   * 置 null，退回 `max-height` 的老行为。
-   */
-  const measureHeight = useCallback(() => {
-    const header = headerRef.current
-    const body = bodyRef.current
-    const footer = footerRef.current
-    if (header === null || body === null || footer === null) return
-    const total = header.offsetHeight + body.scrollHeight + footer.offsetHeight
-    setContentHeight(total > 0 ? total : null)
-    // 首帧量到的是挂载高度，不该有动画；此后的变化才开启过渡。
-    if (total > 0 && !heightAnimatedRef.current) {
-      heightAnimatedRef.current = true
-      setHeightAnimated(true)
-    }
-  }, [])
-
-  useLayoutEffect(() => {
-    relayout()
-    window.addEventListener('resize', relayout)
-    window.addEventListener('scroll', relayout, true)
-    // 输入区会随内容增高，只在 resize/scroll 时重算会漏掉它（06-ui §12）。
-    const observer =
-      typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(relayout)
-    observer?.observe(anchor)
-    return () => {
-      window.removeEventListener('resize', relayout)
-      window.removeEventListener('scroll', relayout, true)
-      observer?.disconnect()
-    }
-  }, [anchor, relayout])
-
-  /**
-   * 内容高度变化后重算卡片显式高度（06 §8：高度过渡只跟随内容变化）。
-   *
-   * 主体自己带 `overflow: auto`，被 `maxHeight` 夹住时它的边框盒尺寸恒定，
-   * 观测主体只会漏掉内容继续增长的场景；所以观测主体的每个直接子节点，
-   * 并在阶段切换时重建观测（子节点集合随阶段变化）。
-   */
-  useLayoutEffect(() => {
-    measureHeight()
-    if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(measureHeight)
-    const body = bodyRef.current
-    if (body !== null) {
-      for (const child of Array.from(body.children)) observer.observe(child)
-    }
-    for (const node of [headerRef.current, footerRef.current]) {
-      if (node !== null) observer.observe(node)
-    }
-    return () => observer.disconnect()
-  }, [measureHeight, state.phase])
-
-  // 流式结果增长时始终停在底部（06-ui §4）。
-  useEffect(() => {
-    if (state.phase !== 'running' && state.phase !== 'stopping') return
-    const node = resultRef.current
-    if (node === null) return
-    node.scrollTop = node.scrollHeight
-  }, [state.phase, state.streamBuffer])
-
-  /** 打开时拉模板清单。 */
-  useEffect(() => {
-    const controller = new AbortController()
-    void fetchTemplates(controller.signal)
-      .then((body) => {
-        dispatch({ type: 'templates', templates: body.templates })
-        setTemplatesErrors(body.errors)
-        setState((current) => {
-          // 命中清单时也要校正模式：配置可能指向 system 模板，而初态固定 user。
-          const selected = body.templates.find((item) => item.id === current.templateId)
-          if (selected !== undefined && selected.mode !== 'iterate') {
-            return selected.mode === current.mode
-              ? current
-              : reduceCard(current, { type: 'mode', mode: selected.mode })
-          }
-          // 缺失或指向 iterate：按 03-data-model §2 回退到可用的初始模板。
-          const fallback = pickDefaultTemplate(body.templates, current.templateId)
-          if (fallback === undefined) return current
-          const template = body.templates.find((item) => item.id === fallback)
-          return reduceCard(reduceCard(current, { type: 'template', templateId: fallback }), {
-            type: 'mode',
-            mode: template?.mode ?? current.mode,
-          })
-        })
-      })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted) return
-        if (error instanceof ApiFailure && error.code === 'E_AUTH') {
-          dispatch({ type: 'reject', code: 'E_AUTH' })
-          return
-        }
-        setTemplatesFailed(true)
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setTemplatesSettled(true)
-      })
-    return () => controller.abort()
-  }, [dispatch])
-
-  /**
-   * 关闭等同「停止」再关闭（FR-02）：先中断在途请求，再由 `close` 丢弃本次会话的
-   * 全部结果；草稿由宿主保留，这里从不写回。
-   */
-  const close = useCallback(() => {
-    abortRef.current?.abort()
-    abortRef.current = null
-    dispatch({ type: 'close' })
-    onClose()
-  }, [dispatch, onClose])
+  /** close 的 ref 副本：焦点与 Esc 的 effect 只挂载一次，靠它读到最新的 close。 */
   const closeRef = useRef(close)
   closeRef.current = close
 
@@ -340,102 +223,75 @@ export function Card(props: CardProps) {
     return () => window.clearTimeout(timer)
   }, [state.replacedAt])
 
-  /** 发送一次请求并把流式回包翻译成 reducer 事件；abort 走 STOPPING → stopped。 */
-  const runRequest = useCallback(
-    async (request: OptimizeRequestBody, runEvent: Parameters<typeof reduceCard>[1]) => {
-      const controller = new AbortController()
-      abortRef.current = controller
-      dispatch(runEvent)
-      try {
-        await runOptimize(
-          request,
-          {
-            onStart: (frame) => dispatch({ type: 'accepted', requestId: frame.requestId }),
-            onDelta: (delta) => dispatch({ type: 'delta', text: delta }),
-            onDone: (frame) => dispatch({ type: 'done', text: frame.text, at: Date.now() }),
-            onError: (frame) => dispatch({ type: 'fail', code: frame.code }),
-          },
-          controller.signal,
-        )
-      } catch (error) {
-        if (controller.signal.aborted) {
-          // 用户停止触发的 abort：交由 STOPPING → stopped 落定，不当作失败。
-          dispatch({ type: 'stopped' })
-          return
-        }
-        const code = error instanceof ApiFailure ? error.code : 'E_INTERNAL'
-        dispatch({ type: 'fail', code })
-      } finally {
-        if (abortRef.current === controller) abortRef.current = null
-      }
-    },
-    [dispatch],
-  )
-
-  /** 新建优化组发起一次优化（READY / ERROR / DONE 均可）。 */
-  const start = useCallback(async () => {
-    // 单请求互斥：已在运行/停止过渡或在途请求时忽略重复触发。
-    if (phaseRef.current === 'running' || phaseRef.current === 'stopping') return
-    if (abortRef.current !== null) return
-    // 模板清单未就绪时 state.mode 还是打开时的初值，发出去可能与该模板的 mode 不符。
-    if (!state.templates.some((item) => item.id === state.templateId)) return
-    const text = state.snapshot.text
-    if (text.trim().length === 0) {
-      dispatch({ type: 'reject', code: 'E_BAD_REQUEST' })
-      return
-    }
-    if (charCount(text) > maxInputChars) {
-      dispatch({ type: 'reject', code: 'E_TOO_LONG' })
-      return
-    }
-    const request: OptimizeRequestBody = { ...requestBase, prompt: text }
-    await runRequest(request, { type: 'start', request, at: Date.now() })
-  }, [dispatch, maxInputChars, requestBase, runRequest, state])
-
-  /** 继续优化：在模态框确认后，以选中版本为基准向当前组追加版本。 */
-  const continueOptimize = useCallback(async () => {
-    if (phaseRef.current !== 'done') return
-    if (abortRef.current !== null) return
-    const base = selectedVersion(state)
-    if (base === undefined) return
-    const direction = iterateDirection.trim()
-    if (direction.length === 0 || charCount(direction) > MAX_DIRECTION_CHARS) return
-    const resolvedTemplate = resolveIterateTemplate(state.templates)
-    if (resolvedTemplate === undefined) return
-    const request: OptimizeRequestBody = {
-      ...requestBase,
-      prompt: base.text,
-      mode: 'iterate',
-      templateId: resolvedTemplate.id,
-      direction,
-    }
-    setIterateOpen(false)
-    await runRequest(request, { type: 'iterate', request, at: Date.now() })
-  }, [iterateDirection, requestBase, runRequest, state])
-
-  /** 中止当前请求。 */
-  const stop = useCallback(() => {
-    if (phaseRef.current !== 'running') return
-    // 先进入 STOPPING，abort 落定后由 start 的 catch 发 stopped 收尾。
-    dispatch({ type: 'stop' })
-    abortRef.current?.abort()
-    abortRef.current = null
-  }, [dispatch])
-
-  startRef.current = () => {
-    void start()
-  }
+  /** 视口或布局变化时重算位置。 */
+  const relayout = useCallback(() => setLayout(computeLayout(anchor)), [anchor])
 
   /**
-   * 首次打开时的自动开始：模板清单就绪后立即发起一次优化。
-   * `armedRef` 保证只触发一次；手动停止回到 READY 或 DONE 后点【开始优化】不再经过这里。
+   * 量一次「头部 + 主体内容 + 底部」的自然高度，作为卡片显式高度的依据。
+   *
+   * 量的是主体内部内容容器的 `scrollHeight`：主体自己带 `overflow: auto`，
+   * 一旦卡片被 `maxHeight` 夹住，`offsetHeight` 只会返回夹后的值，量不出真实高度。
+   * 观测对象同样是内容容器而不是卡片根节点，否则会形成
+   * 「改高度 → 触发观测 → 再改高度」的回环。量不到（无布局环境、高度为 0）时
+   * 置 null，退回 `max-height` 的老行为。
    */
+  const measureHeight = useCallback(() => {
+    const header = headerRef.current
+    const body = bodyRef.current
+    const footer = footerRef.current
+    if (header === null || body === null || footer === null) return
+    const total = header.offsetHeight + body.scrollHeight + footer.offsetHeight
+    setContentHeight(total > 0 ? total : null)
+    // 首帧量到的是挂载高度，不该有动画；此后的变化才开启过渡。
+    if (total > 0 && !heightAnimatedRef.current) {
+      heightAnimatedRef.current = true
+      setHeightAnimated(true)
+    }
+  }, [])
+
+  useLayoutEffect(() => {
+    relayout()
+    window.addEventListener('resize', relayout)
+    window.addEventListener('scroll', relayout, true)
+    // 输入区会随内容增高，只在 resize/scroll 时重算会漏掉它（06-ui §12）。
+    const observer =
+      typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(relayout)
+    observer?.observe(anchor)
+    return () => {
+      window.removeEventListener('resize', relayout)
+      window.removeEventListener('scroll', relayout, true)
+      observer?.disconnect()
+    }
+  }, [anchor, relayout])
+
+  /**
+   * 内容高度变化后重算卡片显式高度（06 §8：高度过渡只跟随内容变化）。
+   *
+   * 主体自己带 `overflow: auto`，被 `maxHeight` 夹住时它的边框盒尺寸恒定，
+   * 观测主体只会漏掉内容继续增长的场景；所以观测主体的每个直接子节点，
+   * 并在阶段切换时重建观测（子节点集合随阶段变化）。
+   */
+  useLayoutEffect(() => {
+    measureHeight()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measureHeight)
+    const body = bodyRef.current
+    if (body !== null) {
+      for (const child of Array.from(body.children)) observer.observe(child)
+    }
+    for (const node of [headerRef.current, footerRef.current]) {
+      if (node !== null) observer.observe(node)
+    }
+    return () => observer.disconnect()
+  }, [measureHeight, state.phase])
+
+  // 流式结果增长时始终停在底部（06-ui §4）。
   useEffect(() => {
-    if (!templatesSettled) return
-    if (armedRef.current || state.phase !== 'ready') return
-    armedRef.current = true
-    void startRef.current()
-  }, [state.phase, templatesSettled])
+    if (state.phase !== 'running' && state.phase !== 'stopping') return
+    const node = resultRef.current
+    if (node === null) return
+    node.scrollTop = node.scrollHeight
+  }, [state.phase, state.streamBuffer])
 
   /**
    * 结果区键盘：焦点在结果区且没有选中文本时，Ctrl/Cmd+C 复制当前选中版本
