@@ -7,7 +7,7 @@
  * 收口时的 remove 要带包名（只写 remove 会报 ERR_PNPM_MUST_REMOVE_SOMETHING）。
  * 这里按 CONTRIBUTING「宿主界面探针」把整套流程串起来。
  *
- * 用法：node scripts/verify-ui-host.mjs [--profile=po-<worktree 后缀>] [--port=3099]
+ * 用法：pnpm run verify:ui:host -- [--profile=po-<worktree 后缀>] [--port=3099]
  * 省略 profile 时按当前 worktree 目录名推导（dsh-<后缀> → po-<后缀>）。
  */
 
@@ -16,6 +16,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { resolveBrowserPath } from './browser.mjs'
 import { argValue } from './check-lib.mjs'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -222,11 +223,12 @@ async function stopHost(child) {
 
 async function main() {
   if (process.argv.includes('--help') || process.argv.includes('-h')) {
-    console.log(
-      '用法：node scripts/verify-ui-host.mjs [--profile=po-<worktree 后缀>] [--port=3099]',
-    )
+    console.log('用法：pnpm run verify:ui:host -- [--profile=po-<worktree 后缀>] [--port=3099]')
     return
   }
+
+  // 浏览器缺失时在准备 profile/起宿主之前就失败，别等 verify:ui 跑到探针才报。
+  resolveBrowserPath()
 
   let child
   let exitCode = 0

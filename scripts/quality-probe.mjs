@@ -1274,10 +1274,14 @@ function main() {
 
   // 探针选择器：类名定位会在改 BEM 修饰符时静默失配，探针照样跑完、证据却指向空气。
   // 例外是 `#dsh-po-config-*`——它是 `<label htmlFor>` 的绑定目标，改名是显式改动。
-  const probeSelectorRoot = (name, content) => {
+  const probeSelectorRoot = (name, content, testContent) => {
     const dir = join(workDir, name)
     mkdirSync(join(dir, 'scripts'), { recursive: true })
     writeFileSync(join(dir, 'scripts', 'ui-fixture.mjs'), content, 'utf8')
+    if (testContent !== undefined) {
+      mkdirSync(join(dir, 'test'), { recursive: true })
+      writeFileSync(join(dir, 'test', 'fixture.test.ts'), testContent, 'utf8')
+    }
     return run(bins.probeSelectorGate, ['--root', dir])
   }
 
@@ -1292,6 +1296,24 @@ function main() {
     "await page.locator('[data-dsh-po-actions] button').click()\ndocument.querySelector('#dsh-po-config-modelOverride')\n",
   )
   check('探针选择器检查放行锚点与 id', accepts(anchorSelector))
+
+  const actionTextSelector = probeSelectorRoot(
+    'probe-selector-action-text',
+    "await page.locator('[data-dsh-po-action]').click()\n",
+    "await clickLabel('action.optimize')\nassert.ok(findButton(tZh('action.stop')))\nassert.ok(findButtonIn(root, tZh('history.restore')))\n",
+  )
+  const actionTextRejected =
+    rejects(/fixture\.test\.ts:1/, actionTextSelector) &&
+    rejects(/fixture\.test\.ts:2/, actionTextSelector) &&
+    rejects(/fixture\.test\.ts:3/, actionTextSelector)
+  check('探针选择器检查拦下测试按动作文案定位按钮', actionTextRejected)
+
+  const actionAnchoreSelector = probeSelectorRoot(
+    'probe-selector-action-anchor',
+    "await page.locator('[data-dsh-po-action]').click()\n",
+    "await clickAction('optimize')\nassert.equal(actionLabel('copy'), tZh('action.copied'))\n",
+  )
+  check('探针选择器检查放行测试走 data-* 锚点', accepts(actionAnchoreSelector))
 
   gate(bins.probeSelectorGate, [], '探针选择器检查放行真实仓库', (result) => result.status === 0)
 

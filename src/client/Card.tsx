@@ -862,6 +862,7 @@ export function Card(props: CardProps) {
                   <button
                     type="button"
                     className="dsh-po-btn dsh-po-btn--text dsh-po-history__restore"
+                    data-dsh-po-action="restore"
                     disabled={locked}
                     onClick={() => {
                       dispatch({

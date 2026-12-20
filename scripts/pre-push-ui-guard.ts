@@ -98,21 +98,11 @@ if (process.env.DSH_UI_SKIP === '1') {
 }
 
 if (process.env.DSH_UI_URL === undefined || process.env.DSH_UI_URL.length === 0) {
-  console.error(
-    [
-      '[pre-push:ui] 改过前端、服务端契约或验收脚本但没有宿主地址，拒绝推送。',
-      '一条命令（准备 profile → 起宿主 → 取 token → verify:ui → 停并 remove）：',
-      '  node scripts/verify-ui-host.mjs --profile po-<worktree 后缀> --port 3099',
-      '或手工起宿主后带上 ?token= 重推：',
-      '  pnpm run build',
-      '  dsh plugin --profile po-<worktree 后缀> add .',
-      '  dsh --profile po-<worktree 后缀> --port 3099 --no-open',
-      '  后台起宿主时横幅会被吞：stdout 重定向到 .scratch/host3099.log，再 grep token= 取值（只出现一次）',
-      '  DSH_UI_URL="http://127.0.0.1:3099/?token=<TOKEN>" git push',
-      '确无宿主可用时显式跳过（会留下未验证记录）：DSH_UI_SKIP=1 git push',
-    ].join('\n'),
+  console.log(
+    '[pre-push:ui] 未提供 DSH_UI_URL，自动跑 pnpm run verify:ui:host（准备 profile → 起宿主 → 取 token → verify:ui → 停并 remove）…',
   )
-  process.exit(1)
+  const run = spawnSync('pnpm', ['run', 'verify:ui:host'], { stdio: 'inherit', shell: true })
+  process.exit(run.status ?? 1)
 }
 
 console.log('[pre-push:ui] 开始真实宿主界面验收…')
