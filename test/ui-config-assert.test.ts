@@ -14,7 +14,7 @@ function passEvidence(): ConfigEvidence {
   return {
     detailVisible: 1,
     configSection: 1,
-    sectionText: '配置\n默认模板\n用户模板目录\n输入上限\n流式输出\n指定模型',
+    sectionText: '配置\n默认模板\n用户模板目录\n输入上限\n流式输出\n指定模型\n推理等级',
     templateTag: 'SELECT',
     templateOptions: ['user-plan', 'user-basic', 'system-basic'],
     templateGroups: ['用户提示词', '系统提示词'],
@@ -31,7 +31,27 @@ function passEvidence(): ConfigEvidence {
     maxInputAfterSave: '30000',
     degradeSection: 1,
     degradeTag: 'INPUT',
-    degradeText: '配置\n默认模板\n模板清单不可用，直接填写模板 id。',
+    degradeText:
+      '配置\n默认模板\n模板清单不可用，直接填写模板 id。\n模型清单不可用，可直接填写 provider/model。',
+    modelTag: 'SELECT',
+    modelOptions: ['', 'deepseek-official/deepseek-chat', 'deepseek-official/deepseek-reasoner'],
+    modelGroups: ['deepseek-official'],
+    modelValueInitial: '',
+    effortTag: 'SELECT',
+    effortDisabledInitial: true,
+    effortAfterModel: true,
+    modelEffortStates: [
+      { model: 'deepseek-official/deepseek-chat', disabled: true, efforts: [] },
+      {
+        model: 'deepseek-official/deepseek-reasoner',
+        disabled: false,
+        efforts: ['', 'low', 'high'],
+      },
+    ],
+    savedModelValue: 'deepseek-official/deepseek-reasoner',
+    savedEffortValue: 'high',
+    degradeModelTag: 'INPUT',
+    degradeEffortTag: null,
   }
 }
 
@@ -170,7 +190,7 @@ test('清单不可用时降级文本输入且降级说明可见 → PASS', () =>
     templateOptions: [],
     templateGroups: [],
     sectionText:
-      '配置\n默认模板\n用户模板目录\n输入上限\n流式输出\n指定模型\n模板清单不可用，直接填写模板 id。',
+      '配置\n默认模板\n用户模板目录\n输入上限\n流式输出\n指定模型\n推理等级\n模板清单不可用，直接填写模板 id。',
   })
   assert.deepEqual(result, { ok: true, failures: [] })
 })
@@ -200,4 +220,93 @@ test('下限 1000 被误判为越界 → 失败', () => {
 
 test('下限保存后没有回写 1000 → 失败', () => {
   expectFail({ ...passEvidence(), minAcceptedValue: '20000' }, '下限')
+})
+
+test('模型字段不是下拉 → 失败', () => {
+  expectFail({ ...passEvidence(), modelTag: 'INPUT' }, '模型字段应是原生下拉')
+})
+
+test('模型下拉缺少跟随主会话默认首项 → 失败', () => {
+  expectFail(
+    { ...passEvidence(), modelOptions: ['deepseek-official/deepseek-chat'] },
+    '跟随主会话默认',
+  )
+})
+
+test('模型下拉没有任何具体模型 → 失败', () => {
+  expectFail({ ...passEvidence(), modelOptions: [''] }, '没有任何已配置模型')
+})
+
+test('模型下拉没有 provider 分组 → 失败', () => {
+  expectFail({ ...passEvidence(), modelGroups: [] }, 'provider 分组')
+})
+
+test('首次打开模型下拉没有选中跟随主会话默认 → 失败', () => {
+  expectFail(
+    { ...passEvidence(), modelValueInitial: 'deepseek-official/deepseek-chat' },
+    '首次打开',
+  )
+})
+
+test('推理等级不是下拉 → 失败', () => {
+  expectFail({ ...passEvidence(), effortTag: 'INPUT' }, '推理等级应是原生下拉')
+})
+
+test('推理等级不在模型之后同排 → 失败', () => {
+  expectFail({ ...passEvidence(), effortAfterModel: false }, '紧随模型')
+})
+
+test('跟随主会话默认时等级下拉没有置灰 → 失败', () => {
+  expectFail({ ...passEvidence(), effortDisabledInitial: false }, '应置灰')
+})
+
+test('没有记录各模型的等级状态 → 失败', () => {
+  expectFail({ ...passEvidence(), modelEffortStates: [] }, '没有记录各模型')
+})
+
+test('无等级模型下等级下拉未置灰 → 失败', () => {
+  expectFail(
+    {
+      ...passEvidence(),
+      modelEffortStates: [
+        { model: 'deepseek-official/deepseek-chat', disabled: false, efforts: [] },
+      ],
+    },
+    '没有可选等级',
+  )
+})
+
+test('有等级模型下等级下拉被置灰 → 失败', () => {
+  expectFail(
+    {
+      ...passEvidence(),
+      modelEffortStates: [
+        { model: 'deepseek-official/deepseek-reasoner', disabled: true, efforts: ['', 'high'] },
+      ],
+    },
+    '不应置灰',
+  )
+})
+
+test('保存后没有回写模型值 → 失败', () => {
+  expectFail({ ...passEvidence(), savedModelValue: '' }, '模型值')
+})
+
+test('保存后没有回写推理等级 → 失败', () => {
+  expectFail({ ...passEvidence(), savedEffortValue: null }, '推理等级')
+})
+
+test('模型清单为空时没有降级为文本输入 → 失败', () => {
+  expectFail({ ...passEvidence(), degradeModelTag: 'SELECT' }, '模型字段应降级')
+})
+
+test('模型清单降级时仍渲染等级下拉 → 失败', () => {
+  expectFail({ ...passEvidence(), degradeEffortTag: 'SELECT' }, '不应渲染推理等级下拉')
+})
+
+test('模型清单降级时没有降级提示 → 失败', () => {
+  expectFail(
+    { ...passEvidence(), degradeText: '配置\n默认模板\n模板清单不可用，直接填写模板 id。' },
+    '模型清单',
+  )
 })

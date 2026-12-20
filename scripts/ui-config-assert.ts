@@ -11,7 +11,14 @@
  * 纯函数、无 IO，便于逐条单测。
  */
 
+import { readFileSync } from 'node:fs'
+
 import type { AssertionResult } from './ui-probe-assert.ts'
+
+/** 中文词典：设置页字段标签从这里反查，避免文案改了断言还硬编码旧标签。 */
+const ZH_DICT = JSON.parse(
+  readFileSync(new URL('../locale/zh.json', import.meta.url), 'utf8'),
+) as Record<string, string>
 
 /**
  * 只声明判定真正读的字段：探针多写的诊断字段（`sectionHtml`、`logs`）留给人工看，
@@ -36,6 +43,25 @@ export interface ConfigEvidence {
   minAcceptedValue?: string
   savedMessage?: string[]
   maxInputAfterSave?: string
+  modelTag?: string | null
+  modelOptions?: string[]
+  modelGroups?: (string | null)[]
+  modelValueInitial?: string | null
+  effortTag?: string | null
+  effortDisabledInitial?: boolean
+  effortAfterModel?: boolean
+  modelEffortStates?: ModelEffortState[]
+  savedModelValue?: string | null
+  savedEffortValue?: string | null
+  degradeModelTag?: string | null
+  degradeEffortTag?: string | null
+}
+
+/** 逐个具体模型切过去后记录到的等级下拉状态。 */
+export interface ModelEffortState {
+  readonly model?: string
+  readonly disabled?: boolean
+  readonly efforts?: string[]
 }
 
 /** 数字字段的键，与卡片与设置页共用同一份草稿键名（§11）。 */
@@ -44,14 +70,13 @@ const NUMBER_FIELD_KEYS = ['maxInputChars'] as const
 /** 默认模板下拉的两个分组，顺序与卡片下拉一致（06-ui §11）。 */
 const TEMPLATE_GROUPS = ['用户提示词', '系统提示词'] as const
 
-/** 设置页应渲染的 5 个字段标签（06-ui §11，countdownSeconds 已移除）。 */
-const CONFIG_FIELD_LABELS = [
-  '默认模板',
-  '用户模板目录',
-  '输入上限',
-  '流式输出',
-  '指定模型',
-] as const
+/**
+ * 设置页应渲染的 6 个字段标签（06-ui §11）：从 `locale/zh.json` 的 `config.field.*`
+ * 反查，词典键序即字段顺序；改文案不必再同步断言里的硬编码。
+ */
+const CONFIG_FIELD_LABELS = Object.entries(ZH_DICT)
+  .filter(([key]) => key.startsWith('config.field.'))
+  .map(([, value]) => value)
 
 /** 已移除的倒计时字段标签，不得再出现在设置页（issue #94）。 */
 const REMOVED_COUNTDOWN_LABEL = '倒计时秒数'
@@ -79,6 +104,9 @@ const MIN_ACCEPTED_VALUE = '1000'
  */
 const FALLBACK_HINT = '模板清单'
 
+/** 模型清单降级时字段说明里必须出现的字样（`config.modelUnavailable`）。 */
+const MODEL_FALLBACK_HINT = '模型清单'
+
 /** 判定一次 `ui-config-probe` 的证据是否通过；每失败一项都给出可读原因。 */
 export function evaluateConfigEvidence(evidence: ConfigEvidence): AssertionResult {
   const failures: string[] = []
@@ -96,7 +124,7 @@ export function evaluateConfigEvidence(evidence: ConfigEvidence): AssertionResul
   const sectionText = evidence.sectionText ?? ''
   const missingLabels = CONFIG_FIELD_LABELS.filter((label) => !sectionText.includes(label))
   if (missingLabels.length > 0) {
-    failures.push(`设置页缺少字段标签：${missingLabels.join('、')}（§11 五项配置）`)
+    failures.push(`设置页缺少字段标签：${missingLabels.join('、')}（§11 配置项）`)
   }
   if (sectionText.includes(REMOVED_COUNTDOWN_LABEL)) {
     failures.push(`设置页仍残留已移除的「${REMOVED_COUNTDOWN_LABEL}」字段（#94 移除倒计时）`)
@@ -197,6 +225,87 @@ export function evaluateConfigEvidence(evidence: ConfigEvidence): AssertionResul
   }
   if (!(evidence.degradeText ?? '').includes(FALLBACK_HINT)) {
     failures.push(`模板清单为空时降级说明里没有「${FALLBACK_HINT}」提示（§11 降级可见）`)
+  }
+
+  // 模型与推理等级控件（06-ui §11 / AC-M1、AC-M2）。
+  const modelTag = evidence.modelTag
+  if (modelTag !== 'SELECT') {
+    failures.push(
+      `模型字段应是原生下拉（SELECT）：实际 ${String(modelTag ?? '未记录')}（§11 模型控件）`,
+    )
+  } else {
+    const modelOptions = evidence.modelOptions ?? []
+    if (!modelOptions.includes('')) {
+      failures.push('模型下拉缺少「跟随主会话默认」首项（value=""）')
+    }
+    if (modelOptions.every((one) => one === '')) {
+      failures.push('模型下拉没有任何已配置模型选项：模型清单没进设置页')
+    }
+    const modelGroups = evidence.modelGroups ?? []
+    if (modelGroups.length === 0) {
+      failures.push('模型下拉没有任何 provider 分组（§11 模型控件）')
+    }
+  }
+  if (evidence.modelValueInitial !== '') {
+    failures.push(
+      `首次打开时模型下拉应选中「跟随主会话默认」（value=""）：实际 ${String(
+        evidence.modelValueInitial ?? '未记录',
+      )}（AC-M2）`,
+    )
+  }
+  if (evidence.effortTag !== 'SELECT') {
+    failures.push(
+      `推理等级应是原生下拉（SELECT）：实际 ${String(evidence.effortTag ?? '未记录')}（§11 模型控件）`,
+    )
+  }
+  if (evidence.effortAfterModel !== true) {
+    failures.push('推理等级下拉应紧随模型下拉之后且与它同排（AC-M1）')
+  }
+  if (evidence.effortDisabledInitial !== true) {
+    failures.push('首次打开（跟随主会话默认）时推理等级下拉应置灰（AC-M2）')
+  }
+  const effortStates = evidence.modelEffortStates ?? []
+  if (effortStates.length === 0) {
+    failures.push('没有记录各模型下的推理等级状态（§11 模型控件）')
+  }
+  for (const state of effortStates) {
+    const label = String(state.model ?? '未记录')
+    const efforts = state.efforts ?? []
+    if (efforts.length === 0 && state.disabled !== true) {
+      failures.push(`模型 ${label} 没有可选等级时推理等级下拉应置灰`)
+    }
+    if (efforts.length > 0 && state.disabled === true) {
+      failures.push(`模型 ${label} 有可选等级时推理等级下拉不应置灰`)
+    }
+  }
+  if (typeof evidence.savedModelValue !== 'string' || evidence.savedModelValue === '') {
+    failures.push(
+      `选择具体模型与等级保存后没有回写模型值：实际 ${String(evidence.savedModelValue ?? '未记录')}（AC-M3）`,
+    )
+  }
+  if (typeof evidence.savedEffortValue !== 'string' || evidence.savedEffortValue === '') {
+    failures.push(
+      `选择具体模型与等级保存后没有回写推理等级：实际 ${String(
+        evidence.savedEffortValue ?? '未记录',
+      )}（AC-M3）`,
+    )
+  }
+
+  // 模型清单为空/失败时：模型字段退回文本输入，等级下拉隐藏，且降级提示可见。
+  if (evidence.degradeModelTag !== 'INPUT') {
+    failures.push(
+      `模型清单为空时模型字段应降级为文本输入（INPUT）：实际 ${String(
+        evidence.degradeModelTag ?? '未记录',
+      )}（§11 降级）`,
+    )
+  }
+  if (evidence.degradeEffortTag !== null && evidence.degradeEffortTag !== undefined) {
+    failures.push(
+      `模型清单降级为文本输入时不应渲染推理等级下拉：实际 ${String(evidence.degradeEffortTag)}`,
+    )
+  }
+  if (!(evidence.degradeText ?? '').includes(MODEL_FALLBACK_HINT)) {
+    failures.push(`模型清单降级时字段说明里没有「${MODEL_FALLBACK_HINT}」提示（§11 降级可见）`)
   }
 
   const invalidModel = evidence.invalidModelMessage ?? []

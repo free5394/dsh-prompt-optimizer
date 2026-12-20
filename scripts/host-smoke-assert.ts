@@ -28,6 +28,8 @@ export interface HostSmokeEvidence {
   readonly unauthTemplatesStatus?: number | null
   /** 未带会话访问探针接口的 HTTP 状态码。 */
   readonly unauthProbeStatus?: number | null
+  /** 未带会话访问模型清单接口的 HTTP 状态码。 */
+  readonly unauthModelsStatus?: number | null
   /** 启动令牌是否换到了 `dsh-auth-*` 会话 cookie。 */
   readonly sessionCookie?: boolean
   /** 带会话访问模板接口的 HTTP 状态码。 */
@@ -36,6 +38,14 @@ export interface HostSmokeEvidence {
   readonly templatesCount?: number | null
   /** 模板接口 200 响应解析失败信息。 */
   readonly templatesError?: string | null
+  /** 带会话访问模型清单接口的 HTTP 状态码。 */
+  readonly modelsStatus?: number | null
+  /** 模型清单返回的 providers.length。 */
+  readonly modelsProvidersCount?: number | null
+  /** 模型清单返回的 failures.length。 */
+  readonly modelsFailuresCount?: number | null
+  /** 模型清单 200 响应解析失败信息。 */
+  readonly modelsError?: string | null
   /** 带会话访问探针接口的 HTTP 状态码。 */
   readonly probeStatus?: number | null
   /** 探针接口返回的探针项。 */
@@ -82,6 +92,11 @@ export function evaluateHostSmokeEvidence(evidence: HostSmokeEvidence): Assertio
       `未带会话访问探针接口应被宿主拒绝（401）：实际 ${String(evidence.unauthProbeStatus ?? '未记录')}`,
     )
   }
+  if (evidence.unauthModelsStatus !== 401) {
+    failures.push(
+      `未带会话访问模型清单接口应被宿主拒绝（401）：实际 ${String(evidence.unauthModelsStatus ?? '未记录')}`,
+    )
+  }
   if (evidence.sessionCookie !== true) {
     failures.push(
       '启动地址的 ?token= 没有换到会话 cookie（Set-Cookie 缺 dsh-auth-*）：带会话路径无法验证',
@@ -98,6 +113,19 @@ export function evaluateHostSmokeEvidence(evidence: HostSmokeEvidence): Assertio
     failures.push(
       `模板接口 templates 为空：期望 > 0，实际 ${String(evidence.templatesCount ?? '未记录')}`,
     )
+  }
+
+  if (typeof evidence.modelsError === 'string' && evidence.modelsError.length > 0) {
+    failures.push(`模型清单接口响应无法解析：${evidence.modelsError}`)
+  }
+  if (evidence.modelsStatus !== 200) {
+    failures.push(`带会话访问模型清单接口应 200：实际 ${String(evidence.modelsStatus ?? '未记录')}`)
+  }
+  if (typeof evidence.modelsProvidersCount !== 'number') {
+    failures.push('模型清单接口响应缺少 providers 数组')
+  }
+  if (typeof evidence.modelsFailuresCount !== 'number') {
+    failures.push('模型清单接口响应缺少 failures 数组')
   }
 
   if (typeof evidence.probeError === 'string' && evidence.probeError.length > 0) {

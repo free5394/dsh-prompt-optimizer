@@ -20,10 +20,15 @@ function passEvidence(): HostSmokeEvidence {
   return {
     unauthTemplatesStatus: 401,
     unauthProbeStatus: 401,
+    unauthModelsStatus: 401,
     sessionCookie: true,
     templatesStatus: 200,
     templatesCount: 7,
     templatesError: null,
+    modelsStatus: 200,
+    modelsProvidersCount: 1,
+    modelsFailuresCount: 0,
+    modelsError: null,
     probeStatus: 200,
     probes: [
       { id: 'webServer.register', status: 'pass' },
@@ -68,6 +73,30 @@ test('llmModels 为 pass 同样通过', () => {
 
 test('未带会话访问模板接口未被拒绝 → 失败', () => {
   expectFail({ ...passEvidence(), unauthTemplatesStatus: 200 }, '未带会话', '模板接口', '401')
+})
+
+test('未带会话访问模型清单接口未被拒绝 → 失败', () => {
+  expectFail({ ...passEvidence(), unauthModelsStatus: 200 }, '未带会话', '模型清单', '401')
+})
+
+test('带会话访问模型清单非 200 → 失败', () => {
+  expectFail(
+    { ...passEvidence(), modelsStatus: 404, modelsProvidersCount: null },
+    '模型清单接口应 200',
+    '404',
+  )
+})
+
+test('模型清单响应缺 providers 数组 → 失败', () => {
+  expectFail({ ...passEvidence(), modelsProvidersCount: null }, 'providers')
+})
+
+test('模型清单响应缺 failures 数组 → 失败', () => {
+  expectFail({ ...passEvidence(), modelsFailuresCount: null }, 'failures')
+})
+
+test('模型清单响应解析失败 → 失败', () => {
+  expectFail({ ...passEvidence(), modelsError: '200 响应不是 JSON' }, '模型清单接口响应无法解析')
 })
 
 test('未带会话访问探针接口未被拒绝 → 失败', () => {

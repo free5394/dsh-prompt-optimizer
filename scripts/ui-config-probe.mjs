@@ -17,6 +17,9 @@ import { openProbePage, probeDir, readTextTable, requireBaseUrl } from './browse
 /** 模板清单接口；降级路径靠拦截它返回空清单来触发。 */
 const TEMPLATES_ROUTE = '**/dsh-prompt-optimizer/templates'
 
+/** 模型清单接口；降级路径靠拦截它返回空清单来触发。 */
+const MODELS_ROUTE = '**/dsh-prompt-optimizer/models'
+
 /** 数字字段：一个数字输入框，用 `#dsh-po-config-*` 定位（探针白名单里的 id 形态）。 */
 const NUMBER_FIELDS = ['maxInputChars']
 
@@ -111,16 +114,67 @@ try {
 
     evidence.numberFields = await collectNumberFields(section)
 
+    // 模型与推理等级控件（06-ui §11）：标签名、选项、分组、初始状态与同排位置。
     const model = section.locator('#dsh-po-config-modelOverride')
-    await model.fill('bad-model')
-    await page.waitForTimeout(100)
-    await section.locator('[data-dsh-po-config-save]').click()
-    await page.waitForTimeout(300)
-    evidence.invalidModelMessage = await section.locator('[role="status"]').allInnerTexts()
-    await model.fill('')
-    await page.waitForTimeout(100)
-    await section.locator('[data-dsh-po-config-save]').click()
-    await page.waitForTimeout(300)
+    const effort = section.locator('#dsh-po-config-reasoningEffort')
+    evidence.modelTag = await model.evaluate((node) => node.tagName).catch(() => null)
+    evidence.modelOptions = await model
+      .locator('option')
+      .evaluateAll((nodes) => nodes.map((node) => node.value))
+      .catch(() => [])
+    evidence.modelGroups = await model
+      .locator('optgroup')
+      .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('label')))
+      .catch(() => [])
+    evidence.modelValueInitial = await model.inputValue().catch(() => null)
+    evidence.effortTag = await effort.evaluate((node) => node.tagName).catch(() => null)
+    evidence.effortDisabledInitial = await effort.isDisabled().catch(() => null)
+    evidence.effortAfterModel = await page
+      .evaluate(() => {
+        const modelNode = document.querySelector('#dsh-po-config-modelOverride')
+        const effortNode = document.querySelector('#dsh-po-config-reasoningEffort')
+        if (modelNode === null || effortNode === null) return false
+        const modelRect = modelNode.getBoundingClientRect()
+        const effortRect = effortNode.getBoundingClientRect()
+        const sameRow = Math.abs(modelRect.top - effortRect.top) < 8
+        return sameRow && effortRect.left >= modelRect.right - 2
+      })
+      .catch(() => false)
+
+    if (evidence.modelTag === 'SELECT') {
+      const states = []
+      for (const value of evidence.modelOptions.filter((one) => one !== '')) {
+        await model.selectOption(value)
+        await page.waitForTimeout(80)
+        states.push({
+          model: value,
+          disabled: await effort.isDisabled().catch(() => null),
+          efforts: await effort
+            .locator('option')
+            .evaluateAll((nodes) => nodes.map((node) => node.value))
+            .catch(() => []),
+        })
+      }
+      evidence.modelEffortStates = states
+      const withEffort = states.find(
+        (one) => one.disabled === false && one.efforts.some((id) => id !== ''),
+      )
+      if (withEffort !== undefined) {
+        await model.selectOption(withEffort.model)
+        await page.waitForTimeout(80)
+        await effort.selectOption(withEffort.efforts.find((id) => id !== ''))
+        await page.waitForTimeout(80)
+        await section.locator('[data-dsh-po-config-save]').click()
+        await page.waitForTimeout(400)
+        evidence.savedModelValue = await model.inputValue().catch(() => null)
+        evidence.savedEffortValue = await effort.inputValue().catch(() => null)
+      }
+      // 切回「跟随主会话默认」并保存，恢复初始配置再测其它字段。
+      await model.selectOption('')
+      await page.waitForTimeout(80)
+      await section.locator('[data-dsh-po-config-save]').click()
+      await page.waitForTimeout(300)
+    }
 
     const maxInput = section.locator('#dsh-po-config-maxInputChars')
     if ((await maxInput.count()) === 0) {
@@ -146,12 +200,20 @@ try {
     }
   }
 
-  // 降级路径：模板清单为空 → 默认模板应退回文本输入，且字段说明里能看到降级提示（§11）。
+  // 降级路径：模板清单与模型清单都为空 → 默认模板与模型退回文本输入、等级下拉隐藏，
+  // 字段说明里能看到降级提示；同时用降级后的模型文本框取证格式非法拒绝保存（§11）。
   await page.route(TEMPLATES_ROUTE, (route) =>
     route.fulfill({
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({ templates: [], errors: [] }),
+    }),
+  )
+  await page.route(MODELS_ROUTE, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ providers: [], failures: [] }),
     }),
   )
   await page.reload({ waitUntil: 'networkidle' })
@@ -163,10 +225,32 @@ try {
       .locator('#dsh-po-config-defaultTemplateId')
       .evaluate((node) => node.tagName)
       .catch(() => null)
+    evidence.degradeModelTag = await section
+      .locator('#dsh-po-config-modelOverride')
+      .evaluate((node) => node.tagName)
+      .catch(() => null)
+    evidence.degradeEffortTag = await section
+      .locator('#dsh-po-config-reasoningEffort')
+      .evaluate((node) => node.tagName)
+      .catch(() => null)
     evidence.degradeText = await section.innerText().catch(() => '')
     await page.screenshot({ path: resolve(outDir, 'plugin-config-degrade.png'), fullPage: true })
+
+    const degradedModel = section.locator('#dsh-po-config-modelOverride')
+    if ((await degradedModel.count()) === 1) {
+      await degradedModel.fill('bad-model')
+      await page.waitForTimeout(100)
+      await section.locator('[data-dsh-po-config-save]').click()
+      await page.waitForTimeout(300)
+      evidence.invalidModelMessage = await section.locator('[role="status"]').allInnerTexts()
+      await degradedModel.fill('')
+      await page.waitForTimeout(100)
+      await section.locator('[data-dsh-po-config-save]').click()
+      await page.waitForTimeout(300)
+    }
   }
   await page.unroute(TEMPLATES_ROUTE)
+  await page.unroute(MODELS_ROUTE)
 
   evidence.logs = logs.slice(-20)
 } finally {

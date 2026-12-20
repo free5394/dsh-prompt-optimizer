@@ -22,6 +22,7 @@ import { resolve } from 'node:path'
 /** 插件注册的两条只读路由（与 `src/index.ts` 的路径常量一致）。 */
 const TEMPLATES_PATH = '/dsh-prompt-optimizer/templates'
 const PROBE_PATH = '/dsh-prompt-optimizer/probe'
+const MODELS_PATH = '/dsh-prompt-optimizer/models'
 
 /** 单次请求超时：宿主无响应时让 verify:ui 尽快失败，而不是永久挂住。 */
 const TIMEOUT_MS = 10_000
@@ -56,6 +57,7 @@ try {
   // 1. 未带会话：宿主应在进入插件 handler 之前拒绝。
   evidence.unauthTemplatesStatus = (await get(new URL(TEMPLATES_PATH, origin))).status
   evidence.unauthProbeStatus = (await get(new URL(PROBE_PATH, origin))).status
+  evidence.unauthModelsStatus = (await get(new URL(MODELS_PATH, origin))).status
 
   // 2. 用启动令牌换会话。宿主回 303 + Set-Cookie（HttpOnly）；Node fetch 不保存 cookie，手工带。
   //    证据只记「有没有换到」，不写 cookie 值。
@@ -81,7 +83,23 @@ try {
     evidence.templatesBodySnippet = templatesText.slice(0, 200)
   }
 
-  // 4. 带会话访问探针接口：探针项原样记录，逐项判定在 host-smoke-assert。
+  // 4. 带会话访问模型清单接口：必须 200 且返回 providers 数组（允许为空，宿主没配模型时）。
+  const modelsRes = await get(new URL(MODELS_PATH, origin), headers)
+  evidence.modelsStatus = modelsRes.status
+  const modelsText = await modelsRes.text()
+  if (modelsRes.status === 200) {
+    try {
+      const body = JSON.parse(modelsText)
+      evidence.modelsProvidersCount = Array.isArray(body?.providers) ? body.providers.length : null
+      evidence.modelsFailuresCount = Array.isArray(body?.failures) ? body.failures.length : null
+    } catch (error) {
+      evidence.modelsError = `200 响应不是 JSON：${String(error?.message ?? error)}`
+    }
+  } else {
+    evidence.modelsBodySnippet = modelsText.slice(0, 200)
+  }
+
+  // 5. 带会话访问探针接口：探针项原样记录，逐项判定在 host-smoke-assert。
   const probeRes = await get(new URL(PROBE_PATH, origin), headers)
   evidence.probeStatus = probeRes.status
   const probeText = await probeRes.text()
