@@ -28,7 +28,11 @@ export function OriginalBlock(props: OriginalBlockProps) {
       locked={locked}
       title={t('result.original')}
       meta={
-        <span className="dsh-po-region-meta" data-dsh-po-original-count="">
+        <span
+          className="dsh-po-region-meta"
+          data-dsh-po-region-meta=""
+          data-dsh-po-original-count=""
+        >
           {charCount(text)}
         </span>
       }

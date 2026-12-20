@@ -72,7 +72,11 @@ export function HistoryRegion(props: HistoryRegionProps): ReactNode {
         locked={locked}
         title={t('history.titlePrefix')}
         meta={
-          <span className="dsh-po-region-meta" data-dsh-po-history-count="">
+          <span
+            className="dsh-po-region-meta"
+            data-dsh-po-region-meta=""
+            data-dsh-po-history-count=""
+          >
             {t('history.countLabel', { count: history.length })}
           </span>
         }
