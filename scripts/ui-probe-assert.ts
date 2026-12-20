@@ -221,7 +221,6 @@ const CROSS_PHASE_TOP_TOLERANCE = 0.5
 const CROSS_PHASE_HEIGHT_DELTA_MAX = 40
 /** 底部信息行最小高度（px，06 §4 跨相位同构）。 */
 const CROSS_PHASE_FOOT_MIN_HEIGHT = 20
-/** 结果框必须两态逐项相等的计算样式字段。 */
 /** 一个区域头的关键计算样式；`region` 与 `title` 用于定位，其余参与三区互等。 */
 export interface RegionHeadStyle {
   readonly region: string
@@ -235,6 +234,7 @@ export interface RegionHeadStyle {
   readonly headMarginBottom?: string
   readonly arrowFontSize?: string
   readonly arrowColor?: string
+  readonly arrowGap?: string
   readonly metaFontSize?: string
   readonly metaColor?: string
 }
@@ -271,6 +271,7 @@ const REGION_HEAD_SHARED_FIELDS = [
   'headMarginBottom',
   'arrowFontSize',
   'arrowColor',
+  'arrowGap',
   'metaFontSize',
 ] as const
 
@@ -293,6 +294,7 @@ const REGION_BODY_SHARED_FIELDS = [
   'overflowWrap',
 ] as const
 
+/** 结果框必须两态逐项相等的计算样式字段。 */
 const CROSS_PHASE_STYLE_FIELDS = [
   'padding',
   'margin',
@@ -311,7 +313,6 @@ const DONE_MAIN_BUTTON = '优化'
 /** 继续优化界面底部唯一动作（06-ui.md §14）。 */
 const ITERATE_SUBMIT = '提交'
 
-/** 判定一次 `ui-optimize-probe` 的证据是否通过；每失败一项都给出可读原因。 */
 /**
  * 三区区域头逐字段互等：以第一区为基准，其余两区逐项比。
  *
@@ -324,7 +325,7 @@ function assertRegionsEqual<T extends { readonly region: string }>(
   failures: string[],
   label: string,
 ): boolean {
-  if (list.length !== 3 || list.some((item) => item === undefined)) return false
+  if (list.length !== 3) return false
   const [base, ...rest] = list
   if (base === undefined) return false
   for (const other of rest) {
@@ -371,6 +372,7 @@ function assertBodiesEqual(bodies: readonly RegionBodyStyle[], failures: string[
   }
 }
 
+/** 判定一次 `ui-optimize-probe` 的证据是否通过；每失败一项都给出可读原因。 */
 export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionResult {
   const failures: string[] = []
 
@@ -441,6 +443,11 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
     if (empty.count !== '（0）') {
       failures.push(`无历史时区域头计数应为「（0）」：实际 ${empty.count ?? '未测'}`)
     }
+    if (!`${empty.title ?? ''}${empty.count ?? ''}`.startsWith('历史优化（')) {
+      failures.push(
+        `历史区区域头可见文字应以「历史优化（」开头：实际 ${empty.title ?? '未测'}${empty.count ?? ''}`,
+      )
+    }
     if (!(empty.emptyText ?? '').includes('暂无历史优化')) {
       failures.push(`历史区空态应显示「暂无历史优化」：实际 ${empty.emptyText ?? '未测'}`)
     }
@@ -490,6 +497,15 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
       }
       if (sample.headMarginBottom !== '4px') {
         failures.push(`区域头下边距应为 4px：实际 ${sample.headMarginBottom ?? '未测'}`)
+      }
+      if (sample.arrowGap !== '8px') {
+        failures.push(`区域箭头与标题间距应为 8px：实际 ${sample.arrowGap ?? '未测'}`)
+      }
+      if (sample.lineHeight === undefined || sample.lineHeight === '') {
+        failures.push(`区域标题 lineHeight 未采到：实际 ${sample.lineHeight ?? '未测'}`)
+      }
+      if (sample.color === undefined || sample.color === '') {
+        failures.push(`区域标题颜色未采到：实际 ${sample.color ?? '未测'}`)
       }
       if (sample.metaFontSize !== '12px') {
         failures.push(`区域头 meta 字号应为 12px：实际 ${sample.metaFontSize ?? '未测'}`)

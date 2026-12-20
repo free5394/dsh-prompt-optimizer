@@ -186,6 +186,11 @@ async function readRegionLayout() {
         // 箭头
         arrowFontSize: arrowStyle?.fontSize ?? '',
         arrowColor: arrowStyle?.color ?? '',
+        // 箭头与标题的实际间距：用布局盒算，避开 data-open 旋转对包围盒的干扰。
+        arrowGap:
+          title === null || arrow === null
+            ? ''
+            : `${title.offsetLeft - (arrow.offsetLeft + arrow.offsetWidth)}px`,
         // meta 槽位：三区都得有，尺寸与颜色一致
         metaFontSize: metaStyle?.fontSize ?? '',
         metaColor: metaStyle?.color ?? '',
@@ -817,6 +822,8 @@ try {
     await page.waitForTimeout(200)
   }
   evidence.regionLayout = await readRegionLayout()
+  // 采完恢复默认折叠态：原始区与历史区都折回，运行期快照读的才是默认态。
+  await clickRegionSummary(originalDetails)
   await clickRegionSummary(historyDetails)
   const historyCollapsedBeforeRun = await readRegion(historyDetails)
   evidence.regions = {
