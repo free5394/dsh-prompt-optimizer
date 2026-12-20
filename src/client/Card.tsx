@@ -33,6 +33,7 @@ import { charCount } from '../shared/text.ts'
 import { ApiFailure, fetchTemplates, runOptimize } from './api.ts'
 import { resolveIterateTemplate, viewOf, type CardViewModel } from './card/card-view.ts'
 import { copyToClipboard } from './card/clipboard.ts'
+import { createResultActions } from './card/result-actions.ts'
 import { useFlash } from './card/use-flash.ts'
 import { computeLayout, type CardLayout } from './card-layout.ts'
 import { ResultActions, type ResultAction } from './ResultActions.tsx'
@@ -123,10 +124,6 @@ export function Card(props: CardProps) {
   const [templatesErrors, setTemplatesErrors] = useState<readonly TemplateLoadError[]>([])
   // 「已复制 / 已替换」回显：一个计时表按 id 管四处（本次结果与历史组各两个）。
   const flash = useFlash(FLASH_MS)
-  const copied = flash.showing.has(FLASH.copied)
-  /** 按「前缀:组 id」取回显里的组 id；没有时返回 undefined。 */
-  const flashedId = (prefix: string, groupId: string): string | undefined =>
-    flash.showing.has(`${prefix}:${groupId}`) ? groupId : undefined
   // 替换未能写回时给出的原因：草稿已变化（用户取消确认）或写入本身失败。
   const [replaceNotice, setReplaceNotice] = useState<'changed' | 'failed' | null>(null)
   const [stillGenerating, setStillGenerating] = useState(false)
@@ -469,15 +466,6 @@ export function Card(props: CardProps) {
     void startRef.current()
   }, [state.phase, templatesSettled])
 
-  /** 写剪贴板并让「已复制」回显开始计时；text 为空时不写。 */
-  const copyText = (text: string | undefined): void => {
-    if (text === undefined) return
-    void copyToClipboard(text)?.then(
-      () => flash.flash(FLASH.copied),
-      () => undefined,
-    )
-  }
-
   /**
    * 结果区键盘：焦点在结果区且没有选中文本时，Ctrl/Cmd+C 复制当前选中版本
    * （06 §6）。有选区时不拦截，让浏览器复制用户实际选中的片段。
@@ -488,7 +476,13 @@ export function Card(props: CardProps) {
     const field = event.currentTarget
     if (field.selectionStart !== field.selectionEnd) return
     event.preventDefault()
-    copyText(selectedVersion(state)?.text)
+    // 与按钮同一个入口，Ctrl/Cmd+C 也走「写剪贴板 → 已复制回显」。
+    const text = selectedVersion(state)?.text
+    if (text === undefined) return
+    void copyToClipboard(text)?.then(
+      () => flash.flash(FLASH.copied),
+      () => undefined,
+    )
   }
 
   /** 宿主是否提供写回能力；缺失时只保留复制与手动粘贴提示（FR-38 降级路径）。 */
@@ -525,14 +519,22 @@ export function Card(props: CardProps) {
     [inputActions, t],
   )
 
-  /** 把当前选中版本整体替换回输入框（FR-38/FR-39）。 */
-  const replace = useCallback(() => {
-    const version = selectedVersion(state)
-    if (version === undefined || !canSetDraft) return
+  /** 历史组的替换只写回、不动主状态（它本就不是当前选中）。 */
+  const writeBackAsAction = (text: string): boolean => {
     setReplaceNotice(null)
-    if (!writeBack(version.text)) return
-    dispatch({ type: 'replaced', at: Date.now() })
-  }, [canSetDraft, dispatch, state, writeBack])
+    return writeBack(text)
+  }
+
+  /** 把当前选中版本整体替换回输入框（FR-38/FR-39）；成功返回 true。 */
+  const replace = useCallback(
+    (text: string): boolean => {
+      setReplaceNotice(null)
+      if (!writeBack(text)) return false
+      dispatch({ type: 'replaced', at: Date.now() })
+      return true
+    },
+    [dispatch, writeBack],
+  )
 
   const grouped = useMemo(() => {
     // 分组与排序口径与设置页下拉共用一份实现（06 §9/§11）。
@@ -582,7 +584,6 @@ export function Card(props: CardProps) {
     },
   })
   const preview = view.preview
-  const replaced = view.replaced
 
   /**
    * 版本 chip 统一渲染（t31）：始终显示、按 version 降序 vn…v1；
@@ -718,23 +719,19 @@ export function Card(props: CardProps) {
    * 全部作用于当前显示版本（FR-19、FR-40、06 §4）。
    */
   const resultActions = (): ResultAction[] => [
-    {
-      kind: 'copy',
-      label: copied ? t('action.copied') : t('action.copy'),
-      onClick: () => copyText(selectedVersion(state)?.text),
-      // 宿主没有写回能力时替换缺席，复制接任唯一主按钮。
-      variant: canSetDraft ? 'secondary' : 'primary',
-    },
-    ...(canSetDraft
-      ? [
-          {
-            kind: 'replace' as const,
-            label: replaced ? t('action.replaced') : t('action.replace'),
-            onClick: replace,
-            variant: 'primary' as const,
-          },
-        ]
-      : []),
+    ...createResultActions(selectedVersion(state)?.text, {
+      copyFlashId: FLASH.copied,
+      replaceFlashId: FLASH.replaced,
+      onCopied: flash.flash,
+      isFlashing: (id) => flash.showing.has(id),
+      writeBack: replace,
+      canReplace: canSetDraft,
+      copyVariant: canSetDraft ? 'secondary' : 'primary',
+      copiedLabel: t('action.copied'),
+      copyLabel: t('action.copy'),
+      replacedLabel: t('action.replaced'),
+      replaceLabel: t('action.replace'),
+    }),
     {
       kind: 'continueOptimize',
       label: t('action.continueOptimize'),
@@ -828,7 +825,6 @@ export function Card(props: CardProps) {
             const ordinal = entry.ordinal
             const selected = entry.selectedId
             const selectedText = item.versions.find((each) => each.id === selected)?.text
-            const isReplaced = flashedId(FLASH.historyReplaced, item.id) !== undefined
             return (
               <div key={item.id} className="dsh-po-history" data-dsh-po-history-group="">
                 <div className="dsh-po-group-title" data-dsh-po-group-title="">
@@ -870,42 +866,19 @@ export function Card(props: CardProps) {
                 {locked ? null : (
                   <div className="dsh-po-actions dsh-po-actions--result" data-dsh-po-actions="">
                     <ResultActions
-                      actions={[
-                        {
-                          kind: 'copy',
-                          label: t(
-                            flashedId(FLASH.historyCopied, item.id) === undefined
-                              ? 'action.copy'
-                              : 'action.copied',
-                          ),
-                          variant: canSetDraft ? 'secondary' : 'primary',
-                          onClick: () => {
-                            if (selectedText === undefined) return
-                            const written = copyToClipboard(selectedText)
-                            if (written === undefined) return
-                            // 仅成功回显：失败静默不改文案（计划 R3）。
-                            void written.then(
-                              () => flash.flash(`${FLASH.historyCopied}:${item.id}`),
-                              () => undefined,
-                            )
-                          },
-                        },
-                        ...(canSetDraft
-                          ? [
-                              {
-                                kind: 'replace' as const,
-                                label: t(isReplaced ? 'action.replaced' : 'action.replace'),
-                                variant: 'primary' as const,
-                                onClick: () => {
-                                  if (selectedText === undefined) return
-                                  setReplaceNotice(null)
-                                  if (!writeBack(selectedText)) return
-                                  flash.flash(`${FLASH.historyReplaced}:${item.id}`)
-                                },
-                              },
-                            ]
-                          : []),
-                      ]}
+                      actions={createResultActions(selectedText, {
+                        copyFlashId: `${FLASH.historyCopied}:${item.id}`,
+                        replaceFlashId: `${FLASH.historyReplaced}:${item.id}`,
+                        onCopied: flash.flash,
+                        isFlashing: (id) => flash.showing.has(id),
+                        writeBack: writeBackAsAction,
+                        canReplace: canSetDraft,
+                        copyVariant: canSetDraft ? 'secondary' : 'primary',
+                        copiedLabel: t('action.copied'),
+                        copyLabel: t('action.copy'),
+                        replacedLabel: t('action.replaced'),
+                        replaceLabel: t('action.replace'),
+                      })}
                     />
                   </div>
                 )}
