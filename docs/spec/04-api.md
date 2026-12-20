@@ -14,7 +14,7 @@
 | 传输     | HTTP/1.1，请求与响应均为 UTF-8                                                                                                                                                                                                                                                                                                      |
 | 请求体   | `Content-Type: application/json`；整体 ≤ 256 KiB（防止超大自定义模板对象）                                                                                                                                                                                                                                                          |
 | 响应缓存 | 所有响应带 `Cache-Control: no-store`                                                                                                                                                                                                                                                                                                |
-| 鉴权     | 5 条路由均以 `auth: 'required'` 注册，由宿主 WebServer 在进入 handler 前完成准入（无会话 401、无权限 403、宿主鉴权能力不可用 503），这些拒绝响应不经过插件统一错误体（§6「码表之外的状态」）；插件 handler 不再自检，仅在方法不符时返回统一错误体 `405`                                                                             |
+| 鉴权     | 6 条路由均以 `auth: 'required'` 注册，由宿主 WebServer 在进入 handler 前完成准入（无会话 401、无权限 403、宿主鉴权能力不可用 503），这些拒绝响应不经过插件统一错误体（§6「码表之外的状态」）；插件 handler 不再自检，仅在方法不符时返回统一错误体 `405`                                                                             |
 | 跨源     | 不实现 CORS 响应头；仅接受同源请求                                                                                                                                                                                                                                                                                                  |
 | Cookie   | 依赖宿主 `HttpOnly` 会话 cookie（`dsh-auth-<hash>`，`Path=/`、`SameSite=Strict`），同源 `fetch` 自动携带，插件不读取也不写入 cookie                                                                                                                                                                                                 |
 | 方法限制 | 仅允许表中列出的方法；其余方法返回 `405`，不做隐式兜底                                                                                                                                                                                                                                                                              |
@@ -25,13 +25,14 @@
 
 ## 2. 路由总表
 
-| 方法   | 路径                                 | 用途                               | 成功响应                                                                   |
-| ------ | ------------------------------------ | ---------------------------------- | -------------------------------------------------------------------------- |
-| `GET`  | `/dsh-prompt-optimizer/templates`    | 获取内置 + 用户模板清单与分组      | `200 application/json`                                                     |
-| `POST` | `/dsh-prompt-optimizer/optimize`     | 执行一次优化                       | `200 text/event-stream`（默认）或 `200 application/json`（`stream=false`） |
-| `POST` | `/dsh-prompt-optimizer/reload`       | 强制重扫用户模板目录，幂等         | `200 application/json`                                                     |
-| `GET`  | `/dsh-prompt-optimizer/probe`        | 探针：返回宿主能力与模型可用性快照 | `200 application/json`                                                     |
-| `GET`  | `/dsh-prompt-optimizer/probe/stream` | 探针：返回一次 SSE 流骨架          | `200 text/event-stream`                                                    |
+| 方法   | 路径                                 | 用途                                | 成功响应                                                                   |
+| ------ | ------------------------------------ | ----------------------------------- | -------------------------------------------------------------------------- |
+| `GET`  | `/dsh-prompt-optimizer/templates`    | 获取内置 + 用户模板清单与分组       | `200 application/json`                                                     |
+| `GET`  | `/dsh-prompt-optimizer/models`       | 获取 provider / 模型 / 推理等级清单 | `200 application/json`                                                     |
+| `POST` | `/dsh-prompt-optimizer/optimize`     | 执行一次优化                        | `200 text/event-stream`（默认）或 `200 application/json`（`stream=false`） |
+| `POST` | `/dsh-prompt-optimizer/reload`       | 强制重扫用户模板目录，幂等          | `200 application/json`                                                     |
+| `GET`  | `/dsh-prompt-optimizer/probe`        | 探针：返回宿主能力与模型可用性快照  | `200 application/json`                                                     |
+| `GET`  | `/dsh-prompt-optimizer/probe/stream` | 探针：返回一次 SSE 流骨架           | `200 text/event-stream`                                                    |
 
 `/probe` 与 `/probe/stream` 仅供 `scripts/ui-*-probe.mjs` 验证前端行为使用，不属于对外契约，可随探针脚本演进而调整。
 
@@ -99,17 +100,27 @@
   "mode": "user",
   "templateId": "user-basic",
   "direction": "更正式一些",
-  "stream": true
+  "stream": true,
+  "reasoningEffort": "high",
+  "sessionModel": {
+    "provider": "deepseek-official",
+    "model": "deepseek-chat",
+    "reasoningEffort": "medium"
+  }
 }
 ```
 
-| 字段         | 类型                              | 必填                     | 约束                              | 说明                                                                                                                                                                                         |
-| ------------ | --------------------------------- | ------------------------ | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `prompt`     | `string`                          | 是                       | `trim()` 后长度 1–`maxInputChars` | 待优化原文。新建组时为打开卡片时的草稿快照全文；继续优化时为当前显示版本的当前文本（含就地编辑）；服务端不区分来源，也不接收版本 id                                                          |
-| `mode`       | `'user' \| 'system' \| 'iterate'` | 是                       | 枚举                              | `iterate` 仅由「继续优化」使用；与 `templateId` 所属 `mode` 不一致时返回 `E_BAD_REQUEST`                                                                                                     |
-| `templateId` | `string`                          | 否                       | 已存在的模板 id                   | 显式提供时其 `mode` 必须与请求一致，否则 `E_BAD_REQUEST`；缺省取配置 `defaultTemplateId`，若该默认模板 `mode` 与请求不一致，回退到同 `mode` 的首个内置模板（`iterate` 即 `iterate-general`） |
-| `direction`  | `string`                          | 仅 `mode=iterate` 时必填 | `trim()` 后 ≤ 500 字符（码点）    | 优化方向，只来自继续优化设置界面；新建组不发送该字段；`trim()` 后为空视为未提供，但 `mode=iterate` 时为空返回 `E_BAD_REQUEST`；`trim()` 后按码点计数，超 500 字符返回 `E_BAD_REQUEST`        |
-| `stream`     | `boolean`                         | 否                       | 默认 `true`                       | `false` 时返回一次性 JSON，用于客户端降级                                                                                                                                                    |
+| 字段              | 类型                              | 必填                     | 约束                                    | 说明                                                                                                                                                                                         |
+| ----------------- | --------------------------------- | ------------------------ | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `prompt`          | `string`                          | 是                       | `trim()` 后长度 1–`maxInputChars`       | 待优化原文。新建组时为打开卡片时的草稿快照全文；继续优化时为当前显示版本的当前文本（含就地编辑）；服务端不区分来源，也不接收版本 id                                                          |
+| `mode`            | `'user' \| 'system' \| 'iterate'` | 是                       | 枚举                                    | `iterate` 仅由「继续优化」使用；与 `templateId` 所属 `mode` 不一致时返回 `E_BAD_REQUEST`                                                                                                     |
+| `templateId`      | `string`                          | 否                       | 已存在的模板 id                         | 显式提供时其 `mode` 必须与请求一致，否则 `E_BAD_REQUEST`；缺省取配置 `defaultTemplateId`，若该默认模板 `mode` 与请求不一致，回退到同 `mode` 的首个内置模板（`iterate` 即 `iterate-general`） |
+| `direction`       | `string`                          | 仅 `mode=iterate` 时必填 | `trim()` 后 ≤ 500 字符（码点）          | 优化方向，只来自继续优化设置界面；新建组不发送该字段；`trim()` 后为空视为未提供，但 `mode=iterate` 时为空返回 `E_BAD_REQUEST`；`trim()` 后按码点计数，超 500 字符返回 `E_BAD_REQUEST`        |
+| `stream`          | `boolean`                         | 否                       | 默认 `true`                             | `false` 时返回一次性 JSON，用于客户端降级                                                                                                                                                    |
+| `reasoningEffort` | `string`                          | 否                       | 所选模型的合法等级 id                   | 仅在配置了具体模型（`modelOverride` 非空）时由客户端携带；服务端以配置的推理等级为优先，其次用本字段覆盖，缺省取配置 `reasoningEffort`；等级不受所选模型支持时返回 `E_NO_MODEL`              |
+| `sessionModel`    | `object`                          | 否                       | `{ provider, model, reasoningEffort? }` | 客户端透传的主会话当前模型选择；仅在 `modelOverride` 为空时参与解析，缺省或非法时回落 `agentDefaultModel.currentSelection()`；工具调用忽略本字段                                             |
+
+**模型与推理等级解析**：模型路由按「配置 `modelOverride`（非法即 `E_NO_MODEL`，不回退）→ 请求体 `sessionModel` → `agentDefaultModel.currentSelection()`」确定；推理等级按「配置模型：请求体 `reasoningEffort` → 配置 `reasoningEffort`；跟随会话：`sessionModel.reasoningEffort` → 默认模型选择的 `reasoningEffort`」确定。工具调用只读配置，忽略请求体的 `sessionModel` 与 `reasoningEffort`。
 
 **客户端版本概念不进入请求**：优化组、版本号、`baseVersionId`、历史组都只存在于客户端 `CardState`。服务端每次只看到 `prompt` / `mode` / `templateId` / `direction`；继续优化时由客户端把当前显示版本的当前文本（含就地编辑）放入 `prompt`，固定 `mode=iterate`，`templateId` 取「通用迭代模板」（`iterate-general`，本轮唯一迭代模板）。**新建优化组不发送 `direction`**（卡片已无常驻方向输入，需求 §5.1）；`direction` 只由继续优化设置界面的方向输入产生。
 
@@ -172,13 +183,13 @@ X-Accel-Buffering: no
 8. `ctx.llm.stream(...)` 逐段发 `delta`；累计文本。
 9. 结束发 `done`；异常按 §6 映射后发 `error`。
 
-## 5. POST /reload
+## 5. POST /reload 与 GET /models
 
-### 5.1 请求
+### 5.1 POST /reload 请求
 
 无请求体。重复调用结果一致（幂等）。
 
-### 5.2 响应 `200`
+### 5.2 POST /reload 响应 `200`
 
 ```jsonc
 {
@@ -197,6 +208,49 @@ X-Accel-Buffering: no
 
 **副作用**：仅重建内存中的用户模板索引，不改磁盘、不清缓存中的内置模板、不影响进行中的请求（进行中的请求已持有模板快照）。
 
+### 5.3 GET /models
+
+供设置页渲染模型与推理等级两个下拉。请求无参数、无请求体。
+
+响应 `200`：
+
+```jsonc
+{
+  "providers": [
+    {
+      "id": "deepseek-official",
+      "name": "DeepSeek",
+      "models": [
+        {
+          "id": "deepseek-reasoner",
+          "name": "DeepSeek Reasoner",
+          "reasoning": {
+            "efforts": [
+              { "id": "low", "name": "低" },
+              { "id": "high", "name": "高" }
+            ],
+            "defaultEffort": "high"
+          }
+        },
+        { "id": "deepseek-chat", "name": "DeepSeek Chat", "reasoning": { "efforts": [] } }
+      ]
+    }
+  ],
+  "failures": [{ "id": "openai", "message": "无法读取模型清单" }]
+}
+```
+
+| 字段                      | 说明                                                                                                                                             |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `providers[].id` / `name` | 来自 `ctx.llm.listProviders()`；宿主未提供该能力时退回 `agentDefaultModel.currentSelection()` 所在 provider 的单条记录                           |
+| `providers[].models[]`    | 来自 `ctx.llm.listModels(provider)`；`id` 与 `provider` 拼成 `provider/model`                                                                    |
+| `models[].reasoning`      | 来自 `ctx.llm.resolveModelInfo(provider, model)`；`efforts` 为该模型支持的推理等级（不支持时为空数组），`defaultEffort` 可选                     |
+| `failures[]`              | 单个 provider 的 `listModels` 或单个模型的 `resolveModelInfo` 失败时记一条 `{ id, message }`，不阻断其余条目；该模型保留在清单中且 `efforts: []` |
+
+- 结果按 `ctx.llm` 句柄身份缓存 60 秒（`MODELS_CACHE_TTL_MS`），同一句柄内的重复请求不重新枚举。
+- 除宿主鉴权准入（401/403/503）与方法不符（405）外，本接口**一律 200**：`ctx.llm` 缺失或枚举抛错时返回 `providers: []` 并在 `failures` 中给出原因，客户端据此把模型字段降级为文本输入。
+- 响应带 `Cache-Control: no-store`（§1 通用约定）。
+
 ## 6. 错误模型
 
 统一错误体：
@@ -209,7 +263,7 @@ X-Accel-Buffering: no
 | ---------------- | ----- | ------------------------------------------------------------------------------------------------------------- | --------------------------- | --------------------- |
 | `E_BAD_REQUEST`  | `400` | JSON 非法、字段缺失/类型错误、枚举越界、模板不存在                                                            | 否                          | `error.badRequest`    |
 | `E_AUTH`         | `403` | 宿主 WebServer 的 `auth: 'required'` 准入判定会话无效（返回宿主 401/403，不带统一错误体；客户端按状态码映射） | 否（刷新页面）              | `error.auth`          |
-| `E_NO_MODEL`     | `409` | 无可用模型，或 `modelOverride` 指向不可用模型                                                                 | 否（去设置）                | `error.noModel`       |
+| `E_NO_MODEL`     | `409` | 无可用模型，`modelOverride` 指向不可用模型，或配置的推理等级不受所选模型支持                                  | 否（去设置）                | `error.noModel`       |
 | `E_TOO_LONG`     | `413` | `prompt` 按 `trim()` 后的码点数超过 `maxInputChars`，或渲染后消息总字节超过 128 KiB                           | 否                          | `error.tooLong`       |
 | `E_ABORTED`      | `499` | 客户端主动停止或断开                                                                                          | —（非错误，用户可重新开始） | —（静默丢弃，不展示） |
 | `E_MODEL_FAILED` | `502` | 模型调用失败、流中断、上游 4xx/5xx                                                                            | 是（原样重发）              | `error.modelFailed`   |
@@ -286,13 +340,14 @@ X-Accel-Buffering: no
 
 宿主通过 `export const Config = schemastery.z.object({...})` 声明配置，字段与默认值见 `03-data-model.md` §1；设置页由插件注册到客户端 `plugins.bundle.config` 槽位的表单组件渲染（DSH 0.2.2-rc.5 不会仅凭 `Config` 自动生成控件）。接口层只读取运行时的配置快照，不监听变更事件；配置修改在**下一次请求/下一次打开卡片**时生效。
 
-| 键                  | 接口层用途                                 |
-| ------------------- | ------------------------------------------ |
-| `defaultTemplateId` | `/optimize` 与工具的缺省模板               |
-| `templateDir`       | 用户模板扫描根目录                         |
-| `maxInputChars`     | 请求校验上限                               |
-| `stream`            | 客户端默认流式开关（请求体 `stream` 优先） |
-| `modelOverride`     | 模型解析覆盖项                             |
+| 键                  | 接口层用途                                    |
+| ------------------- | --------------------------------------------- |
+| `defaultTemplateId` | `/optimize` 与工具的缺省模板                  |
+| `templateDir`       | 用户模板扫描根目录                            |
+| `maxInputChars`     | 请求校验上限                                  |
+| `stream`            | 客户端默认流式开关（请求体 `stream` 优先）    |
+| `modelOverride`     | 模型解析覆盖项                                |
+| `reasoningEffort`   | 配置模型时下发的推理等级；`null` 表示模型默认 |
 
 ## 9. 包清单契约
 
@@ -353,16 +408,19 @@ X-Accel-Buffering: no
 
 ## 10. 依赖的宿主接口清单
 
-| 宿主接口                                   | 用途                                                                                 | 稳定性                                                                                     |
-| ------------------------------------------ | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
-| `ctx.webServer.register`                   | 注册 5 条路由（3 条对外业务 + 2 条只读探针），均 `kind: 'exact'`、`auth: 'required'` | 假设 OQ-02（exact 路由匹配；`auth` 选项 0.3.0-rc.4 实测）                                  |
-| `ctx.webServer.register` 的 `auth` 准入    | 鉴权（宿主在进入 handler 前完成 401/403/503）                                        | 稳定（0.3.0-rc.4；`connection.requestRejection` 在 0.2.2-rc.5 存在、已于 0.3.0-rc.4 移除） |
-| `ctx.get('connection').admit`              | 探针 `connection.admit` 仅核对句柄存在性，不参与路由鉴权                             | 稳定（0.3.0-rc.4 实测存在）                                                                |
-| `ctx.tools.register`                       | 注册 `optimize_prompt`                                                               | 稳定（0.2.2-rc.5 已导出 `defineTool`）                                                     |
-| `ctx.llm.stream`                           | 模型流式调用                                                                         | 稳定（`GenerateOptions` 含 `signal`）                                                      |
-| `ctx.agentDefaultModel.currentSelection()` | 读取默认模型                                                                         | 稳定                                                                                       |
-| `ctx.logger`                               | 结构化日志（不写正文）                                                               | 稳定                                                                                       |
-| `ctx.storageDomain`                        | **本期不使用**                                                                       | 预留：若后续需持久化历史                                                                   |
+| 宿主接口                                    | 用途                                                                                 | 稳定性                                                                                     |
+| ------------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| `ctx.webServer.register`                    | 注册 6 条路由（4 条对外业务 + 2 条只读探针），均 `kind: 'exact'`、`auth: 'required'` | 假设 OQ-02（exact 路由匹配；`auth` 选项 0.3.0-rc.4 实测）                                  |
+| `ctx.webServer.register` 的 `auth` 准入     | 鉴权（宿主在进入 handler 前完成 401/403/503）                                        | 稳定（0.3.0-rc.4；`connection.requestRejection` 在 0.2.2-rc.5 存在、已于 0.3.0-rc.4 移除） |
+| `ctx.get('connection').admit`               | 探针 `connection.admit` 仅核对句柄存在性，不参与路由鉴权                             | 稳定（0.3.0-rc.4 实测存在）                                                                |
+| `ctx.tools.register`                        | 注册 `optimize_prompt`                                                               | 稳定（0.2.2-rc.5 已导出 `defineTool`）                                                     |
+| `ctx.llm.stream`                            | 模型流式调用                                                                         | 稳定（`GenerateOptions` 含 `signal`、`reasoningEffort`）                                   |
+| `ctx.llm.listProviders()`                   | `GET /models` 列出 provider（可选，缺失时退回默认模型单条）                          | 稳定（0.2.2-rc.5 同步返回 `{id,name}`）                                                    |
+| `ctx.llm.listModels(provider)`              | `GET /models` 列出某 provider 下模型                                                 | 稳定                                                                                       |
+| `ctx.llm.resolveModelInfo(provider, model)` | `GET /models` 取模型的推理等级列表；`/optimize` 校验配置的推理等级                   | 稳定（返回 `reasoning.efforts` / `defaultEffort`）                                         |
+| `ctx.agentDefaultModel.currentSelection()`  | 读取默认模型（含 `reasoningEffort`）                                                 | 稳定                                                                                       |
+| `ctx.logger`                                | 结构化日志（不写正文）                                                               | 稳定                                                                                       |
+| `ctx.storageDomain`                         | **本期不使用**                                                                       | 预留：若后续需持久化历史                                                                   |
 
 ## 11. 客户端调用伪代码（仅用于说明，不用于实现）
 

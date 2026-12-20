@@ -43,7 +43,7 @@
 - **状态**：已接受
 - **日期**：2026-12-03
 - **背景**：需要把流式结果展示给用户，且不进入模型上下文、不写入对话流。
-- **决策**：插件 Host 侧注册 `ctx.webServer.register` 路由，共 5 条 `kind: 'exact'`——对外 3 条（`/dsh-prompt-optimizer/templates`、`/dsh-prompt-optimizer/optimize`、`/dsh-prompt-optimizer/reload`）+ 只读探针 2 条（`/dsh-prompt-optimizer/probe`、`/dsh-prompt-optimizer/probe/stream`），`/optimize` 以 SSE 推送；客户端用 `shell.overlay` 级浮层卡片渲染。
+- **决策**：插件 Host 侧注册 `ctx.webServer.register` 路由，共 6 条 `kind: 'exact'`——对外 4 条（`/dsh-prompt-optimizer/templates`、`/dsh-prompt-optimizer/models`、`/dsh-prompt-optimizer/optimize`、`/dsh-prompt-optimizer/reload`）+ 只读探针 2 条（`/dsh-prompt-optimizer/probe`、`/dsh-prompt-optimizer/probe/stream`），`/optimize` 以 SSE 推送；客户端用 `shell.overlay` 级浮层卡片渲染。
 - **后果**：
   - 正面：对话流零污染；流式体验好；不进模型上下文。
   - 负面：需处理 SSE 心跳、连接清理；鉴权依赖宿主 WebServer 的 `auth: 'required'` 准入（2026-12-19 修订：插件自检原调的 `connection.requestRejection` 已被宿主 0.3.0-rc.4 移除，改为路由显式声明 `auth: 'required'`，由宿主在进入 handler 前完成准入）。
@@ -224,3 +224,23 @@
   - 主体顶部与底部各放一份模板下拉 —— 双入口需状态同步、易出现两份显示不一致，否决。
   - 把模型名一并移入顶部模板条 —— 模型数据属另一独立能力（R2），混入会扩大改动面，本轮不做（Qc 分开）。
 - **关联**：任务规格 `docs/specs/20261214-140900-000-spec-R1模板置顶规格修订草案.md`；被取代的 D3 出处见 `docs/spec/06-ui.md` §9 历史注记。
+
+---
+
+## ADR-013 设置页的模型与推理等级控件自绘原生下拉
+
+- **状态**：已接受
+- **日期**：2026-12-21
+- **背景**：需求要求设置页提供「模型」与「推理等级」两项：默认与主会话一致，用户可改选其他模型与等级，改选后后续优化改用所选模型。宿主的模型选择组件（`@deepseek-ai/dsh-client-ui-model-selection` 的 `ModelDirectory`）不在插件 bundle 白名单内，无法复用；设置页在 `plugins.bundle.config` 槽位内渲染，且要能在宿主未配置模型时降级。
+- **决策**：
+  - 设置页自绘两个原生 `<select>`：模型（按 provider 分 `optgroup`，首项「跟随主会话默认（当前：…）」表示 `null`）与推理等级（紧随模型同排一格，跟随默认或模型无等级时置灰）。
+  - 模型值继续用 `modelOverride: string | null` 承载 `provider/model`，新增 `reasoningEffort: string | null` 配置项；等级档位来自服务端 `resolveModelInfo` 的 `reasoning.efforts`，不在客户端写死。
+  - 服务端新增 `GET /models`（`04-api.md` §5.3）聚合 provider / 模型 / 等级，按 `ctx.llm` 句柄缓存 60 秒，失败一律 200 + 空清单；客户端在清单加载中禁用下拉、失败或为空时把模型字段降级为文本输入。
+  - 模型路由：配置 `modelOverride` 优先（非法即 `E_NO_MODEL`）→ 请求体 `sessionModel`（客户端经 `useProjection('modelSelection')` 读取主会话当前选择）→ `agentDefaultModel.currentSelection()`；推理等级只在配置了具体模型时由服务端校验并下发。
+- **后果**：
+  - 正面：不依赖宿主内部组件与打包白名单，宿主模型选择 UI 改版不影响插件；等级档位随模型动态获取，不写死。
+  - 负面：多一条路由、一个配置项与两套 locale 键；降级路径（文本输入）需自行维护；`sessionModel` 依赖宿主 `modelSelection` 投影，缺失时只能回落到 `agentDefaultModel`。
+- **备选方案**：
+  - 复用宿主 `ModelDirectory` / `ModelDirectoryResolver` —— 不在插件 bundle 白名单，宿主版本变动即可能失效，否决。
+  - 把模型选择移到卡片内 —— 超出设置页范围且与「默认设置」语义混淆，否决。
+- **关联**：任务规格 `docs/specs/20261221-010535-319-spec-设置页模型与推理等级.md`；计划 `docs/plans/20261221-000629-757-plan-设置页模型与推理等级.md`。

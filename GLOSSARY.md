@@ -126,6 +126,18 @@ _Avoid_: 测试钩子、选择器、data 属性。
 
 _Avoid_: 异常、报错信息（那是指文案）。
 
+## 推理等级（Reasoning effort）
+
+模型支持的推理强度档位，取值是模型自报的等级 id（如 `low` / `high`），由服务端 `resolveModelInfo` 返回（`GET /models` 聚合后给设置页用）。配置项 `reasoningEffort` 为 `null` 表示用模型默认；只在配置了具体模型时下发，模型不支持该等级时服务端返回 `E_NO_MODEL`（`04-api.md` §5.3、§6）。
+
+_Avoid_: 思考深度、推理强度、effort 档位。
+
+## 会话模型（Session model）
+
+主会话当前的模型选择 `{ provider, model, reasoningEffort? }`。配置 `modelOverride` 为空时，客户端把它随 `/optimize` 请求体透传，服务端在缺省或非法时回落 `agentDefaultModel.currentSelection()`；工具调用不使用它（`04-api.md` §4.1）。
+
+_Avoid_: 主模型、当前模型（两者都泛指不清）、默认模型（那是 `agentDefaultModel`）。
+
 ## 设置项（PromptOptimizerConfig）
 
 设置页的配置形状（`src/shared/config.ts` 的 `PromptOptimizerConfig`），键集合与默认值同源（`CONFIG_KEYS`、`CONFIG_DEFAULTS`），Host 侧再用 schemastery 校验一遍。

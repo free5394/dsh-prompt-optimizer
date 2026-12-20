@@ -20,15 +20,15 @@
 
 ## 2. 鉴权与会话
 
-| 控制     | 实现                                                                                                                                                                                                                               |
-| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 会话校验 | 5 条路由均以 `auth: 'required'` 注册，由宿主 WebServer 在进入 handler 前完成准入；无会话回 401、无权限回 403、宿主鉴权能力不可用回 503。插件 handler 不再自检（原先调用的 `connection.requestRejection` 已被宿主 0.3.0-rc.4 移除） |
-| Cookie   | 复用宿主 `HttpOnly` + `SameSite=Strict` 会话 cookie；插件不读取、不写入、不下发新 cookie                                                                                                                                           |
-| Token    | 不使用 URL query、localStorage、sessionStorage 传递任何凭据                                                                                                                                                                        |
-| CSRF     | 三重约束：`SameSite=Strict` cookie + **仅 `POST /optimize` 校验 `application/json` 请求体**（`GET /templates`、`POST /reload` 无请求体，不校验）+ 不返回 CORS 头；跨源表单无法构造 JSON 请求                                       |
-| 方法限制 | 对外：仅 `GET /dsh-prompt-optimizer/templates`、`POST /dsh-prompt-optimizer/optimize`、`POST /dsh-prompt-optimizer/reload`；探针：仅 `GET /dsh-prompt-optimizer/probe`、`GET /dsh-prompt-optimizer/probe/stream`；其余方法 405     |
-| 路径     | 5 条路由均为 `kind: 'exact'`（3 条对外 + 2 条只读探针），不接受通配或前缀匹配，避免误接管宿主其他路径                                                                                                                              |
-| 错误信息 | 鉴权失败由宿主 WebServer 在准入阶段返回原生响应（401/403/503 空体或宿主文本），插件不产出、也不控制其文案；插件自身的 405 仍用统一错误体                                                                                           |
+| 控制     | 实现                                                                                                                                                                                                                                                               |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 会话校验 | 6 条路由均以 `auth: 'required'` 注册，由宿主 WebServer 在进入 handler 前完成准入；无会话回 401、无权限回 403、宿主鉴权能力不可用回 503。插件 handler 不再自检（原先调用的 `connection.requestRejection` 已被宿主 0.3.0-rc.4 移除）                                 |
+| Cookie   | 复用宿主 `HttpOnly` + `SameSite=Strict` 会话 cookie；插件不读取、不写入、不下发新 cookie                                                                                                                                                                           |
+| Token    | 不使用 URL query、localStorage、sessionStorage 传递任何凭据                                                                                                                                                                                                        |
+| CSRF     | 三重约束：`SameSite=Strict` cookie + **仅 `POST /optimize` 校验 `application/json` 请求体**（`GET /templates`、`GET /models`、`POST /reload` 无请求体，不校验）+ 不返回 CORS 头；跨源表单无法构造 JSON 请求                                                        |
+| 方法限制 | 对外：仅 `GET /dsh-prompt-optimizer/templates`、`GET /dsh-prompt-optimizer/models`、`POST /dsh-prompt-optimizer/optimize`、`POST /dsh-prompt-optimizer/reload`；探针：仅 `GET /dsh-prompt-optimizer/probe`、`GET /dsh-prompt-optimizer/probe/stream`；其余方法 405 |
+| 路径     | 6 条路由均为 `kind: 'exact'`（4 条对外 + 2 条只读探针），不接受通配或前缀匹配，避免误接管宿主其他路径                                                                                                                                                              |
+| 错误信息 | 鉴权失败由宿主 WebServer 在准入阶段返回原生响应（401/403/503 空体或宿主文本），插件不产出、也不控制其文案；插件自身的 405 仍用统一错误体                                                                                                                           |
 
 **假设 OQ-02（2026-12-19 修订）**：宿主 WebServer 的 `auth: 'required'` 准入在插件路由上可用，行为与官方插件一致（`dsh-host-open-in-app` 同样依赖该选项）。**插件按 fail-closed 依赖宿主**：宿主准入判定失败时请求在进入 handler 前即被拒绝，插件不降级到「校验同源 `Origin`/`Referer` 头 + 宿主 cookie 存在性」——该退化链本期未实现（理由见 §8）。`connection` 不再参与鉴权，只保留 `admit` 句柄供探针 `connection.admit` 核对存在性。假设本身的状态仍记在 `11-open-questions.md`。
 
