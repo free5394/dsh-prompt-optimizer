@@ -115,3 +115,43 @@ node scripts/ui-config-probe.mjs "http://127.0.0.1:3099/?token=<TOKEN>" .scratch
 - **现象复现**（带启动日志 `?token=` 登录后的 cookie）：`GET /dsh-prompt-optimizer/templates` → `503 {"code":"E_INTERNAL","message":"鉴权能力不可用"}`；`GET /dsh-prompt-optimizer/probe` → `503 {"rejected":503,"reason":"connection.requestRejection 不可用","probes":[]}`；不带 cookie 时宿主先回 `401 unauthorized`。
 - **修复口径**：5 条路由显式 `auth: 'required'`，删除插件自检；探针项 `connection.requestRejection` 改为 `connection.admit`（只核对句柄存在性）。上文 §1–§5 是 0.2.2-rc.5 的历史记录，原样保留。
 - **修复后复验**（2026-12-19，web-po profile 重装 `file:` 依赖、重启临时实例 3097）：未登录 `GET /dsh-prompt-optimizer/templates` → `401`；带启动日志 `?token=` 换来的会话 → `200`，`templates` 共 7 个内置模板（`user-plan`、`system-analytical`、`system-basic`、`user-basic`、`iterate-general`、`system-format`、`user-pro`），`errors` 为空；`GET /dsh-prompt-optimizer/probe` → `200`，7 项中 `connection.admit` 为 `pass`（`ctx.connection.admit 为函数`）、`llmModels` 为 `fail`、其余 5 项 `pass`；未登录 `GET /probe` → `401`。验证后临时实例已关闭。
+
+## 7. 槽位注入实参契约（2026-12-21 追加，不改上文）
+
+> 环境：DSH `0.3.0-rc.4`，profile `po-0c552048-ad8e`，临时实例 `dsh --profile po-0c552048-ad8e --port 3123 --no-open`；探针为仓库内一次性 Playwright 脚本（用完删除）。
+
+**为什么补这一节**：本轮给设置页接主会话模型投影时，把 `inject` 收到的实参当成必然存在，直接读 `props.useProjection`。真实宿主对 `plugins.bundle.config` 的 `inject` 是**无参调用**，读属性即 `TypeError`，整个槽位被宿主替换成 `<div data-plugin="" data-slot-error="plugins.bundle.config">` 占位——设置页配置区整块消失。单测与 JSDoc 探针都传了 props，因此一路全绿直到真机。
+
+### 7.1 宿主源码里的调用口径（`@deepseek-ai/dsh-client-ui-renderer`）
+
+| 位置                                                                              | 事实                                                                                                                                                                                                                              |
+| --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/client/scoped-slots.tsx:194` `runInject(entry, binding, actions)`            | 先按 `binding !== undefined` `args.push(binding.key)`、按 `actions !== undefined` `args.push(actions)`，再 `inject(...args)`。**实参由槽位 scope 决定，不是组件 props**。                                                         |
+| `src/client/scoped-slots.tsx:281` `cachedRootInject`                              | `scope: 'root'` 的槽位传 `binding = undefined`、`actions = undefined` → **零实参**。`plugins.bundle.config` 声明即 `{ kind: 'keyed', scope: 'root' }`。                                                                           |
+| `src/client/scoped-slots.tsx:295` / `:313` `cachedSessionInject` / `…MaybeInject` | 只有 `session` / `session-maybe` 槽位才带一个实参（`binding.key`，即 `sessionId`），声明了 store 时再多一个 actions。                                                                                                             |
+| `src/client/scoped-slots.tsx:487` `SlotErrorBoundary.render`                      | 渲染期抛错时输出 `<Anchor data-plugin="" data-slot-error={slotKey} />`；同时 `console.error('slot entry crashed in …')` 且经 `pageerror` 上报。                                                                                   |
+| `dsh-client-ui-plugin-manager/src/client/slot-contract.ts:174`                    | `plugins.bundle.config` 的 owner props 是 `PluginConfigViewProps`（`{ view, form? }`），**与 `inject` 实参无关**；`renderSlot('plugins.bundle.config', { view: 'page' }, { entryKey })` 的第三个参数才是 entry 私有 owner props。 |
+
+### 7.2 结论（写代码时按这个来）
+
+- `inject` 想拿会话投影，**不能**指望实参带 `useProjection`；root scope 的槽位只拿得到 owner props。
+- 需要会话投影的入口是 `ctx.uiSession.provide({ hooks, keyedHooks, props, resolve })`（`dsh-client-ui-session/src/client/index.ts:373`），由 `keyedHooks: { projection: key => binding.session.projections.faceOf(key) }` 拿到投影面后再 bind 成 `useXxx` 回调——宿主自己的 `useProjection` 就是这么来的。
+- 任何 `inject` 都按「实参可能不存在」实现：签名 `props?: …`、取值用 `props?.x`、缺失走降级分支。
+- 观测点：槽位一旦崩溃，`[data-plugin-config]` 仍会匹配到占位 div，`innerText` 为空串——判据要认 `data-slot-error`，别按「字段缺失」方向排查（已进 `scripts/ui-config-assert.ts` 的前置判定）。
+
+### 7.3 复现命令
+
+```bash
+# 1) 构建并装进独立 profile
+pnpm run build
+dsh plugin --profile po-0c552048-ad8e add ./
+
+# 2) 起宿主，取 ?token= 启动地址
+dsh --profile po-0c552048-ad8e --port 3123 --no-open
+
+# 3) 打开插件详情页，读配置区 HTML
+#    崩溃时形如 <div data-plugin="" data-slot-error="plugins.bundle.config"></div>
+#    正常时首个子节点是 <section class="dsh-po-config" aria-label="配置">
+```
+
+复现时的控制台原文（`pageerror`）：`TypeError: Cannot read properties of undefined (reading 'useProjection') at inject (…/dsh-prompt-optimizer/client.js)`。
