@@ -312,6 +312,7 @@ function EntryButtonView({
             modelLabel={runtime.modelOverride ?? undefined}
             reasoningEffort={reasoningEffort}
             sessionModel={snapshot.sessionModel}
+            config={config}
             onClose={() => setSnapshot(null)}
           />
         </ErrorBoundary>

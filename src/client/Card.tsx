@@ -11,6 +11,7 @@ import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } fr
 import { createPortal } from 'react-dom'
 
 import type { SessionModel } from '../shared/api.ts'
+import { CONFIG_DEFAULTS } from '../shared/config.ts'
 import {
   canStart,
   createCardState,
@@ -33,7 +34,13 @@ import { HistoryRegion } from './card/HistoryRegion.tsx'
 import { computeLayout, type CardLayout } from './card-layout.ts'
 import type { ResultAction } from './ResultActions.tsx'
 import { groupTemplates, templateName, uiLanguage } from './template-groups.ts'
-import type { InputActions, InputState, SnapshotSelectorHook, Translate } from './types.ts'
+import type {
+  InputActions,
+  InputState,
+  RuntimeConfig,
+  SnapshotSelectorHook,
+  Translate,
+} from './types.ts'
 
 /** 四处 2 秒回显的 id：本次结果与历史组各两个，互不干扰。 */
 const FLASH = {
@@ -63,6 +70,11 @@ export interface CardProps {
   readonly reasoningEffort?: string
   /** 打开卡片时读到的主会话模型选择；随请求体下发，供「跟随主会话默认」使用。 */
   readonly sessionModel?: SessionModel
+  /**
+   * 运行时配置读取器；仅用于判断「配置了具体模型时不发会话模型」。
+   * 省略按 `CONFIG_DEFAULTS`（没有 `modelOverride`）。
+   */
+  readonly config?: () => RuntimeConfig
   readonly onClose: () => void
 }
 
@@ -80,6 +92,7 @@ export function Card(props: CardProps) {
     modelLabel,
     reasoningEffort,
     sessionModel,
+    config,
     onClose,
   } = props
   const draft = props.useInput((state) => state.draft)
@@ -134,15 +147,20 @@ export function Card(props: CardProps) {
   // 替换的比对基准。初始是打开卡片时的快照；替换成功后改写成结果文本，避免
   // 写回自身引起的 draftRev 递增被当成「用户改过草稿」再弹一次确认。
   const baselineRef = useRef<DraftBaseline>({ text: initialDraft, rev: initialRev })
+  // 配置了具体模型时服务端根本不会读 `sessionModel`（`04-api.md` §4.1：仅在
+  // `modelOverride` 为空时参与解析），发出去只会让请求体出现与结果无关的字段，
+  // 也让「跟随会话」与「指定模型」两种状态在抓包里无法区分（总审核报告 M-2）。
+  const pinnedModel = (config?.() ?? CONFIG_DEFAULTS).modelOverride
+  const followSession = typeof pinnedModel !== 'string' || pinnedModel === ''
   const requestBase = useMemo(
     () => ({
       mode: state.mode,
       templateId: state.templateId,
       stream: streaming,
       ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
-      ...(sessionModel === undefined ? {} : { sessionModel }),
+      ...(sessionModel === undefined || !followSession ? {} : { sessionModel }),
     }),
-    [state.mode, state.templateId, streaming, reasoningEffort, sessionModel],
+    [state.mode, state.templateId, streaming, reasoningEffort, sessionModel, followSession],
   )
 
   const dispatch = useCallback((event: Parameters<typeof reduceCard>[1]) => {

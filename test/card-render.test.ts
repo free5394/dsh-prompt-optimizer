@@ -2353,7 +2353,13 @@ async function mountEntry(options: {
         t,
         config:
           options.config ??
-          (() => ({ maxInputChars: 20_000, defaultTemplateId: 'user-basic', stream: true })),
+          // 与宿主一致：显式 `modelOverride: null`，测试里才能覆盖「不指定模型」。
+          (() => ({
+            maxInputChars: 20_000,
+            defaultTemplateId: 'user-basic',
+            stream: true,
+            modelOverride: null,
+          })),
         ...(options.useProjection === undefined ? {} : { useProjection: options.useProjection }),
       }),
     )
@@ -2428,7 +2434,9 @@ test('入口按钮：配置了具体模型与等级时请求体带上 reasoningE
   })
   const body = await openAndCaptureBody(entry)
   assert.equal(body.reasoningEffort, 'low')
-  assert.deepEqual(body.sessionModel, { provider: 'alpha', model: 'last' })
+  // 配置了具体模型时服务端不读 sessionModel（04-api §4.1），客户端也不该发
+  // （总审核报告 M-2：旧断言把这个多余字段钉成了预期）。
+  assert.equal('sessionModel' in body, false, '配置了具体模型时不下发 sessionModel')
 })
 
 test('入口按钮：宿主不提供会话投影时不带 sessionModel', async () => {
