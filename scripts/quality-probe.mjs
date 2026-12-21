@@ -470,13 +470,23 @@ function main() {
   // 夹具提交会落进诱饵仓库（而不是真实仓库），落点断言当场抛错，这条检查转红。
   const decoy = join(workDir, 'decoy-repo')
   mkdirSync(decoy, { recursive: true })
-  gitAt(decoy, ['init', '-q'])
-  gitAt(decoy, ['config', 'user.email', 'probe@local'])
-  gitAt(decoy, ['config', 'user.name', 'probe'])
+  // 诱饵初始化失败必须抛错：否则 decoyHead 为空串，末尾的 `=== decoyHead` 会退化成
+  // `'' === ''` 恒真，这条隔离自检就假绿了。
+  const decoyGit = (args) => {
+    const result = gitAt(decoy, args)
+    if (result.status !== 0) {
+      throw new Error(`诱饵仓库 git ${args.join(' ')} 失败：${result.stderr ?? ''}`)
+    }
+    return result.stdout.trim()
+  }
+  decoyGit(['init', '-q'])
+  decoyGit(['config', 'user.email', 'probe@local'])
+  decoyGit(['config', 'user.name', 'probe'])
   writeFileSync(join(decoy, 'README.md'), 'decoy\n', 'utf8')
-  gitAt(decoy, ['add', '-A'])
-  gitAt(decoy, ['commit', '-qm', 'decoy'])
-  const decoyHead = gitAt(decoy, ['rev-parse', 'HEAD']).stdout.trim()
+  decoyGit(['add', '-A'])
+  decoyGit(['commit', '-qm', 'decoy'])
+  const decoyHead = decoyGit(['rev-parse', 'HEAD'])
+  if (decoyHead === '') throw new Error('诱饵仓库没有 HEAD，无法验证隔离')
   const savedGitDir = process.env.GIT_DIR
   const savedGitWorkTree = process.env.GIT_WORK_TREE
   process.env.GIT_DIR = join(decoy, '.git')
@@ -497,7 +507,7 @@ function main() {
   )
   check(
     '夹具隔离层：带 GIT_DIR 时诱饵仓库 HEAD 不变',
-    gitAt(decoy, ['rev-parse', 'HEAD']).stdout.trim() === decoyHead,
+    decoyGit(['rev-parse', 'HEAD']) === decoyHead,
   )
 
   const planNoBlock = planProbeRoot('plan-no-block', '# 计划\n\n没有探针块。\n')
