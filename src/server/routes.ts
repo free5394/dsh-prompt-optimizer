@@ -139,10 +139,22 @@ export function reloadHandler(deps: RouteDeps) {
 export function modelsHandler(deps: RouteDeps) {
   return (req: IncomingMessage, res: ServerResponse): void => {
     if (preflight(req, res, 'GET')) return
-    void collectModels(deps).then((body) => {
-      if (!canRespond(res)) return
-      sendJson(res, 200, body)
-    })
+    // 清单读取失败也必须给出响应：`collectModels`/`readModels` 已把可预期的
+    // 宿主异常收敛成 failures，走到这里还在抛的就是意料之外的情况，同样按
+    // 200 + 空清单 + failures 返回，避免请求悬挂（总审核报告 M-9 / S-3）。
+    void collectModels(deps).then(
+      (body) => {
+        if (!canRespond(res)) return
+        sendJson(res, 200, body)
+      },
+      (error: unknown) => {
+        if (!canRespond(res)) return
+        sendJson(res, 200, {
+          providers: [],
+          failures: [{ id: 'listProviders', message: messageOf(error) }],
+        })
+      },
+    )
   }
 }
 
@@ -172,14 +184,16 @@ async function readModels(llm: LlmLike, deps: RouteDeps): Promise<ModelsResponse
         failures: [{ id: 'listProviders', message: '宿主未提供模型清单接口' }],
       }
     }
+    // 降级路径同样解析默认模型的等级与默认等级：设置页要靠这份清单渲染等级
+    // 下拉，硬编码空清单会让「跟随主会话默认」失去等级信息（M-6 / P-6 / OCR-23）。
+    const entry = await readModelInfo(
+      llm,
+      selection.provider,
+      { id: selection.model, name: selection.model },
+      failures,
+    )
     return {
-      providers: [
-        {
-          id: selection.provider,
-          name: selection.provider,
-          models: [{ id: selection.model, name: selection.model, reasoning: { efforts: [] } }],
-        },
-      ],
+      providers: [{ id: selection.provider, name: selection.provider, models: [entry] }],
       failures,
     }
   }

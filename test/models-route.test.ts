@@ -203,6 +203,37 @@ describe('GET /models', () => {
     ])
   })
 
+  it('降级路径同样解析默认模型的等级与默认等级（M-6 / OCR-23）', async () => {
+    const llm: LlmLike = {
+      stream: async function* () {},
+      resolveModelInfo: async () => ({
+        id: 'deepseek-flash',
+        name: 'DeepSeek Flash',
+        reasoning: {
+          efforts: [
+            { id: 'low', name: '低' },
+            { id: 'high', name: '高' },
+          ],
+          defaultEffort: 'low',
+        },
+      }),
+    }
+    const { status, body } = await getModels(deps({ llm: () => llm }))
+    assert.equal(status, 200)
+    assert.deepEqual(body.failures, [])
+    assert.deepEqual(body.providers[0]?.models[0], {
+      id: 'deepseek-flash',
+      name: 'deepseek-flash',
+      reasoning: {
+        efforts: [
+          { id: 'low', name: '低' },
+          { id: 'high', name: '高' },
+        ],
+        defaultEffort: 'low',
+      },
+    })
+  })
+
   it('宿主缺清单接口且无默认模型时返回空清单', async () => {
     const llm: LlmLike = { stream: async function* () {} }
     const { status, body } = await getModels(
