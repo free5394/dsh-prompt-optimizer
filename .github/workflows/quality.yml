@@ -35,9 +35,20 @@ jobs:
         run: pnpm install --frozen-lockfile
         env:
           HUSKY: 0
+      - name: 仓库健康检查
+        run: node scripts/check-repo-sanity.mjs
       - name: verify
         run: pnpm run verify
 
       # 门禁自检：造违规夹具证明每一层都拦得住，避免「配置看着对、实际不生效」
       - name: 门禁自检
         run: pnpm run probe:quality
+
+      # 钩子环境复跑：钩子里的 GIT_DIR 会压过 cwd，这里端到端确认夹具隔离有效，
+      # 且真实仓库没有被写脏（CI 没有 husky 钩子，这是唯一能复现钩子环境的入口）
+      - name: 门禁自检（模拟钩子环境）
+        run: |
+          before=$(git rev-parse HEAD)
+          env GIT_DIR="$PWD/.git" GIT_WORK_TREE="$PWD" pnpm run probe:quality
+          test "$(git rev-parse HEAD)" = "$before"
+          test -z "$(git status --porcelain)"

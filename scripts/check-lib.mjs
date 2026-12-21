@@ -93,22 +93,74 @@ export function fileFromArgv(fallback) {
   return argValue('file', fallback)
 }
 
+/**
+ * 剥掉 `GIT_*` 定位变量，给「与主仓库无关的独立仓库」用（夹具、探针子进程）。
+ *
+ * husky 钩子在 linked worktree 里会把 `GIT_DIR` 设成 `.git/worktrees/<name>`，它压过 `cwd`：
+ * 夹具里 `git init` + `commit` 看似在临时目录，实际全落到真实仓库上（2026-12-21 两次污染
+ * 真实分支）。要的是独立仓库，这些变量必须清掉。
+ */
+export function gitEnv(extra = {}) {
+  const env = { ...process.env, ...extra }
+  for (const key of Object.keys(env)) {
+    if (key.startsWith('GIT_')) delete env[key]
+  }
+  return env
+}
+
+/**
+ * 面向本仓库的 git 子进程环境：与 `gitEnv` 一样剥掉定位变量，但保留 `GIT_INDEX_FILE`。
+ *
+ * 提交钩子里 `git commit -- <paths>` 会把这次提交的暂存清单放进临时索引并设
+ * `GIT_INDEX_FILE`；`check-commit-scope` 的 `diff --cached` 必须看这个索引才判得对。
+ */
+export function gitRepoEnv(extra = {}) {
+  const env = gitEnv(extra)
+  const index = process.env.GIT_INDEX_FILE
+  if (index !== undefined) env.GIT_INDEX_FILE = index
+  return env
+}
+
+/** 在指定目录跑一条 git 命令，剥掉全部 `GIT_*`；stdout/stderr 分开返回（`-z` 等原始输出用）。 */
+export function gitAt(cwd, args, options = {}) {
+  return spawnSync('git', args, { cwd, encoding: 'utf8', env: gitEnv(), ...options })
+}
+
+/**
+ * 在夹具目录跑一条 git 命令：非 0 退出立即抛错（带上命令与 stderr），成功返回 trim 过的 stdout。
+ *
+ * 夹具的 git 失败不能静默：2026-12-21 泄漏事故里 `stdio: 'ignore'` 吞掉了报错，门禁照样
+ * 显示通过，写脏真实分支也无人察觉。`run` 只给测试注入失败用，生产调用走默认的 `gitAt`。
+ */
+export function gitOrThrow(cwd, args, label, run = gitAt) {
+  const result = run(cwd, args)
+  if (result.status !== 0) {
+    throw new Error(`${label} git ${args.join(' ')} 失败：${result.stderr ?? ''}`)
+  }
+  return (result.stdout ?? '').trim()
+}
+
 /** 跑一条 git 命令，拿到 `{ status, output }`（stdout+stderr 合并，调用方自己判 status）。 */
 export function gitResult(args, options = {}) {
-  const result = spawnSync('git', args, { encoding: 'utf8', ...options })
+  const result = spawnSync('git', args, { encoding: 'utf8', env: gitRepoEnv(), ...options })
   return { status: result.status, output: `${result.stdout ?? ''}${result.stderr ?? ''}` }
 }
 
 /** 跑一条 git 命令，失败（非 0）返回 null，成功返回 trim 过的 stdout。 */
-export function gitOutput(args) {
-  const result = spawnSync('git', args, { encoding: 'utf8' })
+export function gitOutput(args, options = {}) {
+  const result = spawnSync('git', args, { encoding: 'utf8', env: gitRepoEnv(), ...options })
   if (result.status !== 0) return null
   return result.stdout.trim()
 }
 
 /** 跑一条 git 命令，失败（连命令都跑不起来也算失败）返回 null，成功返回 stdout。 */
-export function gitQuiet(args) {
-  const result = spawnSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+export function gitQuiet(args, options = {}) {
+  const result = spawnSync('git', args, {
+    encoding: 'utf8',
+    env: gitRepoEnv(),
+    stdio: ['ignore', 'pipe', 'ignore'],
+    ...options,
+  })
   return result.status === 0 ? (result.stdout ?? '') : null
 }
 

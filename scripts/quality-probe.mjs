@@ -4,8 +4,8 @@
  *
  * 规格 `docs/specs/20261205-005929-896-spec-代码质量管理.md` 的 Testing Decisions
  * 第 2 条要求「每一层都能独立失败」，原先写在文档里让人手工跑。这里把它变成一条
- * 命令：在 `.scratch/quality-probe/<pid>/` 里造违规夹具，逐层跑，任何一层拦不住就
- * 整体失败。
+ * 命令：在 `os.tmpdir()/dsh-quality-probe/<pid>/` 里造违规夹具（仓库之外，误落
+ * 最多弄脏临时目录），逐层跑，任何一层拦不住就整体失败。
  *
  * 判定只依赖退出码与「文件被改成什么」，不看工具版本、不比对格式化字节。
  * 不碰仓库内任何被跟踪文件；临时目录用完即删。
@@ -27,13 +27,13 @@
  */
 
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, realpathSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { abort } from './check-lib.mjs'
+import { abort, gitAt, gitEnv, gitOrThrow } from './check-lib.mjs'
 
 const require = createRequire(import.meta.url)
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -83,27 +83,11 @@ const bins = {
   evidenceCoverageGate: join(repoRoot, 'scripts', 'check-evidence-coverage.mjs'),
 }
 
-/**
- * 剥掉 `GIT_*` 定位变量再起子进程。
- *
- * husky 钩子跑 `verify:full` 时会设 `GIT_DIR` / `GIT_WORK_TREE`，它们**压过 `cwd`**：
- * 夹具里 `git init` + `commit` 看似在临时目录，实际全落到主仓库上。2026-12-21 因此
- * 两次污染真实分支（被塞进多组 probe 的 `seed`/`plan`，worktree HEAD 被改成 `feat`）。
- * 夹具要的是「与主仓库无关的独立仓库」，这几个变量必须清掉。
- */
-function cleanEnv(extra = {}) {
-  const env = { ...process.env, FORCE_COLOR: '0', ...extra }
-  for (const key of Object.keys(env)) {
-    if (key.startsWith('GIT_')) delete env[key]
-  }
-  return env
-}
-
 function run(bin, args) {
   const result = spawnSync(process.execPath, [bin, ...args], {
     cwd: repoRoot,
     encoding: 'utf8',
-    env: cleanEnv(),
+    env: gitEnv({ FORCE_COLOR: '0' }),
   })
   return {
     status: result.status,
@@ -153,7 +137,7 @@ function includes(text, result) {
 function main() {
   mkdirSync(workDir, { recursive: true })
 
-  // prettier 的忽略清单里含 .scratch/，夹具在这里会被跳过——显式给一个空的 ignore-path
+  // 夹具在仓库外，显式给一个空的 ignore-path，避免宿主目录的忽略规则把夹具文件跳过
   const ignorePath = join(workDir, 'no-ignore')
   writeFileSync(ignorePath, '', 'utf8')
   const prettierArgs = ['--config', join(repoRoot, '.prettierrc.json'), '--ignore-path', ignorePath]
@@ -453,9 +437,14 @@ function main() {
     const dir = join(workDir, name)
     const planDir = join(dir, 'docs', 'plans')
     mkdirSync(planDir, { recursive: true })
-    const git = (args) =>
-      spawnSync('git', args, { cwd: dir, encoding: 'utf8', stdio: 'ignore', env: cleanEnv() })
+    // 夹具自证落点、失败出声：落错地方就当场抛错，绝不像 2026-12-21 那样静默连写
+    // 五组 seed/plan 到真实分支上。
+    const git = (args) => gitOrThrow(dir, args, '夹具仓库')
     git(['init', '-q'])
+    const top = git(['rev-parse', '--show-toplevel'])
+    if (realpathSync(top) !== realpathSync(dir)) {
+      throw new Error(`夹具仓库落到了 ${top}，不是 ${dir}——立即中止，禁止继续提交`)
+    }
     git(['config', 'user.email', 'probe@local'])
     git(['config', 'user.name', 'probe'])
     git(['checkout', '-q', '-b', 'main'])
@@ -470,6 +459,50 @@ function main() {
     git(['commit', '-qm', 'plan'])
     return dir
   }
+
+  // 夹具隔离层：钩子里的 GIT_DIR 压过 cwd。用一个诱饵仓库当 GIT_DIR——隔离失效时
+  // 夹具提交会落进诱饵仓库（而不是真实仓库），落点断言当场抛错，这条检查转红。
+  const decoy = join(workDir, 'decoy-repo')
+  mkdirSync(decoy, { recursive: true })
+  // 诱饵初始化失败必须抛错：否则 decoyHead 为空串，末尾的 `=== decoyHead` 会退化成
+  // `'' === ''` 恒真，这条隔离自检就假绿了。
+  const decoyGit = (args) => gitOrThrow(decoy, args, '诱饵仓库')
+  decoyGit(['init', '-q'])
+  const decoyTop = decoyGit(['rev-parse', '--show-toplevel'])
+  if (realpathSync(decoyTop) !== realpathSync(decoy)) {
+    throw new Error(`诱饵仓库落到了 ${decoyTop}，不是 ${decoy}——立即中止，禁止继续提交`)
+  }
+  decoyGit(['config', 'user.email', 'probe@local'])
+  decoyGit(['config', 'user.name', 'probe'])
+  writeFileSync(join(decoy, 'README.md'), 'decoy\n', 'utf8')
+  decoyGit(['add', '-A'])
+  decoyGit(['commit', '-qm', 'decoy'])
+  // --verify：没有提交时 `rev-parse HEAD` 会先把字面量 "HEAD" 打到 stdout 再以 128 退出，
+  // 加 --verify 才是「只认存在的对象」，空仓库当场走 gitOrThrow 抛错。
+  const decoyHead = decoyGit(['rev-parse', '--verify', 'HEAD'])
+  const savedGitDir = process.env.GIT_DIR
+  const savedGitWorkTree = process.env.GIT_WORK_TREE
+  process.env.GIT_DIR = join(decoy, '.git')
+  process.env.GIT_WORK_TREE = decoy
+  let isolated
+  try {
+    isolated = planProbeRoot('plan-gitdir-leak', '# 计划\n\n<!-- risk-probe: none -->\n')
+  } finally {
+    if (savedGitDir === undefined) delete process.env.GIT_DIR
+    else process.env.GIT_DIR = savedGitDir
+    if (savedGitWorkTree === undefined) delete process.env.GIT_WORK_TREE
+    else process.env.GIT_WORK_TREE = savedGitWorkTree
+  }
+  const isolatedTop = gitAt(isolated, ['rev-parse', '--show-toplevel']).stdout.trim()
+  check(
+    '夹具隔离层：带 GIT_DIR 时夹具仍落在自己的临时目录',
+    realpathSync(isolatedTop) === realpathSync(isolated),
+  )
+  check(
+    '夹具隔离层：带 GIT_DIR 时诱饵仓库 HEAD 不变',
+    decoyGit(['rev-parse', '--verify', 'HEAD']) === decoyHead,
+  )
+
   const planNoBlock = planProbeRoot('plan-no-block', '# 计划\n\n没有探针块。\n')
   gate(
     bins.planProbeGate,

@@ -21,11 +21,17 @@
  * 不覆盖：假设填得对不对、探针是否真跑了——那是评审的事，机器判不了。
  */
 
-import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { abort, failProblems, repoRootFromHere, rootFromArgv, runMain } from './check-lib.mjs'
+import {
+  abort,
+  failProblems,
+  gitAt,
+  repoRootFromHere,
+  rootFromArgv,
+  runMain,
+} from './check-lib.mjs'
 
 const root = rootFromArgv(repoRootFromHere())
 
@@ -41,33 +47,31 @@ const COLUMNS = ['假设', '最小验证脚本', '实测结果', '计划是否�
 /**
  * 本分支相对共同祖先新增的计划文档；读不到 git 时返回 null（由调用方报错）。
  *
- * 所有 git 调用都必须 `cwd: root`：不指定的话会跑在**当前工作目录**的仓库里，
- * `--root` 造出来的夹具便永远看不到自己新增的计划文档，整条检查静默空转。
+ * 所有 git 调用都必须 `cwd: root` 且剥掉 `GIT_*`（`gitAt` 两者都做了）：不指定 cwd 会跑在
+ * **当前工作目录**的仓库里，`--root` 造出来的夹具便永远看不到自己新增的计划文档，整条检查
+ * 静默空转；而钩子里的 `GIT_DIR` 会压过 cwd，同样让夹具读成真实仓库。
  */
 function addedPlans() {
-  const gitAt = (args) => {
-    const result = spawnSync('git', args, { cwd: root, encoding: 'utf8' })
+  const gitInRoot = (args) => {
+    const result = gitAt(root, args)
     return result.status === 0 ? (result.stdout ?? '').trim() : null
   }
-  const base = gitAt(['merge-base', 'HEAD', '@{u}']) ?? gitAt(['merge-base', 'HEAD', 'main'])
+  const base =
+    gitInRoot(['merge-base', 'HEAD', '@{u}']) ?? gitInRoot(['merge-base', 'HEAD', 'main'])
   if (base === null) return null
   // `-z` + `core.quotePath=false`：中文路径默认会被转成八进制转义并加引号，
   // 那样 `.endsWith('.md')` 永远为假、整条检查静默变成空转（本脚本第一版就栽在这里）。
-  const result = spawnSync(
-    'git',
-    [
-      '-c',
-      'core.quotePath=false',
-      'diff',
-      '--name-only',
-      '-z',
-      '--diff-filter=A',
-      `${base}...HEAD`,
-      '--',
-      PLAN_DIR,
-    ],
-    { cwd: root, encoding: 'utf8' },
-  )
+  const result = gitAt(root, [
+    '-c',
+    'core.quotePath=false',
+    'diff',
+    '--name-only',
+    '-z',
+    '--diff-filter=A',
+    `${base}...HEAD`,
+    '--',
+    PLAN_DIR,
+  ])
   if (result.status !== 0) return null
   return (result.stdout ?? '').split('\0').filter((path) => path.endsWith('.md'))
 }
