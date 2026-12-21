@@ -369,6 +369,11 @@ function assertRegionTokens(
     failures.push('缺少宿主 token 解析色证据 regionLayout.tokens：三区颜色无法与 token 绑定')
     return
   }
+  // 空列表会让整个函数空转：颜色一条都不判，却仍算「通过」。
+  if (headers.length === 0) {
+    failures.push('三区区域头样式证据为空：token 级颜色断言无对象可比')
+    return
+  }
   for (const header of headers) {
     if (!header.hasHead) continue
     if (header.color !== tokens.labelPrimary) {

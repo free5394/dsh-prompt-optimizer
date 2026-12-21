@@ -401,6 +401,10 @@ test('单区 meta 颜色漂移 → 互等断言失败', () => {
   )
 })
 
+test('区域头证据为空时 token 断言不空转 → 失败', () => {
+  expectFail(withRegionLayout({ headers: [] }), '三区区域头样式证据为空')
+})
+
 test('缺少宿主 token 证据 → 失败（不许跳过）', () => {
   expectFail(withRegionLayout({ tokens: null }), '缺少宿主 token 解析色证据')
 })
