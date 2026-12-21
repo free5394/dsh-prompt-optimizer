@@ -29,6 +29,7 @@
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -36,7 +37,16 @@ import { abort } from './check-lib.mjs'
 
 const require = createRequire(import.meta.url)
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const workDir = join(repoRoot, '.scratch', 'quality-probe', String(process.pid))
+/**
+ * 夹具工作目录放在**仓库之外**的系统临时目录。
+ *
+ * 原先放在 `.scratch/quality-probe/<pid>/`——在仓库里面。夹具里要 `git init` + `commit`，
+ * 一旦某次 git 调用没落到夹具仓库（cwd 失效、目录被并发删掉），它就会一路向上找到主仓库，
+ * 把 seed/plan 提交写到真实分支上。2026-12-21 实际发生过：主分支被塞进五组 `probe@local`
+ * 的 `seed`/`plan` 提交，worktree 的 HEAD 也被改成 `feat`。放到仓库外之后，这种误落最多
+ * 弄脏临时目录，碰不到任何真实 ref。
+ */
+const workDir = join(tmpdir(), 'dsh-quality-probe', String(process.pid))
 
 /** 解析依赖包里的可执行脚本，统一用当前 node 跑，避开 shell 与 .cmd 差异。 */
 function resolveBin(pkg, subpath) {
@@ -183,7 +193,12 @@ function main() {
   const cleanTsconfig = join(workDir, 'tsconfig.clean.json')
   writeFileSync(
     cleanTsconfig,
-    JSON.stringify({ extends: '../../../tsconfig.json', include: ['clean-type.ts'] }),
+    // 夹具在仓库之外，tsc 找不到 node_modules/@types，须显式给 typeRoots
+    JSON.stringify({
+      extends: join(repoRoot, 'tsconfig.json'),
+      include: ['clean-type.ts'],
+      compilerOptions: { typeRoots: [join(repoRoot, 'node_modules', '@types')] },
+    }),
     'utf8',
   )
   gate(
@@ -196,8 +211,9 @@ function main() {
   writeFileSync(
     join(workDir, 'tsconfig.bad.json'),
     JSON.stringify({
-      extends: '../../../tsconfig.json',
+      extends: join(repoRoot, 'tsconfig.json'),
       include: ['bad-type.ts'],
+      compilerOptions: { typeRoots: [join(repoRoot, 'node_modules', '@types')] },
     }),
     'utf8',
   )
