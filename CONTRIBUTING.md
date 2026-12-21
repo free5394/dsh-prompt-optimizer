@@ -113,7 +113,9 @@ not ok 1 - 故意失败
 - 判定用 `git rev-parse --git-path <marker>`，**不要拼 `.git/<marker>`**：worktree 里 `.git` 是文件，拼出来的路径永远不存在（实测据此误判「rebase 状态消失」）。残留的 `rebase-merge/` 用 `git rebase --quit` 清理，别手删。
 - `rebase --continue` 每次落提交都要跑 `pre-commit`，可能卡数十秒：命令超时就把超时放大，不要 kill——被打断后 HEAD 会停在半途、`rebase-merge/` 留在 git dir 里。
 
-**pre-push** 跑 `pnpm run verify:full`（门禁 + 门禁自检），任一环节失败就不推送。
+**pre-push** 先跑 `node scripts/check-repo-sanity.mjs`（仓库健康 fail-fast：不是工作区、`core.bare=true`、本地 `user.name=probe` 直接拒绝），再跑 `pnpm run verify:full`（门禁 + 门禁自检），任一环节失败就不推送。
+
+三个钩子入口都会先 `unset GIT_DIR GIT_WORK_TREE …` 清掉 git 传给钩子的定位变量：worktree 推送时 `GIT_DIR` 会压过 `cwd`，子进程里的 git 会越过临时目录命中真实仓库（2026-12-21 夹具泄漏事故）。`pre-commit`/`commit-msg` 保留 `GIT_INDEX_FILE`——`git commit -- <paths>` 的暂存清单在临时索引里；`pre-push` 连它一起清。
 
 不要用 `--no-verify` 绕过；确有必要时先在 PR 或提交说明里讲清原因。
 
@@ -137,7 +139,7 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 
 ## 门禁脚本
 
-`pnpm run lint` 串起下面这些自检脚本（末行那条只挂在 `.husky/commit-msg` 里，不进 `lint` 链），各有各的失败模式。还有一条 `scripts/check-pr-divergence.mjs` 只挂在 `pre-push`、只报数字不判定（恒退出 0），既不在 `lint` 链里也不占下表的位置：它报的是「这条分支比 `origin/main` 多出多少提交、多少文件」——PR #89 就是开出 57 个提交时才有人发现几轮没合并的活叠在了一起。
+`pnpm run lint` 串起下面这些自检脚本（末行那条只挂在 `.husky/commit-msg` 里，不进 `lint` 链），各有各的失败模式。还有两条不进 `lint` 链、也不占下表的位置：`scripts/check-pr-divergence.mjs` 只挂在 `pre-push`、只报数字不判定（恒退出 0），报的是「这条分支比 `origin/main` 多出多少提交、多少文件」——PR #89 就是开出 57 个提交时才有人发现几轮没合并的活叠在了一起；`scripts/check-repo-sanity.mjs` 挂在 `pre-push` 最前与 CI `verify` 之前，查仓库本身是否健康（不是工作区、`core.bare=true`、本地 `user.name=probe` 直接拒绝），是 2026-12-21 夹具泄漏事故的 fail-fast 层。
 
 | 脚本                              | 管什么                                                                                                                                                                                                                                                                                                                                                                                    | 漏了会怎样                                                                                                                                                                                                            | 对应规格条款                             |
 | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
@@ -163,11 +165,11 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 
 ## 门禁自检
 
-`pnpm run probe:quality` 在 `.scratch/quality-probe/<pid>/` 里造夹具，逐层确认门禁真的拦得住，任何一项不合预期就退出码 1：逐项见 `scripts/quality-probe.mjs` 里的 `check(` 调用（夹具跑的是仓库自己的 `.prettierrc.json`、`.oxlintrc.json` 和继承根 `tsconfig.json` 的临时配置——验的是「配置能不能拦住问题」，不是工具自身的正确性）。
+`pnpm run probe:quality` 在 `os.tmpdir()/dsh-quality-probe/<pid>/` 里造夹具（仓库之外，误落最多弄脏临时目录），逐层确认门禁真的拦得住，任何一项不合预期就退出码 1：逐项见 `scripts/quality-probe.mjs` 里的 `check(` 调用（夹具跑的是仓库自己的 `.prettierrc.json`、`.oxlintrc.json` 和继承根 `tsconfig.json` 的临时配置——验的是「配置能不能拦住问题」，不是工具自身的正确性）。
 
-三项仍无自动证据：`test` 与 `build`（输入是本仓库的测试与源码，造必失败的断言只能证明 `node --test` 自己会红）、`pre-commit` 只改暂存文件与 `commit-msg` 是否真被挂上、CI 命令序列——后两条要真跑 git 提交，属集成行为，靠流程与 CI 现场保证。`check-commit-scope.mjs` 的判据本身有夹具覆盖（显式给暂存清单，不读环境里的 git 状态）。夹具全在 `.scratch/` 下（不入库；`.prettierignore` 忽略该目录，脚本用空的 `--ignore-path` 绕开），跑完自删。
+三项仍无自动证据：`test` 与 `build`（输入是本仓库的测试与源码，造必失败的断言只能证明 `node --test` 自己会红）、`pre-commit` 只改暂存文件与 `commit-msg` 是否真被挂上、CI 命令序列——后两条要真跑 git 提交，属集成行为，靠流程与 CI 现场保证。`check-commit-scope.mjs` 的判据本身有夹具覆盖（显式给暂存清单，不读环境里的 git 状态）。夹具全在系统临时目录下（仓库外、不入库；`scripts/quality-probe.mjs` 的 `git` 子进程一律经 `check-lib.mjs` 的 `gitEnv`/`gitAt` 剥掉 `GIT_*`），跑完自删。夹具隔离层另有两项自检：以诱饵仓库当 `GIT_DIR` 运行夹具，断言夹具仍落在临时目录、诱饵 HEAD 不变。
 
-CI 在 `verify` 之后单独跑这一步，所以「门禁在 CI 上也能咬住」有证据，而不是只在本地口头确认。
+CI 在 `verify` 之后单独跑这一步，所以「门禁在 CI 上也能咬住」有证据，而不是只在本地口头确认；并再以 `GIT_DIR`/`GIT_WORK_TREE` 指向真实仓库的环境复跑一遍 `probe:quality`，断言 HEAD 与工作区未变（钩子环境端到端回归）。
 
 ## 宿主界面探针
 

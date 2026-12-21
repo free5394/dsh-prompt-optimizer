@@ -4,8 +4,8 @@
  *
  * 规格 `docs/specs/20261205-005929-896-spec-代码质量管理.md` 的 Testing Decisions
  * 第 2 条要求「每一层都能独立失败」，原先写在文档里让人手工跑。这里把它变成一条
- * 命令：在 `.scratch/quality-probe/<pid>/` 里造违规夹具，逐层跑，任何一层拦不住就
- * 整体失败。
+ * 命令：在 `os.tmpdir()/dsh-quality-probe/<pid>/` 里造违规夹具（仓库之外，误落
+ * 最多弄脏临时目录），逐层跑，任何一层拦不住就整体失败。
  *
  * 判定只依赖退出码与「文件被改成什么」，不看工具版本、不比对格式化字节。
  * 不碰仓库内任何被跟踪文件；临时目录用完即删。
@@ -137,7 +137,7 @@ function includes(text, result) {
 function main() {
   mkdirSync(workDir, { recursive: true })
 
-  // prettier 的忽略清单里含 .scratch/，夹具在这里会被跳过——显式给一个空的 ignore-path
+  // 夹具在仓库外，显式给一个空的 ignore-path，避免宿主目录的忽略规则把夹具文件跳过
   const ignorePath = join(workDir, 'no-ignore')
   writeFileSync(ignorePath, '', 'utf8')
   const prettierArgs = ['--config', join(repoRoot, '.prettierrc.json'), '--ignore-path', ignorePath]
