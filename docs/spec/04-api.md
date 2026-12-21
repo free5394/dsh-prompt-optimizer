@@ -120,7 +120,7 @@
 | `reasoningEffort` | `string`                          | 否                       | 所选模型的合法等级 id                   | 仅在配置了具体模型（`modelOverride` 非空）时由客户端携带；服务端以本字段为优先，其次取配置 `reasoningEffort`（完整顺序见下文「模型与推理等级解析」）；非字符串或空串视为未提供，不返回 `E_BAD_REQUEST`；宿主明确列出等级却不受所选模型支持时返回 `E_NO_MODEL`，宿主未声明等级清单时放行由 `llm.stream` 裁决 |
 | `sessionModel`    | `object`                          | 否                       | `{ provider, model, reasoningEffort? }` | 客户端透传的主会话当前模型选择；仅在 `modelOverride` 为空时参与解析，缺省或形状非法时按未提供处理并回落 `agentDefaultModel.currentSelection()`（不返回 `E_BAD_REQUEST`）；工具调用忽略本字段                                                                                                                |
 
-**模型与推理等级解析**：模型路由按「配置 `modelOverride`（非法即 `E_NO_MODEL`，不回退）→ 请求体 `sessionModel`（缺省或形状非法时按未提供处理）→ `agentDefaultModel.currentSelection()`」确定；推理等级按「配置模型：请求体 `reasoningEffort` → 配置 `reasoningEffort`（`null` 表示不指定，交给模型默认）；跟随会话：`sessionModel.reasoningEffort` → 默认模型选择的 `reasoningEffort`」确定。等级是否受支持取宿主 `llm.resolveModelInfo(...).reasoning.efforts`：**未声明（缺失或空数组）视为未知并放行**，只有明确列出却命中不到才返回 `E_NO_MODEL`。工具调用只读配置，忽略请求体的 `sessionModel` 与 `reasoningEffort`，也不因这两个字段形状非法而报错。
+**模型与推理等级解析**：模型路由按「配置 `modelOverride`（非法即 `E_NO_MODEL`，不回退）→ 请求体 `sessionModel`（缺省或形状非法时按未提供处理）→ `agentDefaultModel.currentSelection()`」确定；推理等级按「配置模型：请求体 `reasoningEffort` → 配置 `reasoningEffort` → 模型默认（`null` 与缺省同义，都不指定等级）；跟随会话：`sessionModel.reasoningEffort` → 默认模型选择的 `reasoningEffort` → 模型默认」确定。两条链都以「取到第一个非空值」为准，整体见 `03-data-model.md` §1。等级是否受支持取宿主 `llm.resolveModelInfo(...).reasoning.efforts`：**未声明（缺失或空数组）视为未知并放行**，只有明确列出却命中不到才返回 `E_NO_MODEL`。工具调用只读配置，忽略请求体的 `sessionModel` 与 `reasoningEffort`，也不因这两个字段形状非法而报错。
 
 **客户端版本概念不进入请求**：优化组、版本号、`baseVersionId`、历史组都只存在于客户端 `CardState`。服务端每次只看到 `prompt` / `mode` / `templateId` / `direction`；继续优化时由客户端把当前显示版本的当前文本（含就地编辑）放入 `prompt`，固定 `mode=iterate`，`templateId` 取「通用迭代模板」（`iterate-general`，本轮唯一迭代模板）。**新建优化组不发送 `direction`**（卡片已无常驻方向输入，需求 §5.1）；`direction` 只由继续优化设置界面的方向输入产生。
 
@@ -178,7 +178,7 @@ X-Accel-Buffering: no
 3. 读取并解析 JSON；请求体超过 256 KiB → `E_BAD_REQUEST`；非法 JSON → `E_BAD_REQUEST`。
 4. 校验字段类型、枚举、长度；`prompt` 按 `trim()` 后的**码点数**超过 `maxInputChars` → `E_TOO_LONG`；`direction` 按 `trim()` 后的**码点数**超过 500 → `E_BAD_REQUEST`。
 5. 解析模板并渲染消息（内置 → 用户目录）：找不到或 `mode` 不匹配 → `E_BAD_REQUEST`；默认模板不匹配 → 按 §4.1 回退。渲染后消息总字节超过 128 KiB → `E_TOO_LONG`。
-6. 解析模型与推理等级：`modelOverride` 非空则按 `provider/model` 解析，否则取请求体 `sessionModel`，再否则用 `ctx.agentDefaultModel.currentSelection()`；等级按 §4.1「模型与推理等级解析」两条链取值。`E_NO_MODEL` 的触发：「宿主没有可用的 llm 服务」（`ctx.llm` 缺失）、「未配置可用模型」（解析不出模型路由）、「配置的模型不可用」（`modelOverride` 指向的模型校验抛错——**仅当宿主暴露 `llm.resolveModelInfo` 时才做这项校验**，否则跳过）、「配置的推理等级不可用」（宿主明确列出等级但不含所取等级）。
+6. 解析模型与推理等级：`modelOverride` 非空则按 `provider/model` 解析，否则取请求体 `sessionModel`（形状非法时按未提供处理，不报错），再否则用 `ctx.agentDefaultModel.currentSelection()`；等级按 §4.1「模型与推理等级解析」两条链取值，请求体 `reasoningEffort` 非字符串或空串同样按未提供处理。`E_NO_MODEL` 的触发：「宿主没有可用的 llm 服务」（`ctx.llm` 缺失）、「未配置可用模型」（解析不出模型路由）、「配置的模型不可用」（`modelOverride` 指向的模型校验抛错——**仅当宿主暴露 `llm.resolveModelInfo` 时才做这项校验**，否则跳过）、「配置的推理等级不可用」（宿主明确列出等级但不含所取等级）。
 7. 写入 SSE 头，发 `start`。
 8. `ctx.llm.stream(...)` 逐段发 `delta`；累计文本。
 9. 结束发 `done`；异常按 §6 映射后发 `error`。
