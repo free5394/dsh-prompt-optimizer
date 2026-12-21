@@ -229,12 +229,16 @@ const CROSS_PHASE_FOOT_MIN_HEIGHT = 20
  * 三区互等 + 非空只能证明「三区一样且采到了」；三区一起把 tertiary 改成 primary
  * 时仍然成立，所以还要拿 token 本身当参照（06 §5 / ADR-013 写的正是 tertiary）。
  */
+/**
+ * 宿主 token 的解析色。
+ *
+ * 已知盲区：两个 token 同时未定义时，`var()` 会回落成继承色，这三个参照值会与三区真实
+ * 颜色一起退化、逐项相等。补定义判定需要一条与两个 token 值必然不同的基线，当前做不到
+ * （卡片自身的 `color` 就是 primary），故只登记，见总审核报告「后继项」。
+ */
 export interface RegionTokens {
   readonly labelPrimary: string
   readonly labelTertiary: string
-  /** token 是否真的被宿主定义；未定义时 `var()` 会解析成继承色，参照值随即失去意义。 */
-  readonly labelPrimaryDefined: boolean
-  readonly labelTertiaryDefined: boolean
 }
 
 /** 一个区域头的关键计算样式；`region` 与 `title` 用于定位，其余参与三区互等。 */
@@ -372,15 +376,7 @@ function assertRegionTokens(
     failures.push('缺少宿主 token 解析色证据 regionLayout.tokens：三区颜色无法与 token 绑定')
     return
   }
-  // 两个 token 都未被宿主定义时，`var()` 解析成卡片继承色：参照值与三区真实颜色会一起
-  // 变成同一个颜色，逐项相等、断言全绿——「三区一起漂」恰好从这条路径漏过去。
-  if (tokens.labelPrimaryDefined !== true || tokens.labelTertiaryDefined !== true) {
-    failures.push(
-      '宿主未定义 --dsw-alias-label-primary / --dsw-alias-label-tertiary：token 参照色退化为' +
-        `继承色（primary=${tokens.labelPrimary}、tertiary=${tokens.labelTertiary}），颜色断言无效`,
-    )
-    return
-  }
+
   // 空列表会让整个函数空转：颜色一条都不判，却仍算「通过」。
   if (headers.length === 0) {
     failures.push('三区区域头样式证据为空：token 级颜色断言无对象可比')

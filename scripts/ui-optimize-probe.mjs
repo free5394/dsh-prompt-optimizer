@@ -167,9 +167,16 @@ async function readRegionLayout() {
      * 后者需要拿 token 本身当参照。探针不自己写颜色值，只问宿主同一 token 解析成什么，
      * 所以主题切换与色值调整都不会误报。
      *
-     * **未定义的 token 会解析成继承色**：两个 token 同时不存在时，参照值和三区真实颜色
-     * 会一起变成卡片的继承色，逐项相等、断言全绿——正是「三区一起漂」要挡的那一格。
-     * 所以这里额外回一个「是否真的定义了」：值以 `var(` 开头就说明浏览器没解析出变量。
+     * **已知盲区**：若宿主**同时**没有定义 `--dsw-alias-label-primary` 与
+     * `--dsw-alias-label-tertiary`，`color: var(--x)` 会在计算值阶段按无效处理、元素沿用
+     * 继承色（解析结果仍是正常的 `rgb()`，不会留下 `var(...)` 字样）。此时参照值与三区
+     * 真实颜色一起退化成继承色，逐项相等、断言全绿——这条路径上「三区一起漂」仍是漏网的。
+     *
+     * 为什么不去补一个「token 是否定义」的判定：卡片自己的 `color` 就是
+     * `var(--dsw-alias-label-primary)`（`styles.ts` 的 `.dsh-po-card`），任何取自卡片的
+     * 继承色基线都会与 primary 撞值；从 `body` 取基线又会在「卡片上定义了、body 没有」时
+     * 误判。这两种写法都实测过，会把正常树的门禁判红。故此处只留注释登记盲区，见总审核
+     * 报告「后继项」；要真正补上，需要先证明一条与两个 token 值必然不同的基线。
      */
     const tokenColor = (name) => {
       const probe = document.createElement('span')
@@ -178,15 +185,11 @@ async function readRegionLayout() {
       card.append(probe)
       const resolved = window.getComputedStyle(probe).color
       probe.remove()
-      return { value: resolved, defined: !resolved.startsWith('var(') }
+      return resolved
     }
-    const primaryToken = tokenColor('--dsw-alias-label-primary')
-    const tertiaryToken = tokenColor('--dsw-alias-label-tertiary')
     const tokens = {
-      labelPrimary: primaryToken.value,
-      labelTertiary: tertiaryToken.value,
-      labelPrimaryDefined: primaryToken.defined,
-      labelTertiaryDefined: tertiaryToken.defined,
+      labelPrimary: tokenColor('--dsw-alias-label-primary'),
+      labelTertiary: tokenColor('--dsw-alias-label-tertiary'),
     }
     const headers = nodes.map((node) => {
       const head = node.querySelector('[data-dsh-po-region-head]')
