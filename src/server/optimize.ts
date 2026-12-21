@@ -73,30 +73,30 @@ export function checkOptimizeBody(input: unknown, maxInputChars: number): Reques
   if (stream !== undefined && typeof stream !== 'boolean') {
     return bad('stream 必须是布尔值')
   }
+  // 推理等级与 `sessionModel` 同属客户端透传提示：形状不合法时丢弃（回落配置
+  // 或默认模型选择），而不是把请求判成 `E_BAD_REQUEST`（工具路径直接透传
+  // 参数，非法值应由服务端忽略——总审核报告 M-1 / M-7）。
   const reasoningEffort = body.reasoningEffort
-  if (
-    reasoningEffort !== undefined &&
-    (typeof reasoningEffort !== 'string' || reasoningEffort.length === 0)
-  ) {
-    return bad('reasoningEffort 必须是非空字符串')
-  }
+  // 请求体会话模型是客户端透传的提示而非调用约定：形状不合法时按规格回落
+  // 到 `agentDefaultModel.currentSelection()`（04-api §4.1「缺省或非法时回落」），
+  // 不返回 `E_BAD_REQUEST`——否则新会话与旧版客户端会被整条拒掉。
   const sessionModel = parseSessionModel(body.sessionModel)
-  if (sessionModel === null) {
-    return bad('sessionModel 必须是含非空 provider / model 的对象')
-  }
   const value: CheckedRequest = {
     prompt,
     mode,
     direction: directionText,
     stream: stream ?? true,
     ...(typeof templateId === 'string' ? { templateId } : {}),
-    ...(typeof reasoningEffort === 'string' ? { reasoningEffort } : {}),
-    ...(sessionModel === undefined ? {} : { sessionModel }),
+    ...(typeof reasoningEffort === 'string' && reasoningEffort.length > 0
+      ? { reasoningEffort }
+      : {}),
+    ...(sessionModel === undefined || sessionModel === null ? {} : { sessionModel }),
   }
   return { ok: true, value }
 }
 
 /** 解析请求体里的 `sessionModel`；缺省返回 undefined，形状非法返回 null。 */
+/** 解析请求体的会话模型；`null` 表示「形状不可用，按未提供处理」。 */
 function parseSessionModel(value: unknown): SessionModel | undefined | null {
   if (value === undefined) return undefined
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return null

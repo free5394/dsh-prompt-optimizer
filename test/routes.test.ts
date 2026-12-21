@@ -369,6 +369,74 @@ describe('POST /optimize', () => {
     assert.equal(seen?.reasoningEffort, 'medium')
   })
 
+  it('形状非法的 sessionModel 按未提供回落，不返回 E_BAD_REQUEST（04-api §4.1）', async () => {
+    let seen: { provider: string; model: string } | undefined
+    const llm = {
+      stream: (options: { provider: string; model: string }) => {
+        seen = options
+        return streamOf([
+          { type: 'text-delta', text: 'ok' },
+          { type: 'finish', reason: { kind: 'stop' } },
+        ])
+      },
+    }
+    const res = await post(optimizeHandler(deps({ llm: () => llm })), {
+      prompt: '你好',
+      mode: 'user',
+      stream: false,
+      sessionModel: { provider: 'session-p' },
+    })
+    assert.equal(res.statusCode, 200)
+    // 回落到 defaultModel 的 currentSelection，而不是把整个请求判成 400。
+    assert.equal(seen?.provider, 'deepseek-official')
+    assert.equal(seen?.model, 'deepseek-flash')
+  })
+
+  it('sessionModel 的推理等级形状非法时同样只丢弃该字段', async () => {
+    let seen: { provider: string; model: string; reasoningEffort?: string } | undefined
+    const llm = {
+      stream: (options: { provider: string; model: string; reasoningEffort?: string }) => {
+        seen = options
+        return streamOf([
+          { type: 'text-delta', text: 'ok' },
+          { type: 'finish', reason: { kind: 'stop' } },
+        ])
+      },
+    }
+    const res = await post(optimizeHandler(deps({ llm: () => llm })), {
+      prompt: '你好',
+      mode: 'user',
+      stream: false,
+      sessionModel: { provider: 'session-p', model: 'session-m', reasoningEffort: 42 },
+    })
+    assert.equal(res.statusCode, 200)
+    assert.equal(seen?.provider, 'deepseek-official')
+    assert.equal(seen?.model, 'deepseek-flash')
+  })
+
+  it('工具路径同样忽略形状非法的 sessionModel 与等级（M-7）', async () => {
+    let seen: { provider: string; model: string; reasoningEffort?: string } | undefined
+    const llm = {
+      stream: (options: { provider: string; model: string; reasoningEffort?: string }) => {
+        seen = options
+        return streamOf([
+          { type: 'text-delta', text: 'ok' },
+          { type: 'finish', reason: { kind: 'stop' } },
+        ])
+      },
+    }
+    const depsFor = deps({ llm: () => llm })
+    const result = await runOptimizeTool(
+      depsFor,
+      { prompt: '你好', mode: 'user', sessionModel: 'not-an-object', reasoningEffort: 7 },
+      new AbortController().signal,
+    )
+    assert.equal(result.text, 'ok')
+    // 工具调用只读配置：非法字段不影响路由解析。
+    assert.equal(seen?.provider, 'deepseek-official')
+    assert.equal(seen?.model, 'deepseek-flash')
+  })
+
   it('流式返回 start/delta/done，done.text 为完整结果', async () => {
     const llm = {
       stream: () =>
