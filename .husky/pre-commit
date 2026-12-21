@@ -1,2 +1,5 @@
 # 只处理暂存文件：oxlint --fix 修可修项，prettier 收口格式（见 lint-staged.config.mjs）
+# 清掉钩子继承的 GIT_* 定位变量（GIT_DIR/GIT_WORK_TREE 等会压过 cwd）；保留
+# GIT_INDEX_FILE——`git commit -- <paths>` 的临时索引要靠它才判得对暂存清单。
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX
 pnpm exec lint-staged

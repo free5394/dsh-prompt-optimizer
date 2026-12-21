@@ -1,4 +1,6 @@
 # 只判「一个提交一类事」的路径类别（见 scripts/check-commit-scope.mjs）。
 # rebase/cherry-pick 回放、Merge/Revert、复合类主题由脚本自行放行——历史里已有混类提交，
 # 对回放重判会凭空拦住 rebase。
+# 同上：清掉定位变量，保留 GIT_INDEX_FILE（部分提交的暂存清单在临时索引里）。
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX
 node scripts/check-commit-scope.mjs "$1"
