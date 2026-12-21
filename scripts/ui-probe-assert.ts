@@ -116,6 +116,8 @@ export interface OptimizeEvidence {
     readonly order: string[]
     readonly headers: readonly RegionHeadStyle[]
     readonly bodies: readonly RegionBodyStyle[]
+    /** 宿主 token 的解析色；三区颜色要等于对应 token，才能挡住「三区一起漂」。 */
+    readonly tokens?: RegionTokens | null
   } | null
   doneText?: string
   actions?: string[]
@@ -221,6 +223,17 @@ const CROSS_PHASE_TOP_TOLERANCE = 0.5
 const CROSS_PHASE_HEIGHT_DELTA_MAX = 40
 /** 底部信息行最小高度（px，06 §4 跨相位同构）。 */
 const CROSS_PHASE_FOOT_MIN_HEIGHT = 20
+/**
+ * 宿主 token 的解析色，用于 token 级绝对值断言。
+ *
+ * 三区互等 + 非空只能证明「三区一样且采到了」；三区一起把 tertiary 改成 primary
+ * 时仍然成立，所以还要拿 token 本身当参照（06 §5 / ADR-013 写的正是 tertiary）。
+ */
+export interface RegionTokens {
+  readonly labelPrimary: string
+  readonly labelTertiary: string
+}
+
 /** 一个区域头的关键计算样式；`region` 与 `title` 用于定位，其余参与三区互等。 */
 export interface RegionHeadStyle {
   readonly region: string
@@ -261,7 +274,7 @@ export interface RegionBodyStyle {
   readonly minHeight?: string
 }
 
-/** 区域头参与三区互等的字段（`region` / `title` / `metaColor` 除外）。 */
+/** 区域头参与三区互等的字段（只有 `region` / `title` 用于定位，不参与比较）。 */
 const REGION_HEAD_SHARED_FIELDS = [
   'fontSize',
   'fontWeight',
@@ -273,6 +286,7 @@ const REGION_HEAD_SHARED_FIELDS = [
   'arrowColor',
   'arrowGap',
   'metaFontSize',
+  'metaColor',
 ] as const
 
 /** 正文参与三区互等的字段；`minHeight` 单独判（结果框 160 px，另两区不设）。 */
@@ -339,6 +353,40 @@ function assertRegionsEqual<T extends { readonly region: string }>(
     }
   }
   return true
+}
+
+/**
+ * 三区颜色与宿主 token 绑定判等：标题用 primary、箭头与 meta 用 tertiary（06 §5）。
+ *
+ * 缺 token 证据时显式判失败而不是跳过——跳过就等于这条断言不存在，正是 M1 的成因。
+ */
+function assertRegionTokens(
+  headers: readonly RegionHeadStyle[],
+  tokens: RegionTokens | null | undefined,
+  failures: string[],
+): void {
+  if (tokens === undefined || tokens === null) {
+    failures.push('缺少宿主 token 解析色证据 regionLayout.tokens：三区颜色无法与 token 绑定')
+    return
+  }
+  for (const header of headers) {
+    if (!header.hasHead) continue
+    if (header.color !== tokens.labelPrimary) {
+      failures.push(
+        `${header.region} 标题颜色应等于 primary token（${tokens.labelPrimary}）：实际 ${header.color ?? '未测'}`,
+      )
+    }
+    if (header.arrowColor !== tokens.labelTertiary) {
+      failures.push(
+        `${header.region} 箭头颜色应等于 tertiary token（${tokens.labelTertiary}）：实际 ${header.arrowColor ?? '未测'}`,
+      )
+    }
+    if (header.metaColor !== tokens.labelTertiary) {
+      failures.push(
+        `${header.region} meta 颜色应等于 tertiary token（${tokens.labelTertiary}）：实际 ${header.metaColor ?? '未测'}`,
+      )
+    }
+  }
 }
 
 /**
@@ -510,7 +558,13 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
       if (sample.metaFontSize !== '12px') {
         failures.push(`区域头 meta 字号应为 12px：实际 ${sample.metaFontSize ?? '未测'}`)
       }
+      if (sample.metaColor === undefined || sample.metaColor === '') {
+        failures.push(`区域头 meta 颜色未采到：实际 ${sample.metaColor ?? '未测'}`)
+      }
     }
+    // token 级绝对值（06 §5 / ADR-013 写的是 primary + tertiary）：互等 + 非空挡不住
+    // 「三区一起把 tertiary 改成 primary」，所以拿宿主 token 的解析值当参照比。
+    assertRegionTokens(layout.headers, layout.tokens, failures)
     assertBodiesEqual(layout.bodies, failures)
     const titles = new Map(layout.headers.map((header) => [header.region, header.title]))
     if (titles.get('original') !== '原始提示词') {
@@ -775,6 +829,11 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
       if (regions.originalExpanded.open !== true) {
         failures.push('DONE 原始区展开态应展开：details 应 open')
       }
+      // 箭头是真实元素，读不到就是 `''`：以前探针会退回读 `summary::before`，把「箭头
+      // 整块丢失」读成「有箭头但不转」，两态比较随即失效。这里显式拦「未采到」。
+      if (regions.originalExpanded.arrow === '') {
+        failures.push('DONE 原始区箭头未采到：区域头应渲染真实 data-dsh-po-region-arrow')
+      }
       if (
         regions.originalCollapsed !== null &&
         regions.originalExpanded.arrow === regions.originalCollapsed.arrow
@@ -798,6 +857,9 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
     } else {
       if (regions.historyExpanded.open !== true) {
         failures.push('DONE 历史区展开态应展开：details 应 open')
+      }
+      if (regions.historyExpanded.arrow === '') {
+        failures.push('DONE 历史区箭头未采到：区域头应渲染真实 data-dsh-po-region-arrow')
       }
       if (
         regions.historyCollapsed !== null &&

@@ -109,16 +109,13 @@ async function readOptimizeRegion() {
     const locked =
       head?.getAttribute('aria-disabled') === 'true' ||
       summary?.getAttribute('aria-disabled') === 'true'
-    let arrowTransform = ''
-    if (arrow !== null) {
-      arrowTransform = window.getComputedStyle(arrow).transform
-    } else if (summary !== null) {
-      arrowTransform = window.getComputedStyle(summary, '::before').transform
-    }
+    // 箭头是真实元素（06-ui §5 把伪元素箭头删掉了），读不到就保持空串，交给断言机判
+    // 「箭头未采到」——以前这里留着 `summary::before` 的回退分支，箭头整块丢失时会读到
+    // 伪元素的 `none` 并当成「箭头存在但不转」，把回归掩盖成正常。
+    const arrowTransform = arrow === null ? '' : window.getComputedStyle(arrow).transform
     const headerInteractive =
       head !== null &&
-      (head.tagName === 'SUMMARY' ||
-        head.tagName === 'BUTTON' ||
+      (head.tagName === 'BUTTON' ||
         head.hasAttribute('tabindex') ||
         head.getAttribute('role') === 'button' ||
         head.getAttribute('aria-disabled') !== null)
@@ -159,6 +156,26 @@ async function readRegionLayout() {
       return 'history'
     }
     const box = (element, property) => window.getComputedStyle(element).getPropertyValue(property)
+    /**
+     * 宿主 token 的解析值：把 `var(--dsw-...)` 应用到临时探针元素上读计算色。
+     *
+     * 三区互等只能防「某一区被单独改歪」，防不住「三区一起把 tertiary 改成 primary」——
+     * 后者需要拿 token 本身当参照。探针不自己写颜色值，只问宿主同一 token 解析成什么，
+     * 所以主题切换与色值调整都不会误报。
+     */
+    const tokenColor = (name) => {
+      const probe = document.createElement('span')
+      probe.style.color = `var(${name})`
+      probe.style.display = 'none'
+      card.append(probe)
+      const resolved = window.getComputedStyle(probe).color
+      probe.remove()
+      return resolved
+    }
+    const tokens = {
+      labelPrimary: tokenColor('--dsw-alias-label-primary'),
+      labelTertiary: tokenColor('--dsw-alias-label-tertiary'),
+    }
     const headers = nodes.map((node) => {
       const head = node.querySelector('[data-dsh-po-region-head]')
       if (head === null) {
@@ -229,7 +246,7 @@ async function readRegionLayout() {
         minHeight: box(body, 'min-height'),
       }
     })
-    return { order: nodes.map(regionName), headers, bodies }
+    return { order: nodes.map(regionName), headers, bodies, tokens }
   })
 }
 /**

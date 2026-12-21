@@ -111,6 +111,7 @@ function passEvidence(): OptimizeEvidence {
         regionHead('history', '历史优化'),
       ],
       bodies: [regionBody('original'), regionBody('optimize'), regionBody('history')],
+      tokens: { labelPrimary: 'rgb(31, 35, 41)', labelTertiary: 'rgb(132, 138, 148)' },
     },
     doneText: '改写后的提示词全文',
     actions: ['复制', '替换', '继续优化'],
@@ -254,6 +255,7 @@ function withRegionLayout(
       order: overrides.order ?? base?.order ?? [],
       headers: overrides.headers ?? base?.headers ?? [],
       bodies: overrides.bodies ?? base?.bodies ?? [],
+      tokens: 'tokens' in overrides ? overrides.tokens : (base?.tokens ?? null),
     },
   }
 }
@@ -376,6 +378,31 @@ test('三区箭头间距不等 → 互等断言失败', () => {
     }),
     '三区区域头 arrowGap 应相等',
   )
+})
+
+test('三区 meta 颜色一起被改成 primary → token 绝对值断言失败（互等挡不住）', () => {
+  expectFail(
+    withRegionLayout({
+      headers: mapHeaders((header) => ({ ...header, metaColor: 'rgb(31, 35, 41)' })),
+    }),
+    'meta 颜色应等于 tertiary token',
+  )
+})
+
+test('单区 meta 颜色漂移 → 互等断言失败', () => {
+  expectFail(
+    withRegionLayout({
+      headers: mapHeaders((header) => ({
+        ...header,
+        metaColor: header.region === 'history' ? 'rgb(31, 35, 41)' : header.metaColor,
+      })),
+    }),
+    '三区区域头 metaColor 应相等',
+  )
+})
+
+test('缺少宿主 token 证据 → 失败（不许跳过）', () => {
+  expectFail(withRegionLayout({ tokens: null }), '缺少宿主 token 解析色证据')
 })
 
 test('三区正文容器的字体或内边距不等 → 失败（互等断言不是只看标题）', () => {
