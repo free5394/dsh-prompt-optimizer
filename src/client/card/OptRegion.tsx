@@ -12,6 +12,7 @@ import type { ErrorCode } from '../../shared/api.ts'
 import { ERROR_I18N_KEY } from '../../shared/errors.ts'
 import type { CardState } from '../../shared/card.ts'
 import type { CardViewModel } from './card-view.ts'
+import { RegionHead } from './Region.tsx'
 import { VersionChips } from './VersionChips.tsx'
 import { ResultActions, type ResultAction } from '../ResultActions.tsx'
 import type { Translate } from '../types.ts'
@@ -61,14 +62,18 @@ export function OptRegion(props: OptRegionProps): ReactNode {
 
   return (
     <div className="dsh-po-compare__result dsh-po-opt-region" data-dsh-po-opt-region="">
-      <div className="dsh-po-region-head" data-dsh-po-region-head="">
-        <span className="dsh-po-region-arrow" data-dsh-po-region-arrow="" aria-hidden="true">
-          ▸
-        </span>
-        <span className="dsh-po-region-title" data-dsh-po-region-title="">
-          {t('result.optimizeRegion')}
-        </span>
-      </div>
+      {/* 区域头复用三区共用的 RegionHead：优化区不可折叠，open 恒置、不给 headProps。 */}
+      <RegionHead
+        title={t('result.optimizeRegion')}
+        meta={
+          <span
+            className="dsh-po-region-meta"
+            data-dsh-po-region-meta=""
+            data-dsh-po-opt-region-meta=""
+          />
+        }
+        open
+      />
       {isReady ? (
         <div className="dsh-po-ready" data-dsh-po-empty="">
           <p className="dsh-po-card__hint">{t('state.ready')}</p>
@@ -153,14 +158,16 @@ export function OptRegion(props: OptRegionProps): ReactNode {
               </button>
             </div>
           </div>
-          {/* 行3：结果 / 原文 两视图共用 .dsh-po-doc-md 几何（跨相位同构，计划 D4）。 */}
+          {/* 行3：默认「结果」视图是只读 `pre.dsh-po-textbox.dsh-po-doc-md`（三者共用
+              `.dsh-po-textbox` 几何，结果框另加 `.dsh-po-doc-md` 取 160 px 最小高）；
+              「原文」视图是 `textarea.dsh-po-src-edit`，两者样式不同（06 §4）。 */}
           {locked || props.resultView === 'result' ? (
             <pre
               ref={locked ? props.resultRef : undefined}
               id="dsh-po-result-panel-result"
               role="tabpanel"
               aria-labelledby="dsh-po-result-tab-result"
-              className="dsh-po-doc-md"
+              className="dsh-po-textbox dsh-po-doc-md"
               aria-live={locked ? 'polite' : undefined}
               data-dsh-po-result=""
             >

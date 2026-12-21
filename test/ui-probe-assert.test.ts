@@ -11,6 +11,8 @@ import {
   type CrossPhaseFrame,
   type CrossPhaseResultStyle,
   type OptimizeEvidence,
+  type RegionBodyStyle,
+  type RegionHeadStyle,
   type RegionHeads,
 } from '../scripts/ui-probe-assert.ts'
 
@@ -23,6 +25,53 @@ const CROSS_PHASE_RESULT_STYLE: CrossPhaseResultStyle = {
   fontFamily: 'Inter, system-ui, sans-serif',
   fontSize: '12.5px',
   lineHeight: '21.25px',
+}
+
+/** 三区区域头基线：三区除 region / title / metaColor 外逐字段相同（06 §5）。 */
+function regionHead(region: string, title: string): RegionHeadStyle {
+  return {
+    region,
+    hasHead: true,
+    title,
+    fontSize: '13px',
+    fontWeight: '600',
+    lineHeight: '20px',
+    color: 'rgb(31, 35, 41)',
+    headGap: '8px',
+    headMarginBottom: '4px',
+    arrowFontSize: '11px',
+    arrowColor: 'rgb(132, 138, 148)',
+    arrowGap: '8px',
+    metaFontSize: '12px',
+    metaColor: 'rgb(132, 138, 148)',
+  }
+}
+
+/**
+ * 三区正文基线：三区除 region 与 minHeight 外逐字段相同；`minHeight` 只有优化区
+ * 结果框是 160px（06 §4/§12）。
+ */
+function regionBody(region: string): RegionBodyStyle {
+  return {
+    region,
+    present: true,
+    fontFamily: 'Inter, system-ui, sans-serif',
+    fontSize: '12.5px',
+    lineHeight: '21.25px',
+    color: 'rgb(31, 35, 41)',
+    backgroundColor: 'rgb(255, 255, 255)',
+    borderTopWidth: '0.5px',
+    borderTopColor: 'rgb(228, 231, 236)',
+    borderRadius: '8px',
+    paddingTop: '11px',
+    paddingRight: '12px',
+    paddingBottom: '11px',
+    paddingLeft: '12px',
+    marginTop: '6px',
+    whiteSpace: 'pre-wrap',
+    overflowWrap: 'anywhere',
+    minHeight: region === 'optimize' ? '160px' : '0px',
+  }
 }
 
 /** 单帧跨相位合法基线；可按需覆盖任一字段。 */
@@ -48,38 +97,21 @@ function passEvidence(): OptimizeEvidence {
     firstRunHits: 1,
     historyEmpty: {
       present: true,
-      title: '历史优化（0）',
+      title: '历史优化',
+      count: '（0）',
       emptyText: '暂无历史优化',
       open: false,
     },
     regionLayout: {
       order: ['original', 'optimize', 'history'],
       headers: [
-        {
-          region: 'original',
-          hasHead: true,
-          title: '原始提示词',
-          fontSize: '13px',
-          fontWeight: '600',
-          arrowFontSize: '11px',
-        },
-        {
-          region: 'optimize',
-          hasHead: true,
-          title: '优化工作区',
-          fontSize: '13px',
-          fontWeight: '600',
-          arrowFontSize: '11px',
-        },
-        {
-          region: 'history',
-          hasHead: true,
-          title: '历史优化（0）',
-          fontSize: '13px',
-          fontWeight: '600',
-          arrowFontSize: '11px',
-        },
+        regionHead('original', '原始提示词'),
+        regionHead('optimize', '优化工作区'),
+        // 标题与计数已拆成两个节点：这里只取标题节点，可见文字仍是「历史优化（0）」。
+        regionHead('history', '历史优化'),
       ],
+      bodies: [regionBody('original'), regionBody('optimize'), regionBody('history')],
+      tokens: { labelPrimary: 'rgb(31, 35, 41)', labelTertiary: 'rgb(132, 138, 148)' },
     },
     doneText: '改写后的提示词全文',
     actions: ['复制', '替换', '继续优化'],
@@ -212,6 +244,32 @@ function withCrossPhase(patch: {
   }
 }
 
+/** 以通过基线为底，覆盖三区布局的某几项，生成失败用例证据。 */
+function withRegionLayout(
+  overrides: Partial<NonNullable<OptimizeEvidence['regionLayout']>> = {},
+): OptimizeEvidence {
+  const base = passEvidence().regionLayout
+  return {
+    ...passEvidence(),
+    regionLayout: {
+      order: overrides.order ?? base?.order ?? [],
+      headers: overrides.headers ?? base?.headers ?? [],
+      bodies: overrides.bodies ?? base?.bodies ?? [],
+      tokens: 'tokens' in overrides ? overrides.tokens : (base?.tokens ?? null),
+    },
+  }
+}
+
+/** 按需改写基线里的区域头；每个用例拿到独立副本。 */
+function mapHeaders(change: (header: RegionHeadStyle) => RegionHeadStyle): RegionHeadStyle[] {
+  return (passEvidence().regionLayout?.headers ?? []).map((header) => change({ ...header }))
+}
+
+/** 按需改写基线里的正文样式；每个用例拿到独立副本。 */
+function mapBodies(change: (body: RegionBodyStyle) => RegionBodyStyle): RegionBodyStyle[] {
+  return (passEvidence().regionLayout?.bodies ?? []).map((body) => change({ ...body }))
+}
+
 function expectFail(evidence: OptimizeEvidence, ...needles: string[]): void {
   const result = evaluateOptimizeEvidence(evidence)
   assert.equal(result.ok, false)
@@ -245,7 +303,8 @@ test('无历史组时隐藏历史区 → 失败', () => {
       ...passEvidence(),
       historyEmpty: {
         present: false,
-        title: '历史优化（0）',
+        title: '历史优化',
+        count: '（0）',
         emptyText: '暂无历史优化',
         open: false,
       },
@@ -260,59 +319,127 @@ test('无历史时标题计数不是 0 或缺少空态文案 → 失败', () => 
       ...passEvidence(),
       historyEmpty: {
         present: true,
-        title: '历史优化（1）',
+        title: '历史优化',
+        count: '（1）',
         emptyText: '没有内容',
         open: false,
       },
     },
-    '历史优化（0）',
+    '区域头计数应为「（0）」',
     '暂无历史优化',
   )
 })
 
 test('三区顺序错误 → 失败', () => {
-  expectFail(
-    {
-      ...passEvidence(),
-      regionLayout: {
-        order: ['optimize', 'original', 'history'],
-        headers: (passEvidence().regionLayout?.headers ?? []).map((header) => ({ ...header })),
-      },
-    },
-    '三区顺序',
-  )
+  expectFail(withRegionLayout({ order: ['optimize', 'original', 'history'] }), '三区顺序')
 })
 
 test('区域标题字号或字重不统一 → 失败', () => {
   expectFail(
-    {
-      ...passEvidence(),
-      regionLayout: {
-        order: ['original', 'optimize', 'history'],
-        headers: (passEvidence().regionLayout?.headers ?? []).map((header) => ({
-          ...header,
-          fontSize: header.region === 'history' ? '12px' : header.fontSize,
-          fontWeight: header.region === 'optimize' ? '500' : header.fontWeight,
-        })),
-      },
-    },
+    withRegionLayout({
+      headers: mapHeaders((header) => ({
+        ...header,
+        fontSize: header.region === 'history' ? '12px' : header.fontSize,
+        fontWeight: header.region === 'optimize' ? '500' : header.fontWeight,
+      })),
+    }),
     '13px/600',
   )
 })
 
 test('区域箭头字号不是 11px → 失败', () => {
   expectFail(
-    {
-      ...passEvidence(),
-      regionLayout: {
-        order: ['original', 'optimize', 'history'],
-        headers: (passEvidence().regionLayout?.headers ?? []).map((header) => ({
-          ...header,
-          arrowFontSize: header.region === 'original' ? '12px' : header.arrowFontSize,
-        })),
-      },
-    },
+    withRegionLayout({
+      headers: mapHeaders((header) => ({
+        ...header,
+        arrowFontSize: header.region === 'original' ? '12px' : header.arrowFontSize,
+      })),
+    }),
     '箭头字号应为 11px',
+  )
+})
+
+test('三区箭头间距一起被改歪 → 绝对值断言失败', () => {
+  expectFail(
+    withRegionLayout({
+      headers: mapHeaders((header) => ({ ...header, arrowGap: '4px' })),
+    }),
+    '区域箭头与标题间距应为 8px',
+  )
+})
+
+test('三区箭头间距不等 → 互等断言失败', () => {
+  expectFail(
+    withRegionLayout({
+      headers: mapHeaders((header) => ({
+        ...header,
+        arrowGap: header.region === 'optimize' ? '4px' : header.arrowGap,
+      })),
+    }),
+    '三区区域头 arrowGap 应相等',
+  )
+})
+
+test('三区 meta 颜色一起被改成 primary → token 绝对值断言失败（互等挡不住）', () => {
+  expectFail(
+    withRegionLayout({
+      headers: mapHeaders((header) => ({ ...header, metaColor: 'rgb(31, 35, 41)' })),
+    }),
+    'meta 颜色应等于 tertiary token',
+  )
+})
+
+test('单区 meta 颜色漂移 → 互等断言失败', () => {
+  expectFail(
+    withRegionLayout({
+      headers: mapHeaders((header) => ({
+        ...header,
+        metaColor: header.region === 'history' ? 'rgb(31, 35, 41)' : header.metaColor,
+      })),
+    }),
+    '三区区域头 metaColor 应相等',
+  )
+})
+
+test('meta 与标题同色（color 规则被改挂成 inherit）→ 反向不等式失败', () => {
+  expectFail(
+    withRegionLayout({
+      headers: mapHeaders((header) => ({ ...header, metaColor: 'rgb(31, 35, 41)' })),
+    }),
+    'meta 颜色不应与标题同色',
+  )
+})
+
+test('区域头证据为空时 token 断言不空转 → 失败', () => {
+  expectFail(withRegionLayout({ headers: [] }), '三区区域头样式证据为空')
+})
+
+test('缺少宿主 token 证据 → 失败（不许跳过）', () => {
+  expectFail(withRegionLayout({ tokens: null }), '缺少宿主 token 解析色证据')
+})
+
+test('三区正文容器的字体或内边距不等 → 失败（互等断言不是只看标题）', () => {
+  expectFail(
+    withRegionLayout({
+      bodies: mapBodies((body) => ({
+        ...body,
+        fontSize: body.region === 'history' ? '13px' : body.fontSize,
+        paddingLeft: body.region === 'original' ? '8px' : body.paddingLeft,
+      })),
+    }),
+    '三区正文容器 fontSize 应相等',
+    '三区正文容器 paddingLeft 应相等',
+  )
+})
+
+test('原始区正文被塞进结果框的最小高 → 失败', () => {
+  expectFail(
+    withRegionLayout({
+      bodies: mapBodies((body) =>
+        body.region === 'original' ? { ...body, minHeight: '160px' } : body,
+      ),
+    }),
+    '不应设最小高',
   )
 })
 

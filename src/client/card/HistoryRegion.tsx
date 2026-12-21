@@ -70,7 +70,16 @@ export function HistoryRegion(props: HistoryRegionProps): ReactNode {
         open={expanded}
         setOpen={setExpanded}
         locked={locked}
-        title={t('history.title', { count: history.length })}
+        title={t('history.titlePrefix')}
+        meta={
+          <span
+            className="dsh-po-region-meta"
+            data-dsh-po-region-meta=""
+            data-dsh-po-history-count=""
+          >
+            {t('history.countLabel', { count: history.length })}
+          </span>
+        }
       >
         <div className="dsh-po-hist-list">
           {history.length === 0 ? (
@@ -106,7 +115,7 @@ export function HistoryRegion(props: HistoryRegionProps): ReactNode {
                     {t('history.restore')}
                   </button>
                 </div>
-                <pre className="dsh-po-preview" data-dsh-po-result="">
+                <pre className="dsh-po-textbox" data-dsh-po-result="">
                   {selectedText ?? ''}
                 </pre>
                 {locked ? null : <p className="dsh-po-card__hint">{t('history.readonly')}</p>}

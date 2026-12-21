@@ -23,10 +23,11 @@
 
 ## 代码地图
 
-- 优化卡片：状态机 `src/shared/card.ts`（纯 reducer，事件→状态）｜渲染 `src/client/Card.tsx`（组装）与 `src/client/card/` 下的交互块（`card-view.ts` / `use-card-run.ts` / 各区块组件）｜结果操作按钮组 `src/client/ResultActions.tsx`（DONE 底部与历史组共用，复制→替换→继续优化固定顺序）｜组件冒烟 `test/card-render.test.ts`（jsdom）。`Card.tsx` 的分区与交互口径不在这里复述，见下一条。
-- DONE 结果区：`src/client/card/result-actions.ts` 的 `createResultActions`（动作构造）与 `src/client/card/OptRegion.tsx`（结果区渲染与动作行：结果 `textarea` + 右下角三动作）；样式 `styles.ts` 的 `.dsh-po-preview--editable` / `.dsh-po-actions--result`；文案 `locale/{zh,en}.json` 与 `docs/spec/06-ui.md` §7 同源。
-- 版本与历史组：`src/client/card/VersionChips.tsx`（版本条）与 `src/client/card/HistoryRegion.tsx`（历史恢复区）（切版本、恢复历史组），行为规格见 `06-ui.md` §4/§7。
+- 优化卡片：状态机 `src/shared/card.ts`（纯 reducer，事件→状态）｜渲染 `src/client/Card.tsx`（组装）与 `src/client/card/` 下的交互块（`card-view.ts` / `use-card-run.ts` / 各区块组件）｜三区外壳与区域头 `src/client/card/Region.tsx`｜结果动作按钮组 `src/client/ResultActions.tsx`｜组件冒烟 `test/card-render.test.ts`（jsdom）。
+- 三区视觉与结果区口径（区域头三格结构、正文容器、只读框与编辑框的差异、动作行位置）一律以 `docs/spec/06-ui.md` §4/§5 为准；类名、尺寸、锚点清单不在本文件复述——它们随样式重构改名，写在这里会立刻过期。
+- 版本与历史组：`src/client/card/VersionChips.tsx`（版本条）与 `src/client/card/HistoryRegion.tsx`（历史恢复区），行为规格见 `06-ui.md` §4/§7。
 - 卡片交互口径：改 `Card.tsx` 或 `src/client/card/**` 前先读 `docs/spec/06-ui.md` §4/§7/§14——§14 是「继续优化模态框」的唯一来源（迭代模板只给单项下拉且禁用改选，只在 `iterate-general`；用户目录里 `mode=iterate` 的模板本期不进选项）。
+- 本节的写法约束：代码地图只写「文件 → 职责」这类**定位信息**，不写类名、字段名、选择器与具体数值；那些属于规格章节，靠上一行指过去。类名与实现细节写进代码地图的后果是：一次样式重构就会让本文件说过期的话（2026-12-21 复盘：`.dsh-po-preview--editable` 删除后仍留在本节）。
 
 ## 文档落位
 

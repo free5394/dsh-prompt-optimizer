@@ -482,10 +482,16 @@ test('生成中标题带组号，来自真实中文文案', async () => {
   const history = document.querySelector<HTMLDetailsElement>('#dsh-po-history')
   assert.ok(history !== null, '首组运行期也显示历史区')
   assert.equal(history.open, false, '历史区默认折叠')
+  // 计数从标题文字拆到区域头 meta 槽位，可见文字仍是「历史优化（0）」。
   assert.equal(
     history.querySelector('[data-dsh-po-region-title]')?.textContent?.trim(),
-    tZh('history.title', { count: 0 }),
-    '无历史时标题为「历史优化（0）」',
+    tZh('history.titlePrefix'),
+    '无历史时标题只剩「历史优化」前缀',
+  )
+  assert.equal(
+    history.querySelector('[data-dsh-po-history-count]')?.textContent?.trim(),
+    tZh('history.countLabel', { count: 0 }),
+    '无历史时 meta 槽位显示「（0）」',
   )
   assert.equal(
     history.querySelector('summary')?.getAttribute('aria-disabled'),
@@ -532,16 +538,12 @@ test('无主区「优化方向」输入；原始区默认折叠、可展开、�
   const original = document.querySelector<HTMLDetailsElement>('details.dsh-po-original')
   assert.ok(original !== null, '原始区应是可折叠控件并常驻')
   assert.equal(original.open, false, '原始区默认折叠')
-  const pre = original.querySelector('pre.dsh-po-preview--original')
+  const pre = original.querySelector('pre[data-dsh-po-original-text]')
   assert.equal(pre?.textContent, draft, '原始区应保留空白与换行、不截断')
   assert.equal(pre?.getAttribute('contenteditable'), null, '原始区只读')
   // jsdom 不级联样式表，单层滚动（t16）改为核对注入样式表的规则本身。
-  assert.doesNotMatch(
-    STYLES,
-    /\.dsh-po-preview--original\s*\{[^}]*max-height:/,
-    '原始区不再限高（单层滚动）',
-  )
-  assert.doesNotMatch(STYLES, /\.dsh-po-preview\s*\{[^}]*overflow:\s*auto/, '原始区不再内部滚动')
+  assert.doesNotMatch(STYLES, /\.dsh-po-textbox\s*\{[^}]*max-height:/, '原始区不再限高（单层滚动）')
+  assert.doesNotMatch(STYLES, /\.dsh-po-textbox\s*\{[^}]*overflow:\s*auto/, '原始区不再内部滚动')
   await clickSummary(original)
   assert.equal(original.open, true, '点摘要后展开')
   assert.equal(pre?.textContent, draft, '展开后内容仍完整不截断')
@@ -718,7 +720,7 @@ test('DONE 信息层级：原始折叠在前、结果在后，无组标题与元
   await mountDone('把这句话改得更礼貌')
   const compare = document.querySelector('[data-dsh-po-compare]')
   assert.ok(compare !== null, '应渲染对照区')
-  const original = compare.querySelector('pre.dsh-po-preview--original')
+  const original = compare.querySelector('pre[data-dsh-po-original-text]')
   const resultPanel = compare.querySelector('[data-dsh-po-result]')
   assert.equal(original?.textContent, '把这句话改得更礼貌')
   assert.equal(resultPanel?.textContent, '优化后的提示词', '默认「结果」视图为只读纯文本')
@@ -1221,7 +1223,7 @@ test('点击即折叠：运行期旧组进历史锁定区，完成后折叠并�
   await waitFor(() => document.querySelector('.dsh-po-history') !== null, '完成后历史区出现')
   assert.equal(readResultText(), '结果 2', '完成后当前位应是新组结果')
   assert.equal(
-    document.querySelector('.dsh-po-history pre.dsh-po-preview')?.textContent,
+    document.querySelector('.dsh-po-history [data-dsh-po-result]')?.textContent,
     '结果 1',
     '完成后旧组应折进历史',
   )
@@ -1860,7 +1862,7 @@ test('历史组替换：写回历史组当前显示版本的全文，不重发�
   const entry = document.querySelector<HTMLElement>('#dsh-po-history .dsh-po-history')
   assert.ok(entry !== null, '应有历史组条目')
   // 默认选中该组末版本 V2；替换取「历史区当前显示版本」，不是当前组的版本。
-  const shown = entry.querySelector('pre.dsh-po-preview')?.textContent
+  const shown = entry.querySelector('[data-dsh-po-result]')?.textContent
   assert.ok(shown !== undefined && shown.length > 0, '历史组应显示某版本全文')
   await clickActionIn(entry, 'replace')
   assert.deepEqual(written, [shown], '替换写回历史组当前显示版本全文')
@@ -2317,7 +2319,7 @@ test('切换历史选中后「恢复为当前」带的是本地选中的那个�
     chips[1]?.click()
   })
   assert.equal(
-    entry.querySelector('pre.dsh-po-preview')?.textContent,
+    entry.querySelector('[data-dsh-po-result]')?.textContent,
     '结果 1',
     '切到 v1 后历史组展示结果 1',
   )
@@ -2327,4 +2329,144 @@ test('切换历史选中后「恢复为当前」带的是本地选中的那个�
     restore.click()
   })
   assert.equal(readResultText(), '结果 1', '恢复后当前显示的是本地选中的 v1')
+})
+
+/** 三区区域头的子节点序列：`[箭头][标题][meta]`（06 §5）。 */
+function regionHeadCells(head: Element): string[] {
+  return [...head.children].map((child) => {
+    if (child.hasAttribute('data-dsh-po-region-arrow')) return 'arrow'
+    if (child.hasAttribute('data-dsh-po-region-title')) return 'title'
+    if (child.hasAttribute('data-dsh-po-region-meta')) return 'meta'
+    return 'other'
+  })
+}
+
+test('三区区域头结构一致：都是 [箭头][标题][meta]，箭头都是真实元素', async () => {
+  stubSequentialResults()
+  await mountWithHistoryGroup()
+  const heads = ['[data-dsh-po-original]', '[data-dsh-po-opt-region]', '#dsh-po-history'].map(
+    (selector) => document.querySelector(`${selector} [data-dsh-po-region-head]`),
+  )
+  for (const head of heads) {
+    assert.ok(head !== null, '三区都应有区域头')
+    assert.deepEqual(
+      regionHeadCells(head),
+      ['arrow', 'title', 'meta'],
+      '区域头应为「箭头 + 标题 + meta」三格',
+    )
+    const arrow = head.querySelector('[data-dsh-po-region-arrow]')
+    assert.ok(arrow !== null, '箭头应是真实元素，不再是 summary::before 伪元素')
+    assert.equal(arrow.getAttribute('aria-hidden'), 'true', '箭头对读屏隐藏')
+  }
+  // 伪元素那条规则已经没了，箭头只有一个来源。
+  assert.doesNotMatch(
+    STYLES,
+    /summary::before/,
+    '不再用 summary::before 生成箭头（三处箭头统一为真实元素）',
+  )
+})
+
+test('锁定态标记只挂在 summary 上，区头不重复标注', async () => {
+  // 第二个请求悬挂，才能停在运行期观察锁定标记。
+  stubFirstThenRelease()
+  await mount('把这句话改得更礼貌', { t: tZh })
+  await waitDone(tZh)
+  // 原始区展开：锁定态下区头不该被标注，展开与否不影响这条断言。
+  const originalDetails = document.querySelector<HTMLDetailsElement>('[data-dsh-po-original]')
+  assert.ok(originalDetails !== null, '原始区应存在')
+  await clickSummary(originalDetails)
+  await clickAction('optimize')
+  await waitFor(
+    () => document.querySelector('[data-dsh-po-status="running"]') !== null,
+    '进入运行期',
+  )
+  const original = document.querySelector('[data-dsh-po-original]')
+  const history = document.querySelector('#dsh-po-history')
+  for (const [name, node] of [
+    ['原始区', original],
+    ['历史区', history],
+  ] as const) {
+    assert.ok(node !== null, `${name}应存在`)
+    assert.equal(
+      node.querySelector('summary')?.getAttribute('aria-disabled'),
+      'true',
+      `${name}锁定标记应在 summary 上`,
+    )
+    assert.equal(
+      node.querySelector('[data-dsh-po-region-head]')?.getAttribute('aria-disabled'),
+      null,
+      `${name}区头不应再重复标注 aria-disabled（光标规则要挂在 summary 上）`,
+    )
+  }
+  // 优化区不可折叠、也不被锁：整个区域头没有任何 aria-disabled。
+  assert.equal(
+    document
+      .querySelector('[data-dsh-po-opt-region] [data-dsh-po-region-head]')
+      ?.getAttribute('aria-disabled'),
+    null,
+    '优化区区头不带 aria-disabled',
+  )
+  // 光标规则要落在 summary 上（区头不再是 selector 锚点）。
+  assert.match(
+    STYLES,
+    /\.dsh-po-details > summary\[aria-disabled='true'\]/,
+    '锁定态光标规则应挂在 summary 上',
+  )
+  assert.doesNotMatch(
+    STYLES,
+    /\.dsh-po-region-head\[aria-disabled='true'\]/,
+    '区头不再承接锁定态光标规则',
+  )
+})
+
+test('折叠箭头由 data-open 驱动：展开态有、折叠态无', async () => {
+  stubSequentialResults()
+  const { details } = await mountWithHistoryGroup()
+  const arrow = (): Element | null | undefined =>
+    details.querySelector('[data-dsh-po-region-arrow]')
+  assert.ok(details.open, '历史区此时已展开')
+  assert.notEqual(arrow()?.getAttribute('data-open'), null, '展开态箭头带 data-open（旋转）')
+  await clickSummary(details)
+  assert.equal(details.open, false, '再点一次折叠')
+  assert.equal(arrow()?.getAttribute('data-open'), null, '折叠态箭头不带 data-open（不旋转）')
+})
+
+test('三区正文共用 .dsh-po-textbox；只有优化区结果框另带 .dsh-po-doc-md', async () => {
+  stubSequentialResults()
+  await mountWithHistoryGroup()
+  const original = document.querySelector('[data-dsh-po-original-text]')
+  const result = document.querySelector('[data-dsh-po-opt-region] [data-dsh-po-result]')
+  const history = document.querySelector('[data-dsh-po-history-group] [data-dsh-po-result]')
+  for (const node of [original, result, history]) {
+    assert.ok(node !== null, '三区都应渲染正文容器')
+    assert.ok(node.classList.contains('dsh-po-textbox'), '正文容器都带 .dsh-po-textbox')
+  }
+  assert.ok(result?.classList.contains('dsh-po-doc-md') === true, '结果框另带 .dsh-po-doc-md')
+  assert.equal(
+    original?.classList.contains('dsh-po-doc-md'),
+    false,
+    '原始区正文不挂结果框的最小高类',
+  )
+  assert.equal(history?.classList.contains('dsh-po-doc-md'), false, '历史组正文不挂结果框类名')
+})
+
+test('三区标题行不画分隔线，优化区不再有 border-top', async () => {
+  await mountDone('把这句话改得更礼貌')
+  assert.doesNotMatch(STYLES, /\.dsh-po-region-head\s*\{[^}]*border-bottom:/, '标题行不画下横线')
+  assert.doesNotMatch(
+    STYLES,
+    /\.dsh-po-opt-region\s*\{[^}]*border-top:/,
+    '优化区不再用 border-top 与原始区隔开',
+  )
+  assert.match(STYLES, /\.dsh-po-region-head\s*\{[^}]*gap:\s*8px/, '标题行间距统一 8px')
+})
+
+test('最小高只给结果框：.dsh-po-doc-md 有 min-height，.dsh-po-textbox 没有', async () => {
+  await mountDone('把这句话改得更礼貌')
+  assert.match(STYLES, /\.dsh-po-doc-md\s*\{[^}]*min-height:\s*160px/, '结果框保留 160px 最小高')
+  assert.doesNotMatch(
+    STYLES,
+    /\.dsh-po-textbox\s*\{[^}]*min-height:/,
+    '原始区与历史区正文不设最小高',
+  )
 })

@@ -29,6 +29,7 @@
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -36,7 +37,16 @@ import { abort } from './check-lib.mjs'
 
 const require = createRequire(import.meta.url)
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const workDir = join(repoRoot, '.scratch', 'quality-probe', String(process.pid))
+/**
+ * 夹具工作目录放在**仓库之外**的系统临时目录。
+ *
+ * 原先放在 `.scratch/quality-probe/<pid>/`——在仓库里面。夹具里要 `git init` + `commit`，
+ * 一旦某次 git 调用没落到夹具仓库（cwd 失效、目录被并发删掉），它就会一路向上找到主仓库，
+ * 把 seed/plan 提交写到真实分支上。2026-12-21 实际发生过：主分支被塞进五组 `probe@local`
+ * 的 `seed`/`plan` 提交，worktree 的 HEAD 也被改成 `feat`。放到仓库外之后，这种误落最多
+ * 弄脏临时目录，碰不到任何真实 ref。
+ */
+const workDir = join(tmpdir(), 'dsh-quality-probe', String(process.pid))
 
 /** 解析依赖包里的可执行脚本，统一用当前 node 跑，避开 shell 与 .cmd 差异。 */
 function resolveBin(pkg, subpath) {
@@ -56,6 +66,7 @@ const bins = {
   stylesGate: join(repoRoot, 'scripts', 'check-styles-indent.mjs'),
   specStylesGate: join(repoRoot, 'scripts', 'check-styles-spec.mjs'),
   localeGate: join(repoRoot, 'scripts', 'check-locale-keys.mjs'),
+  planProbeGate: join(repoRoot, 'scripts', 'check-plan-probes.mjs'),
   hostDepsGate: join(repoRoot, 'scripts', 'check-host-deps.mjs'),
   specPathsGate: join(repoRoot, 'scripts', 'check-spec-paths.mjs'),
   specConfigGate: join(repoRoot, 'scripts', 'check-spec-config.mjs'),
@@ -72,11 +83,27 @@ const bins = {
   evidenceCoverageGate: join(repoRoot, 'scripts', 'check-evidence-coverage.mjs'),
 }
 
+/**
+ * 剥掉 `GIT_*` 定位变量再起子进程。
+ *
+ * husky 钩子跑 `verify:full` 时会设 `GIT_DIR` / `GIT_WORK_TREE`，它们**压过 `cwd`**：
+ * 夹具里 `git init` + `commit` 看似在临时目录，实际全落到主仓库上。2026-12-21 因此
+ * 两次污染真实分支（被塞进多组 probe 的 `seed`/`plan`，worktree HEAD 被改成 `feat`）。
+ * 夹具要的是「与主仓库无关的独立仓库」，这几个变量必须清掉。
+ */
+function cleanEnv(extra = {}) {
+  const env = { ...process.env, FORCE_COLOR: '0', ...extra }
+  for (const key of Object.keys(env)) {
+    if (key.startsWith('GIT_')) delete env[key]
+  }
+  return env
+}
+
 function run(bin, args) {
   const result = spawnSync(process.execPath, [bin, ...args], {
     cwd: repoRoot,
     encoding: 'utf8',
-    env: { ...process.env, FORCE_COLOR: '0' },
+    env: cleanEnv(),
   })
   return {
     status: result.status,
@@ -182,7 +209,12 @@ function main() {
   const cleanTsconfig = join(workDir, 'tsconfig.clean.json')
   writeFileSync(
     cleanTsconfig,
-    JSON.stringify({ extends: '../../../tsconfig.json', include: ['clean-type.ts'] }),
+    // 夹具在仓库之外，tsc 找不到 node_modules/@types，须显式给 typeRoots
+    JSON.stringify({
+      extends: join(repoRoot, 'tsconfig.json'),
+      include: ['clean-type.ts'],
+      compilerOptions: { typeRoots: [join(repoRoot, 'node_modules', '@types')] },
+    }),
     'utf8',
   )
   gate(
@@ -195,8 +227,9 @@ function main() {
   writeFileSync(
     join(workDir, 'tsconfig.bad.json'),
     JSON.stringify({
-      extends: '../../../tsconfig.json',
+      extends: join(repoRoot, 'tsconfig.json'),
       include: ['bad-type.ts'],
+      compilerOptions: { typeRoots: [join(repoRoot, 'node_modules', '@types')] },
     }),
     'utf8',
   )
@@ -314,6 +347,75 @@ function main() {
     (result) => result.status !== 0 && /a\.dead/.test(result.output),
   )
 
+  // 退役名单：登记在 RETIRED_KEYS 的键豁免死键检查，但仍须在词典与 §7 表里。
+  const docRetired = fixture(
+    'docs-retired.md',
+    '## 7. 文案表\n\n| 键 | 中文 | 英文 |\n| --- | --- | --- |\n' +
+      '| `a.b` | 中文 | English |\n| `history.title` | 历史优化（{count}） | History ({count}) |\n\n## 8. 样式约束\n',
+  )
+  const zhRetired = fixture(
+    'zh-retired.json',
+    '{"a.b":"中文","history.title":"历史优化（{count}）"}',
+  )
+  const enRetired = fixture(
+    'en-retired.json',
+    '{"a.b":"English","history.title":"History ({count})"}',
+  )
+  gate(
+    bins.localeGate,
+    ['--zh', zhRetired, '--en', enRetired, '--doc', docRetired, '--src', localeSrc],
+    '文案键层放行「退役名单里的无引用键」',
+    (result) => result.status === 0 && /1 条为退役保留/.test(result.output),
+  )
+  const retiredSrc = join(workDir, 'locale-src-retired')
+  mkdirSync(retiredSrc, { recursive: true })
+  writeFileSync(
+    join(retiredSrc, 'refs.ts'),
+    "export const label = t('a.b')\nexport const old = t('history.title')\n",
+    'utf8',
+  )
+  gate(
+    bins.localeGate,
+    ['--zh', zhRetired, '--en', enRetired, '--doc', docRetired, '--src', retiredSrc],
+    '文案键层拦下「退役键仍被源码引用」',
+    (result) =>
+      result.status !== 0 &&
+      /history\.title/.test(result.output) &&
+      /RETIRED_KEYS/.test(result.output),
+  )
+
+  // 退役键丢了 §7 表行：退役注记里本身会写键名（反引号），按全文扫描会误判成已登记，
+  // 值级比对随之静默少一行。只提示不算数，必须转红。
+  const docRetiredNoRow = fixture(
+    'docs-retired-norow.md',
+    '## 7. 文案表\n\n| 键 | 中文 | 英文 |\n| --- | --- | --- |\n' +
+      '| `a.b` | 中文 | English |\n\n> 注：`history.title` 已退役。\n\n## 8. 样式约束\n',
+  )
+  gate(
+    bins.localeGate,
+    ['--zh', zhRetired, '--en', enRetired, '--doc', docRetiredNoRow, '--src', localeSrc],
+    '文案键层拦下「退役键只出现在注记里、§7 表没有行」',
+    (result) => result.status !== 0 && /§7 表没有它的行/.test(result.output),
+  )
+
+  // 文档压根没有 §7 一节：退役键不判「有没有表行」——表不存在谈不上绕开登记，而且值级
+  // 比对本身在这一情形下也跳过，两边口径必须一致，否则会对着不存在的表报「没登记」。
+  const docNoSection7 = fixture('docs-nosec7.md', '| `a.b` | 中文 | English |\n')
+  gate(
+    bins.localeGate,
+    ['--zh', zhRetired, '--en', enRetired, '--doc', docNoSection7, '--src', localeSrc],
+    '文案键层在文档没有 §7 一节时不误拦退役键',
+    (result) => !/§7 表没有它的行/.test(result.output),
+  )
+
+  // 退役键同时被登记为 stale（「可以删」）与问题（「必须补」）是互斥口径，只能报后者。
+  gate(
+    bins.localeGate,
+    ['--zh', zhRetired, '--en', enRetired, '--doc', docRetiredNoRow, '--src', localeSrc],
+    '文案键层不把「缺 §7 行」同时报成可删',
+    (result) => result.status !== 0 && !/可以删/.test(result.output),
+  )
+
   // 扫描根真的读到源码：换一个空目录当扫描根，a.b 就没人引用，必须转红——证明检查不是空转。
   const emptySrc = join(workDir, 'locale-src-empty')
   mkdirSync(emptySrc, { recursive: true })
@@ -342,6 +444,55 @@ function main() {
     '文案键层拦下「源码引用、词典没有」的键',
     (result) =>
       result.status !== 0 && /a\.ghost/.test(result.output) && !/a\.b（zh 有/.test(result.output),
+  )
+
+  // 计划文档的「高风险实现假设」格：新增计划缺 risk-probe 块必须拦下，带块必须放行。
+  // 用一个自带 git 仓库的临时根造夹具——脚本按 merge-base 找新增文件，空目录里没 git 会
+  // 在「算不出 base」那一步 abort，那样只能证明它整崩，证明不了它判得对。
+  const planProbeRoot = (name, doc, planPath = 'docs/plans/2026-demo.md') => {
+    const dir = join(workDir, name)
+    const planDir = join(dir, 'docs', 'plans')
+    mkdirSync(planDir, { recursive: true })
+    const git = (args) =>
+      spawnSync('git', args, { cwd: dir, encoding: 'utf8', stdio: 'ignore', env: cleanEnv() })
+    git(['init', '-q'])
+    git(['config', 'user.email', 'probe@local'])
+    git(['config', 'user.name', 'probe'])
+    git(['checkout', '-q', '-b', 'main'])
+    writeFileSync(join(dir, 'README.md'), 'seed\n', 'utf8')
+    git(['add', '-A'])
+    git(['commit', '-qm', 'seed'])
+    // 换到特性分支再提交计划文档：main 与 HEAD 同指一个提交时 merge-base 就是 HEAD，
+    // `base...HEAD` 为空区间，门禁会静默判「0 份」。真实分支永远是这个形状。
+    git(['checkout', '-q', '-b', 'feat'])
+    writeFileSync(join(planDir, planPath.split('/').pop()), doc, 'utf8')
+    git(['add', '-A'])
+    git(['commit', '-qm', 'plan'])
+    return dir
+  }
+  const planNoBlock = planProbeRoot('plan-no-block', '# 计划\n\n没有探针块。\n')
+  gate(
+    bins.planProbeGate,
+    ['--root', planNoBlock],
+    '计划探针层拦下缺 risk-probe 块的新计划',
+    (result) => result.status !== 0 && /缺 <!-- risk-probe/.test(result.output),
+  )
+  const planWithNone = planProbeRoot('plan-with-none', '# 计划\n\n<!-- risk-probe: none -->\n')
+  gate(
+    bins.planProbeGate,
+    ['--root', planWithNone],
+    '计划探针层放行声明「无高风险假设」的新计划',
+    (result) => result.status === 0,
+  )
+  const planEmptyTable = planProbeRoot(
+    'plan-empty-table',
+    '# 计划\n\n<!-- risk-probe: table -->\n\n| 假设 | 最小验证脚本 | 实测结果 | 计划是否改道 |\n| --- | --- | --- | --- |\n',
+  )
+  gate(
+    bins.planProbeGate,
+    ['--root', planEmptyTable],
+    '计划探针层拦下 table 块但无数据行',
+    (result) => result.status !== 0 && /没有数据行/.test(result.output),
   )
 
   // 文档计数：CONTRIBUTING/AGENTS 里的手写计数必须与 package.json、probe 实际值一致

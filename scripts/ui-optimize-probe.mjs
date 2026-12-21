@@ -80,16 +80,21 @@ async function readRegion(selector) {
     const details = document.querySelector(sel)
     if (!(details instanceof HTMLDetailsElement)) return null
     const summary = details.querySelector('summary')
+    const arrow = details.querySelector('[data-dsh-po-region-arrow]')
     return {
       open: details.open === true,
       locked: summary !== null && summary.getAttribute('aria-disabled') === 'true',
-      arrow: summary === null ? '' : window.getComputedStyle(summary, '::before').transform,
+      arrow: arrow === null ? '' : window.getComputedStyle(arrow).transform,
     }
   }, selector)
 }
 /**
- * 读取优化工作区：普通容器、始终展开、不可折叠；静态展开箭头对辅助技术隐藏。
- * 同时确认区域头不是 summary/button，也没有 tabindex / role=button / aria-disabled。
+ * 读取优化工作区：普通容器、始终展开、不可折叠；展开箭头对辅助技术隐藏。
+ * 同时确认区域头不是 button，也没有 tabindex / role=button / aria-disabled。
+ *
+ * `isDetails` 判的是「优化区容器**自身**是不是 `<details>`」，不是「里面有没有」：
+ * 删掉 summary 分支后，若容器被换成 `<details>`（比如有人把优化区改回可折叠），
+ * 只判「含 details」会漏——这里必须答「它自己就是不可折叠的普通容器吗」。
  */
 async function readOptimizeRegion() {
   return page.evaluate(() => {
@@ -108,16 +113,13 @@ async function readOptimizeRegion() {
     const locked =
       head?.getAttribute('aria-disabled') === 'true' ||
       summary?.getAttribute('aria-disabled') === 'true'
-    let arrowTransform = ''
-    if (arrow !== null) {
-      arrowTransform = window.getComputedStyle(arrow).transform
-    } else if (summary !== null) {
-      arrowTransform = window.getComputedStyle(summary, '::before').transform
-    }
+    // 箭头是真实元素（06-ui §5 把伪元素箭头删掉了），读不到就保持空串，交给断言机判
+    // 「箭头未采到」——以前这里留着 `summary::before` 的回退分支，箭头整块丢失时会读到
+    // 伪元素的 `none` 并当成「箭头存在但不转」，把回归掩盖成正常。
+    const arrowTransform = arrow === null ? '' : window.getComputedStyle(arrow).transform
     const headerInteractive =
       head !== null &&
-      (head.tagName === 'SUMMARY' ||
-        head.tagName === 'BUTTON' ||
+      (head.tagName === 'BUTTON' ||
         head.hasAttribute('tabindex') ||
         head.getAttribute('role') === 'button' ||
         head.getAttribute('aria-disabled') !== null)
@@ -126,14 +128,22 @@ async function readOptimizeRegion() {
       locked,
       arrow: arrowTransform,
       title: title?.textContent?.trim() ?? null,
-      isDetails: details !== null,
+      isDetails: region instanceof HTMLDetailsElement,
       arrowHidden: arrow?.getAttribute('aria-hidden') === 'true',
       headerInteractive,
     }
   })
 }
 /**
- * 三区固定布局：DOM 顺序与三个区域头的标题/箭头样式（06-ui.md §4）。
+ * 三区固定布局：DOM 顺序、三个区域头与三段正文的逐项计算样式（06-ui.md §4/§5）。
+ *
+ * 光采标题字号字重是不够的——三区「长得不一样」恰恰发生在标题行的间距与正文容器上，
+ * 而正文那十几项此前一项都没采过。这里把两边都采齐，交给断言机做「三区逐字段相等」。
+ *
+ * 正文容器的取法：原始区 `[data-dsh-po-original-text]`、优化区
+ * `[data-dsh-po-opt-region] [data-dsh-po-result]`、历史区第一条历史组里的
+ * `[data-dsh-po-result]`。三者都必须能取到，取不到时该区 `body` 为 null，由断言机判失败
+ * 而不是静默跳过。
  */
 async function readRegionLayout() {
   return page.evaluate(() => {
@@ -149,29 +159,109 @@ async function readRegionLayout() {
       if (node.hasAttribute('data-dsh-po-opt-region')) return 'optimize'
       return 'history'
     }
-    const order = nodes.map(regionName)
+    const box = (element, property) => window.getComputedStyle(element).getPropertyValue(property)
+    /**
+     * 宿主 token 的解析值：把 `var(--dsw-...)` 应用到临时探针元素上读计算色。
+     *
+     * 三区互等只能防「某一区被单独改歪」，防不住「三区一起把 tertiary 改成 primary」——
+     * 后者需要拿 token 本身当参照。探针不自己写颜色值，只问宿主同一 token 解析成什么，
+     * 所以主题切换与色值调整都不会误报。
+     *
+     * **已知盲区**：若宿主**同时**没有定义 `--dsw-alias-label-primary` 与
+     * `--dsw-alias-label-tertiary`，`color: var(--x)` 会在计算值阶段按无效处理、元素沿用
+     * 继承色（解析结果仍是正常的 `rgb()`，不会留下 `var(...)` 字样）。此时参照值与三区
+     * 真实颜色一起退化成继承色，逐项相等、断言全绿——这条路径上「三区一起漂」仍是漏网的。
+     *
+     * 为什么不去补一个「token 是否定义」的判定：卡片自己的 `color` 就是
+     * `var(--dsw-alias-label-primary)`（`styles.ts` 的 `.dsh-po-card`），任何取自卡片的
+     * 继承色基线都会与 primary 撞值；从 `body` 取基线又会在「卡片上定义了、body 没有」时
+     * 误判。这两种写法都实测过，会把正常树的门禁判红。故此处只留注释登记盲区，见总审核
+     * 报告「后继项」；要真正补上，需要先证明一条与两个 token 值必然不同的基线。
+     */
+    const tokenColor = (name) => {
+      const probe = document.createElement('span')
+      probe.style.color = `var(${name})`
+      probe.style.display = 'none'
+      card.append(probe)
+      const resolved = window.getComputedStyle(probe).color
+      probe.remove()
+      return resolved
+    }
+    const tokens = {
+      labelPrimary: tokenColor('--dsw-alias-label-primary'),
+      labelTertiary: tokenColor('--dsw-alias-label-tertiary'),
+    }
     const headers = nodes.map((node) => {
       const head = node.querySelector('[data-dsh-po-region-head]')
-      const title = node.querySelector('[data-dsh-po-region-title]')
-      const staticArrow = node.querySelector('[data-dsh-po-region-arrow]')
-      const summary = node instanceof HTMLDetailsElement ? node.querySelector('summary') : null
-      const titleStyle = title === null ? null : window.getComputedStyle(title)
-      let arrowStyle = null
-      if (staticArrow !== null) {
-        arrowStyle = window.getComputedStyle(staticArrow)
-      } else if (summary !== null) {
-        arrowStyle = window.getComputedStyle(summary, '::before')
+      if (head === null) {
+        return { region: regionName(node), hasHead: false, title: null }
       }
+      const title = head.querySelector('[data-dsh-po-region-title]')
+      const arrow = head.querySelector('[data-dsh-po-region-arrow]')
+      const meta = head.querySelector('[data-dsh-po-region-meta]')
+      const headStyle = window.getComputedStyle(head)
+      const titleStyle = title === null ? null : window.getComputedStyle(title)
+      const arrowStyle = arrow === null ? null : window.getComputedStyle(arrow)
+      const metaStyle = meta === null ? null : window.getComputedStyle(meta)
       return {
         region: regionName(node),
-        hasHead: head !== null,
+        hasHead: true,
         title: title?.textContent?.trim() ?? null,
+        // 标题
         fontSize: titleStyle?.fontSize ?? '',
         fontWeight: titleStyle?.fontWeight ?? '',
+        lineHeight: titleStyle?.lineHeight ?? '',
+        color: titleStyle?.color ?? '',
+        // 标题行布局
+        headGap: headStyle.gap,
+        headMarginBottom: headStyle.marginBottom,
+        // 箭头
         arrowFontSize: arrowStyle?.fontSize ?? '',
+        arrowColor: arrowStyle?.color ?? '',
+        // 箭头与标题的实际间距：用布局盒算，避开 data-open 旋转对包围盒的干扰。
+        arrowGap:
+          title === null || arrow === null
+            ? ''
+            : `${title.offsetLeft - (arrow.offsetLeft + arrow.offsetWidth)}px`,
+        // meta 槽位：三区都得有，尺寸与颜色一致
+        metaFontSize: metaStyle?.fontSize ?? '',
+        metaColor: metaStyle?.color ?? '',
       }
     })
-    return { order, headers }
+    const bodyNodes = nodes.map((node) => {
+      if (node.hasAttribute('data-dsh-po-original')) {
+        return node.querySelector('[data-dsh-po-original-text]')
+      }
+      if (node.hasAttribute('data-dsh-po-opt-region')) {
+        return node.querySelector('pre[data-dsh-po-result]')
+      }
+      return node.querySelector('[data-dsh-po-history-group] pre[data-dsh-po-result]')
+    })
+    const bodies = nodes.map((node, index) => {
+      const body = bodyNodes[index]
+      if (body === null || body === undefined) return { region: regionName(node), present: false }
+      return {
+        region: regionName(node),
+        present: true,
+        fontFamily: box(body, 'font-family'),
+        fontSize: box(body, 'font-size'),
+        lineHeight: box(body, 'line-height'),
+        color: box(body, 'color'),
+        backgroundColor: box(body, 'background-color'),
+        borderTopWidth: box(body, 'border-top-width'),
+        borderTopColor: box(body, 'border-top-color'),
+        borderRadius: box(body, 'border-radius'),
+        paddingTop: box(body, 'padding-top'),
+        paddingRight: box(body, 'padding-right'),
+        paddingBottom: box(body, 'padding-bottom'),
+        paddingLeft: box(body, 'padding-left'),
+        marginTop: box(body, 'margin-top'),
+        whiteSpace: box(body, 'white-space'),
+        overflowWrap: box(body, 'overflow-wrap'),
+        minHeight: box(body, 'min-height'),
+      }
+    })
+    return { order: nodes.map(regionName), headers, bodies, tokens }
   })
 }
 /**
@@ -470,11 +560,11 @@ try {
     return {
       present: true,
       title: details.querySelector('[data-dsh-po-region-title]')?.textContent?.trim() ?? null,
+      count: details.querySelector('[data-dsh-po-region-meta]')?.textContent?.trim() ?? null,
       emptyText: details.querySelector('[data-dsh-po-history-empty]')?.textContent?.trim() ?? null,
       open: details.open,
     }
   })
-  evidence.regionLayout = await readRegionLayout()
   evidence.originalCollapsed = await page
     .locator('details[data-dsh-po-original]')
     .evaluate((element) => element instanceof HTMLDetailsElement && element.open === false)
@@ -752,6 +842,20 @@ try {
   // 展开历史区采两态箭头，然后折叠回默认态，作为第三轮运行期前置（锁定不强制展开）。
   await clickRegionSummary(historyDetails)
   const historyExpanded = await readRegion(historyDetails)
+  // 三区样式互等取证（06 §5）：此刻原始区与历史区都已展开、历史组已有正文块，
+  // 三区正文都能量到计算样式；采完再折叠回默认态，不影响后续轮次。
+  // 只有「结果」视图渲染只读 pre；上面的编辑步骤停在「原文」视图，先切回「结果」
+  // 再采，否则优化区的 [data-dsh-po-result] 会命中 textarea（几何与只读框不同）。
+  if ((await page.locator('[data-dsh-po-opt-region] pre[data-dsh-po-result]').count()) === 0) {
+    await page.locator('#dsh-po-result-tab-result').click()
+    await page.waitForSelector('[data-dsh-po-opt-region] pre[data-dsh-po-result]', {
+      timeout: 5_000,
+    })
+    await page.waitForTimeout(200)
+  }
+  evidence.regionLayout = await readRegionLayout()
+  // 采完恢复默认折叠态：原始区与历史区都折回，运行期快照读的才是默认态。
+  await clickRegionSummary(originalDetails)
   await clickRegionSummary(historyDetails)
   const historyCollapsedBeforeRun = await readRegion(historyDetails)
   evidence.regions = {

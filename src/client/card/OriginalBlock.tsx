@@ -28,12 +28,16 @@ export function OriginalBlock(props: OriginalBlockProps) {
       locked={locked}
       title={t('result.original')}
       meta={
-        <span className="dsh-po-region-meta" data-dsh-po-original-count="">
+        <span
+          className="dsh-po-region-meta"
+          data-dsh-po-region-meta=""
+          data-dsh-po-original-count=""
+        >
           {charCount(text)}
         </span>
       }
     >
-      <pre className="dsh-po-preview dsh-po-preview--original" data-dsh-po-original-text="">
+      <pre className="dsh-po-textbox" data-dsh-po-original-text="">
         {text}
       </pre>
     </Region>

@@ -376,39 +376,25 @@ export const STYLES = `
 .dsh-po-details > summary,
 .dsh-po-original > summary {
   cursor: pointer;
-  margin-bottom: 6px;
   list-style: none;
 }
 .dsh-po-details > summary::-webkit-details-marker,
 .dsh-po-original > summary::-webkit-details-marker {
   display: none;
 }
-.dsh-po-details > summary::before,
-.dsh-po-original > summary::before {
-  content: '▸';
-  display: inline-block;
-  font-size: 11px;
-  line-height: 1;
-  color: var(--dsw-alias-label-tertiary);
-}
-.dsh-po-details[open] > summary::before,
-.dsh-po-original[open] > summary::before {
-  transform: rotate(90deg);
-}
-.dsh-po-preview {
-  margin: 0;
-  padding: 8px 12px;
-  border-radius: var(--dsw-radius-md, 12px);
-  background: var(--dsw-alias-bg-layer-2);
+.dsh-po-textbox {
+  margin: 6px 0 0;
+  box-sizing: border-box;
+  padding: 11px 12px;
+  border: 0.5px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-sm, 8px);
+  background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-primary);
-  font-family: var(--dsw-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
-  font-size: 13px;
-  line-height: 20px;
+  font-family: var(--dsw-font-family);
+  font-size: 12.5px;
+  line-height: 1.7;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-.dsh-po-preview--original {
-  color: var(--dsw-alias-label-secondary);
 }
 .dsh-po-group-title {
   display: flex;
@@ -588,11 +574,6 @@ export const STYLES = `
   font-size: 12.5px;
   color: var(--dsw-alias-label-secondary);
 }
-.dsh-po-opt-region {
-  border-top: 0.5px solid var(--dsw-alias-border-l1);
-  margin-top: 10px;
-  padding-top: 11px;
-}
 .dsh-po-opt-foot {
   display: flex;
   flex-direction: column;
@@ -608,7 +589,9 @@ export const STYLES = `
   width: 100%;
   margin-bottom: 4px;
 }
-.dsh-po-region-head[aria-disabled='true'] {
+/* 锁定态光标落在真正承载禁用的 <summary> 上（区头不是可点元素，06-ui §4/§5）；cursor 可继承，会传给标题与 meta。 */
+.dsh-po-details > summary[aria-disabled='true'],
+.dsh-po-original > summary[aria-disabled='true'] {
   cursor: default;
 }
 .dsh-po-region-title {
@@ -627,6 +610,8 @@ export const STYLES = `
   font-size: 11px;
   line-height: 1;
   color: var(--dsw-alias-label-tertiary);
+}
+.dsh-po-region-arrow[data-open] {
   transform: rotate(90deg);
 }
 .dsh-po-opt-head {
@@ -675,20 +660,9 @@ export const STYLES = `
   outline: 2px solid var(--dsw-alias-state-business-primary);
   outline-offset: 1px;
 }
+/* 结果只读框沿用 .dsh-po-textbox 几何，只额外多一条最小高度（06 §4/§12）；原始区与历史区正文不设最小高。 */
 .dsh-po-doc-md {
-  margin: 6px 0 0;
   min-height: 160px;
-  box-sizing: border-box;
-  padding: 11px 12px;
-  border: 0.5px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-sm, 8px);
-  background: var(--dsw-alias-bg-layer-1);
-  color: var(--dsw-alias-label-primary);
-  font-family: var(--dsw-font-family);
-  font-size: 12.5px;
-  line-height: 1.7;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 .dsh-po-src-edit {
   margin: 6px 0 0;
