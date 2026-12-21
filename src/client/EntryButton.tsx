@@ -19,6 +19,7 @@ import type {
   InputActions,
   InputState,
   LocalizedSlotProps,
+  ModelSelectionProjection,
   RuntimeConfig,
   SessionModelSelection,
   SnapshotSelectorHook,
@@ -48,7 +49,7 @@ interface EntryButtonViewProps {
 }
 
 /** 把投影里的模型选择收窄成请求体可用的形状；缺 provider/model 时视为未知。 */
-function toSessionModel(
+export function toSessionModel(
   selection: SessionModelSelection | null | undefined,
 ): SessionModel | undefined {
   if (selection === null || selection === undefined) return undefined
@@ -59,6 +60,32 @@ function toSessionModel(
     ? { provider, model, reasoningEffort }
     : { provider, model }
 }
+
+/** `modelSelection` 投影的取值口径：待生效优先，其次上次生效。 */
+export function selectSessionModel(
+  value: ModelSelectionProjection | undefined,
+): SessionModel | undefined {
+  return toSessionModel(value?.pending ?? value?.lastUsed ?? null)
+}
+
+/**
+ * 主会话当前模型选择：`modelSelection` 投影里待生效优先、其次上次生效。
+ *
+ * 入口按钮与设置页共用这一条读取口径：设置页的「跟随主会话默认（当前：…）」
+ * 与卡片透传的 `sessionModel` 必须是同一个值，否则文案与实际请求不一致。
+ */
+export function useSessionModel(
+  useProjection: UseProjectionHook | undefined,
+): SessionModel | undefined {
+  // hook 身份不能在渲染之间切换：没有投影 hook 时用常量选择器占位。
+  const hook = useProjection ?? noopUseProjection
+  return toSessionModel(
+    hook('modelSelection', (value) => value?.pending ?? value?.lastUsed ?? null),
+  )
+}
+
+/** 宿主没有会话投影时的占位 hook：恒返回 undefined。 */
+export const noopUseProjection: UseProjectionHook = (_key, selector) => selector(undefined)
 
 /** 入口按钮：按宿主是否提供 `useInput` / `useProjection` 选择实现。 */
 export function EntryButton(props: LocalizedSlotProps) {
@@ -80,10 +107,6 @@ function ProjectedButton({
   const phase = useInput((state) => state.phase)
   const draft = useInput((state) => state.draft)
   const draftRev = useInput((state) => state.draftRev)
-  const selection = useProjection(
-    'modelSelection',
-    (value) => value?.pending ?? value?.lastUsed ?? null,
-  )
   return (
     <EntryButtonView
       {...rest}
@@ -91,7 +114,7 @@ function ProjectedButton({
       phase={phase}
       draft={draft}
       draftRev={draftRev}
-      sessionModel={toSessionModel(selection)}
+      sessionModel={useSessionModel(useProjection)}
     />
   )
 }

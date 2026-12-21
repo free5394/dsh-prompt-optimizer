@@ -119,10 +119,16 @@ export function apply(ctx: ClientContext): void {
               name: 'plugins.bundle.config',
               key: 'dsh-prompt-optimizer',
               locale: NS,
-              inject: () => ({
+              inject: (props: LocalizedSlotProps) => ({
                 form: configForms.get('dsh-prompt-optimizer'),
                 // 设置页下拉复用卡片同一条模板清单接口（06-ui §11）。
                 templates: async () => (await fetchTemplates()).templates,
+                // 设置页要显示「跟随主会话默认（当前：…）」（`06-ui.md` §11、
+                // `08-acceptance.md` AC-M1）。设置页槽位不拿会话上下文，投影
+                // hook 只能从槽位 props 里取、由 ConfigForm 在渲染期调用；
+                // 新会话没有会话选择时回落到宿主全局默认模型，与服务端
+                // `resolveModelRoute` 同序。
+                useProjection: props.useProjection,
               }),
             },
             ConfigForm,

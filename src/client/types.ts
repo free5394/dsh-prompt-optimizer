@@ -45,10 +45,26 @@ export interface ModelSelectionProjection {
   readonly pending: SessionModelSelection | null
 }
 
-/** 会话投影读取 hook；只声明本插件读取的 `modelSelection` 投影。 */
-export type UseProjectionHook = <S>(
-  key: 'modelSelection',
-  selector: (value: ModelSelectionProjection | undefined) => S,
+/** 宿主全局默认模型投影：`agentDefaultModel.currentSelection()` 的浏览器侧视图。 */
+export interface DefaultModelProjection {
+  readonly provider?: string
+  readonly model?: string
+  readonly reasoningEffort?: string
+}
+
+/** 本插件读取的两条宿主投影：会话 `modelSelection` 与全局 `defaultModel`。 */
+export type ProjectionKey = 'modelSelection' | 'defaultModel'
+
+/** 投影 key 到投影值的映射；hook 的 selector 类型据此收窄。 */
+interface ProjectionValues {
+  readonly modelSelection: ModelSelectionProjection
+  readonly defaultModel: DefaultModelProjection
+}
+
+/** 投影读取 hook；只声明本插件读取的两条投影。 */
+export type UseProjectionHook = <K extends ProjectionKey, S>(
+  key: K,
+  selector: (value: ProjectionValues[K] | undefined) => S,
 ) => S
 
 /** 槽位组件拿到的标准 props（session scope）。 */
@@ -83,7 +99,13 @@ export interface SlotOptions {
   readonly key?: string
   readonly order?: number
   readonly locale?: string
-  readonly inject?: (...args: never[]) => Record<string, unknown>
+  /**
+   * 槽位注入回调：宿主传入该槽位组件将收到的 props，返回注入给组件的额外属性。
+   *
+   * 声明成 `LocalizedSlotProps` 是本仓库唯一依赖的宿主契约面（`useInput` /
+   * `useProjection` 等），设置页据此读取会话投影。
+   */
+  readonly inject?: (props: LocalizedSlotProps) => Record<string, unknown>
 }
 
 /** 宿主配置表单快照；字段与 `dsh-client-ui-settings` 的 ConfigFormSnapshot 一致。 */

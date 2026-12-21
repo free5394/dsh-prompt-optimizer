@@ -1,7 +1,13 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 
-import type { ModelInfo, ModelsResponse, ProviderModels, TemplateSummary } from '../shared/api.ts'
+import type {
+  ModelInfo,
+  ModelsResponse,
+  ProviderModels,
+  SessionModel,
+  TemplateSummary,
+} from '../shared/api.ts'
 import type { PromptOptimizerConfig } from '../shared/config.ts'
 import { fetchModels, fetchTemplates } from './api.ts'
 import {
@@ -13,8 +19,9 @@ import {
   type Draft,
   type ValidationIssue,
 } from './config-ops.ts'
+import { useSessionModel } from './EntryButton.tsx'
 import { groupTemplates, templateName, uiLanguage } from './template-groups.ts'
-import type { ConfigFormHandle, LocalizedSlotProps } from './types.ts'
+import type { ConfigFormHandle, LocalizedSlotProps, UseProjectionHook } from './types.ts'
 
 /**
  * 保存结果提示的最短可见时长。
@@ -72,10 +79,32 @@ export interface ConfigFormProps extends LocalizedSlotProps {
   /** 模型清单来源；缺省走真实请求。 */
   readonly models?: ModelListProvider
   /**
-   * 当前主会话的模型选择（`provider/model` 或 `provider/model / 等级`），用于
-   * 「跟随主会话默认（当前：…）」文案；缺省只显示通用文案。
+   * 当前主会话的模型选择，用于「跟随主会话默认（当前：…）」文案；缺省只显示
+   * 通用文案。生产路径由槽位注入（与卡片透传 `sessionModel` 同一条投影）。
    */
-  readonly currentModel?: () => string | undefined
+  readonly currentModel?: () => SessionModel | undefined
+  /**
+   * 宿主全局默认模型投影（`agentDefaultModel.currentSelection()`）。
+   *
+   * 「跟随主会话默认」在没有会话选择时就落到它身上（`04-api.md` §4.1 解析段），
+   * 因此文案与 saved 提示要显示同一个回落值，否则用户在设置页看到的是
+   * 「跟随主会话默认」但实际请求用的是全局默认模型。
+   */
+  readonly defaultModel?: () => SessionModel | undefined
+  /**
+   * 宿主会话投影 hook；生产路径由槽位 props 直接传入。
+   *
+   * 设置页是「没有会话上下文」的槽位，宿主不通过 props 传投影，只能靠
+   * `inject` 里拿到的 hook，因此这里收一个 hook 本体、在组件渲染期调用。
+   */
+  readonly useProjection?: UseProjectionHook
+}
+
+/** 把会话模型选择渲染成设置页文案里的 `provider/model 等级` 片段。 */
+function formatSessionModel(selection: SessionModel | undefined): string | undefined {
+  if (selection === undefined) return undefined
+  const id = `${selection.provider}/${selection.model}`
+  return selection.reasoningEffort === undefined ? id : `${id} ${selection.reasoningEffort}`
 }
 
 interface FieldShellProps {
@@ -107,7 +136,10 @@ function FieldShell({ field, id, label, hintId, hint, toggle, children }: FieldS
   )
 }
 
-export function ConfigForm({ form, t, templates, models, currentModel }: ConfigFormProps) {
+export function ConfigForm(props: ConfigFormProps) {
+  const { form, t, templates, models, currentModel, defaultModel } = props
+  // 会话模型投影必须在组件顶层无条件读取：hook 调用顺序不能随分支变化。
+  const projectedSession = useSessionModel(props.useProjection)
   const translate = t ?? ((key: string) => key)
   const store = useMemo(
     () =>
@@ -253,11 +285,12 @@ export function ConfigForm({ form, t, templates, models, currentModel }: ConfigF
       ? findModel(providers, draft.modelOverride)
       : undefined
   const effortOptions = selectedModel?.reasoning.efforts ?? []
-  const sessionModel = currentModel?.()
+  // 会话没有模型选择时（新会话）回落到宿主全局默认模型，与服务端解析同序。
+  const sessionLabel = formatSessionModel(projectedSession ?? currentModel?.() ?? defaultModel?.())
   const followDefaultLabel =
-    sessionModel === undefined || sessionModel === ''
+    sessionLabel === undefined
       ? translate('config.model.followDefault')
-      : translate('config.model.followDefaultCurrent', { current: sessionModel })
+      : translate('config.model.followDefaultCurrent', { current: sessionLabel })
 
   const describeIssue = (issue: ValidationIssue): string => {
     const field = 'field' in issue ? translate(`config.field.${issue.field}`) : ''

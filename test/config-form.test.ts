@@ -24,7 +24,7 @@ import {
 } from '../src/client/ConfigForm.tsx'
 import { fallbackTranslate } from '../src/client/locale.ts'
 import type { ConfigFormHandle, ConfigFormSnapshot } from '../src/client/types.ts'
-import type { ModelsResponse, TemplateSummary } from '../src/shared/api.ts'
+import type { ModelsResponse, SessionModel, TemplateSummary } from '../src/shared/api.ts'
 import { CONFIG_DEFAULTS, type PromptOptimizerConfig } from '../src/shared/config.ts'
 
 Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true)
@@ -155,7 +155,7 @@ const MODELS: ModelsResponse = {
 interface MountOptions {
   readonly templates?: TemplateListProvider
   readonly models?: ModelListProvider
-  readonly currentModel?: () => string | undefined
+  readonly currentModel?: () => SessionModel | undefined
 }
 
 async function mount(form: FakeForm, options: MountOptions = {}) {
@@ -397,7 +397,7 @@ test('模型写法不合法时拒绝保存', async () => {
 test('模型下拉首项跟随主会话默认并显示当前模型，等级置灰', async () => {
   const form = new FakeForm()
   const container = await mount(form, {
-    currentModel: () => 'deepseek-official/deepseek-chat',
+    currentModel: () => ({ provider: 'deepseek-official', model: 'deepseek-chat' }),
   })
   const model = select(container, 'modelOverride')
   assert.equal(model.value, '', '默认选中跟随主会话默认')
