@@ -477,8 +477,9 @@ function main() {
   writeFileSync(join(decoy, 'README.md'), 'decoy\n', 'utf8')
   decoyGit(['add', '-A'])
   decoyGit(['commit', '-qm', 'decoy'])
-  const decoyHead = decoyGit(['rev-parse', 'HEAD'])
-  if (decoyHead === '') throw new Error('诱饵仓库没有 HEAD，无法验证隔离')
+  // --verify：没有提交时 `rev-parse HEAD` 会先把字面量 "HEAD" 打到 stdout 再以 128 退出，
+  // 加 --verify 才是「只认存在的对象」，空仓库当场走 gitOrThrow 抛错。
+  const decoyHead = decoyGit(['rev-parse', '--verify', 'HEAD'])
   const savedGitDir = process.env.GIT_DIR
   const savedGitWorkTree = process.env.GIT_WORK_TREE
   process.env.GIT_DIR = join(decoy, '.git')
@@ -499,7 +500,7 @@ function main() {
   )
   check(
     '夹具隔离层：带 GIT_DIR 时诱饵仓库 HEAD 不变',
-    decoyGit(['rev-parse', 'HEAD']) === decoyHead,
+    decoyGit(['rev-parse', '--verify', 'HEAD']) === decoyHead,
   )
 
   const planNoBlock = planProbeRoot('plan-no-block', '# 计划\n\n没有探针块。\n')
