@@ -33,9 +33,8 @@
 
 import { readFileSync, readdirSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
-import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { abort, argValue, failProblems, readOrFail, runMain } from './check-lib.mjs'
+import { abort, argValue, failProblems, gitAt, readOrFail, runMain } from './check-lib.mjs'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -185,7 +184,7 @@ function listSourceFiles(root) {
 
 /** 仓库内被跟踪的源码与夹具，POSIX 相对路径；用来证明扫描根是闭集。 */
 function trackedSourceFiles() {
-  const result = spawnSync('git', ['ls-files', ...SOURCE_SCAN], { cwd: repoRoot, encoding: 'utf8' })
+  const result = gitAt(repoRoot, ['ls-files', ...SOURCE_SCAN])
   if (result.status !== 0) abort(`[check-locale-keys] git ls-files 失败：${result.stderr ?? ''}`)
   return result.stdout
     .split('\n')

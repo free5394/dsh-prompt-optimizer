@@ -20,12 +20,12 @@
  *       一条命令起宿主再跑：pnpm run verify:ui:host -- --profile po-<worktree 后缀> --port 3099
  */
 
-import { execFileSync, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 
-import { argValue } from './check-lib.mjs'
+import { argValue, gitAt } from './check-lib.mjs'
 import { evaluateHostSmokeEvidence, type HostSmokeEvidence } from './host-smoke-assert.ts'
 import { evaluateConfigEvidence, type ConfigEvidence } from './ui-config-assert.ts'
 import {
@@ -52,11 +52,8 @@ function fail(message: string, code = 2): never {
 
 /** 取 HEAD 短 sha 作为证据目录名，方便把证据对回提交。 */
 function headSha(): string {
-  try {
-    return execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim()
-  } catch {
-    return 'unknown'
-  }
+  const result = gitAt(process.cwd(), ['rev-parse', '--short', 'HEAD'])
+  return result.status === 0 ? result.stdout.trim() : 'unknown'
 }
 
 /**
@@ -66,15 +63,17 @@ function headSha(): string {
  */
 function evidenceTag(): string {
   const head = headSha()
-  try {
-    const status = execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' })
-    if (status.trim().length === 0) return head
-    const diff = execFileSync('git', ['diff', '--binary', 'HEAD'], { encoding: 'utf8' })
-    const digest = createHash('sha256').update(status).update(diff).digest('hex').slice(0, 8)
-    return `${head}-dirty-${digest}`
-  } catch {
-    return `${head}-dirty`
-  }
+  const status = gitAt(process.cwd(), ['status', '--porcelain'])
+  if (status.status !== 0) return `${head}-dirty`
+  if (status.stdout.trim().length === 0) return head
+  const diff = gitAt(process.cwd(), ['diff', '--binary', 'HEAD'])
+  if (diff.status !== 0) return `${head}-dirty`
+  const digest = createHash('sha256')
+    .update(status.stdout)
+    .update(diff.stdout)
+    .digest('hex')
+    .slice(0, 8)
+  return `${head}-dirty-${digest}`
 }
 
 /** `dist/client.js` 必须比 `src/client` 下最新文件更新，否则探针验的是旧产物。 */
@@ -84,7 +83,9 @@ function assertFreshBundle(): void {
     fail('dist/client.js 不存在：先 `pnpm run build`（`pnpm run verify:ui` 已包含 build）')
   }
   const bundleTime = statSync(bundle).mtimeMs
-  const sources = execFileSync('git', ['ls-files', 'src/client'], { encoding: 'utf8' })
+  const listed = gitAt(process.cwd(), ['ls-files', 'src/client'])
+  if (listed.status !== 0) fail('git ls-files src/client 失败：先确认当前目录是仓库根')
+  const sources = listed.stdout
     .split('\n')
     .filter((one) => one.endsWith('.ts') || one.endsWith('.tsx'))
   for (const source of sources) {
