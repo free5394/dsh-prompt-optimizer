@@ -89,8 +89,12 @@ async function readRegion(selector) {
   }, selector)
 }
 /**
- * 读取优化工作区：普通容器、始终展开、不可折叠；静态展开箭头对辅助技术隐藏。
- * 同时确认区域头不是 summary/button，也没有 tabindex / role=button / aria-disabled。
+ * 读取优化工作区：普通容器、始终展开、不可折叠；展开箭头对辅助技术隐藏。
+ * 同时确认区域头不是 button，也没有 tabindex / role=button / aria-disabled。
+ *
+ * `isDetails` 判的是「优化区容器**自身**是不是 `<details>`」，不是「里面有没有」：
+ * 删掉 summary 分支后，若容器被换成 `<details>`（比如有人把优化区改回可折叠），
+ * 只判「含 details」会漏——这里必须答「它自己就是不可折叠的普通容器吗」。
  */
 async function readOptimizeRegion() {
   return page.evaluate(() => {
@@ -124,7 +128,7 @@ async function readOptimizeRegion() {
       locked,
       arrow: arrowTransform,
       title: title?.textContent?.trim() ?? null,
-      isDetails: details !== null,
+      isDetails: region instanceof HTMLDetailsElement,
       arrowHidden: arrow?.getAttribute('aria-hidden') === 'true',
       headerInteractive,
     }
@@ -162,6 +166,10 @@ async function readRegionLayout() {
      * 三区互等只能防「某一区被单独改歪」，防不住「三区一起把 tertiary 改成 primary」——
      * 后者需要拿 token 本身当参照。探针不自己写颜色值，只问宿主同一 token 解析成什么，
      * 所以主题切换与色值调整都不会误报。
+     *
+     * **未定义的 token 会解析成继承色**：两个 token 同时不存在时，参照值和三区真实颜色
+     * 会一起变成卡片的继承色，逐项相等、断言全绿——正是「三区一起漂」要挡的那一格。
+     * 所以这里额外回一个「是否真的定义了」：值以 `var(` 开头就说明浏览器没解析出变量。
      */
     const tokenColor = (name) => {
       const probe = document.createElement('span')
@@ -170,11 +178,15 @@ async function readRegionLayout() {
       card.append(probe)
       const resolved = window.getComputedStyle(probe).color
       probe.remove()
-      return resolved
+      return { value: resolved, defined: !resolved.startsWith('var(') }
     }
+    const primaryToken = tokenColor('--dsw-alias-label-primary')
+    const tertiaryToken = tokenColor('--dsw-alias-label-tertiary')
     const tokens = {
-      labelPrimary: tokenColor('--dsw-alias-label-primary'),
-      labelTertiary: tokenColor('--dsw-alias-label-tertiary'),
+      labelPrimary: primaryToken.value,
+      labelTertiary: tertiaryToken.value,
+      labelPrimaryDefined: primaryToken.defined,
+      labelTertiaryDefined: tertiaryToken.defined,
     }
     const headers = nodes.map((node) => {
       const head = node.querySelector('[data-dsh-po-region-head]')

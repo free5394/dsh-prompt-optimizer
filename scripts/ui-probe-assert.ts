@@ -232,6 +232,9 @@ const CROSS_PHASE_FOOT_MIN_HEIGHT = 20
 export interface RegionTokens {
   readonly labelPrimary: string
   readonly labelTertiary: string
+  /** token 是否真的被宿主定义；未定义时 `var()` 会解析成继承色，参照值随即失去意义。 */
+  readonly labelPrimaryDefined: boolean
+  readonly labelTertiaryDefined: boolean
 }
 
 /** 一个区域头的关键计算样式；`region` 与 `title` 用于定位，其余参与三区互等。 */
@@ -369,6 +372,15 @@ function assertRegionTokens(
     failures.push('缺少宿主 token 解析色证据 regionLayout.tokens：三区颜色无法与 token 绑定')
     return
   }
+  // 两个 token 都未被宿主定义时，`var()` 解析成卡片继承色：参照值与三区真实颜色会一起
+  // 变成同一个颜色，逐项相等、断言全绿——「三区一起漂」恰好从这条路径漏过去。
+  if (tokens.labelPrimaryDefined !== true || tokens.labelTertiaryDefined !== true) {
+    failures.push(
+      '宿主未定义 --dsw-alias-label-primary / --dsw-alias-label-tertiary：token 参照色退化为' +
+        `继承色（primary=${tokens.labelPrimary}、tertiary=${tokens.labelTertiary}），颜色断言无效`,
+    )
+    return
+  }
   // 空列表会让整个函数空转：颜色一条都不判，却仍算「通过」。
   if (headers.length === 0) {
     failures.push('三区区域头样式证据为空：token 级颜色断言无对象可比')
@@ -389,6 +401,13 @@ function assertRegionTokens(
     if (header.metaColor !== tokens.labelTertiary) {
       failures.push(
         `${header.region} meta 颜色应等于 tertiary token（${tokens.labelTertiary}）：实际 ${header.metaColor ?? '未测'}`,
+      )
+    }
+    // 反向不等式：只判「等于 tertiary」挡不住把 color 规则改挂到别的选择器再 `inherit`——
+    // 那时 meta 与标题同色、仍等于 tertiary。meta 与标题必须不同色（06 §5：primary vs tertiary）。
+    if (header.metaColor === header.color) {
+      failures.push(
+        `${header.region} meta 颜色不应与标题同色（标题 primary、meta tertiary）：两者都是 ${header.metaColor ?? '未测'}`,
       )
     }
   }

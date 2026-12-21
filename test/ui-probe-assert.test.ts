@@ -111,7 +111,12 @@ function passEvidence(): OptimizeEvidence {
         regionHead('history', '历史优化'),
       ],
       bodies: [regionBody('original'), regionBody('optimize'), regionBody('history')],
-      tokens: { labelPrimary: 'rgb(31, 35, 41)', labelTertiary: 'rgb(132, 138, 148)' },
+      tokens: {
+        labelPrimary: 'rgb(31, 35, 41)',
+        labelTertiary: 'rgb(132, 138, 148)',
+        labelPrimaryDefined: true,
+        labelTertiaryDefined: true,
+      },
     },
     doneText: '改写后的提示词全文',
     actions: ['复制', '替换', '继续优化'],
@@ -398,6 +403,29 @@ test('单区 meta 颜色漂移 → 互等断言失败', () => {
       })),
     }),
     '三区区域头 metaColor 应相等',
+  )
+})
+
+test('宿主未定义 token、参照色退化为继承色 → 失败（三区一起漂的漏网路径）', () => {
+  expectFail(
+    withRegionLayout({
+      tokens: {
+        labelPrimary: 'rgb(15, 17, 21)',
+        labelTertiary: 'rgb(15, 17, 21)',
+        labelPrimaryDefined: false,
+        labelTertiaryDefined: false,
+      },
+    }),
+    '宿主未定义 --dsw-alias-label-primary',
+  )
+})
+
+test('meta 与标题同色（color 规则被改挂成 inherit）→ 反向不等式失败', () => {
+  expectFail(
+    withRegionLayout({
+      headers: mapHeaders((header) => ({ ...header, metaColor: 'rgb(31, 35, 41)' })),
+    }),
+    'meta 颜色不应与标题同色',
   )
 })
 
