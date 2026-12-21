@@ -126,6 +126,20 @@ export function gitAt(cwd, args, options = {}) {
   return spawnSync('git', args, { cwd, encoding: 'utf8', env: gitEnv(), ...options })
 }
 
+/**
+ * 在夹具目录跑一条 git 命令：非 0 退出立即抛错（带上命令与 stderr），成功返回 trim 过的 stdout。
+ *
+ * 夹具的 git 失败不能静默：2026-12-21 泄漏事故里 `stdio: 'ignore'` 吞掉了报错，门禁照样
+ * 显示通过，写脏真实分支也无人察觉。`run` 只给测试注入失败用，生产调用走默认的 `gitAt`。
+ */
+export function gitOrThrow(cwd, args, label, run = gitAt) {
+  const result = run(cwd, args)
+  if (result.status !== 0) {
+    throw new Error(`${label} git ${args.join(' ')} 失败：${result.stderr ?? ''}`)
+  }
+  return (result.stdout ?? '').trim()
+}
+
 /** 跑一条 git 命令，拿到 `{ status, output }`（stdout+stderr 合并，调用方自己判 status）。 */
 export function gitResult(args, options = {}) {
   const result = spawnSync('git', args, { encoding: 'utf8', env: gitRepoEnv(), ...options })

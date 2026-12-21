@@ -33,7 +33,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { abort, gitAt, gitEnv } from './check-lib.mjs'
+import { abort, gitAt, gitEnv, gitOrThrow } from './check-lib.mjs'
 
 const require = createRequire(import.meta.url)
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -439,15 +439,9 @@ function main() {
     mkdirSync(planDir, { recursive: true })
     // 夹具自证落点、失败出声：落错地方就当场抛错，绝不像 2026-12-21 那样静默连写
     // 五组 seed/plan 到真实分支上。
-    const git = (args) => {
-      const result = spawnSync('git', args, { cwd: dir, encoding: 'utf8', env: gitEnv() })
-      if (result.status !== 0) {
-        throw new Error(`夹具 git ${args.join(' ')} 失败：${result.stderr ?? ''}`)
-      }
-      return result
-    }
+    const git = (args) => gitOrThrow(dir, args, '夹具仓库')
     git(['init', '-q'])
-    const top = git(['rev-parse', '--show-toplevel']).stdout.trim()
+    const top = git(['rev-parse', '--show-toplevel'])
     if (realpathSync(top) !== realpathSync(dir)) {
       throw new Error(`夹具仓库落到了 ${top}，不是 ${dir}——立即中止，禁止继续提交`)
     }
@@ -472,13 +466,7 @@ function main() {
   mkdirSync(decoy, { recursive: true })
   // 诱饵初始化失败必须抛错：否则 decoyHead 为空串，末尾的 `=== decoyHead` 会退化成
   // `'' === ''` 恒真，这条隔离自检就假绿了。
-  const decoyGit = (args) => {
-    const result = gitAt(decoy, args)
-    if (result.status !== 0) {
-      throw new Error(`诱饵仓库 git ${args.join(' ')} 失败：${result.stderr ?? ''}`)
-    }
-    return result.stdout.trim()
-  }
+  const decoyGit = (args) => gitOrThrow(decoy, args, '诱饵仓库')
   decoyGit(['init', '-q'])
   decoyGit(['config', 'user.email', 'probe@local'])
   decoyGit(['config', 'user.name', 'probe'])

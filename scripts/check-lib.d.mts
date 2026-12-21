@@ -16,6 +16,19 @@ export declare function gitAt(
   args: string[],
   options?: { env?: NodeJS.ProcessEnv },
 ): { status: number | null; stdout: string; stderr: string }
+export declare function gitOrThrow(
+  cwd: string,
+  args: string[],
+  label: string,
+  run?: (
+    cwd: string,
+    args: string[],
+  ) => {
+    status: number | null
+    stdout: string
+    stderr: string
+  },
+): string
 export declare function gitResult(
   args: string[],
   options?: { cwd?: string; env?: NodeJS.ProcessEnv },
