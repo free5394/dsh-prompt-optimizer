@@ -54,28 +54,20 @@ export interface RegionHeadProps {
   readonly meta?: ReactNode
   /** 是否处在展开态：决定箭头朝向（`data-open`）。 */
   readonly open: boolean
-  /**
-   * 锁定态：折叠区在 `RUNNING` 时标 `aria-disabled`（说明它此刻点不动）；
-   * 优化区不可折叠但并非被锁，恒为 `false`。
-   */
-  readonly disabled?: boolean
 }
 
 /**
  * 区域头：箭头 + 标题 + meta 三格。
  *
- * 折叠区与优化区都用它渲染，结构不会再分叉：折叠区由外层 `<summary>` 承担点击，
- * 区头自己只带 `aria-disabled`；优化区 `open` 恒为真、不带 `aria-disabled`，因此
- * 不可点击也不可聚焦。
+ * 折叠区与优化区都用它渲染，结构不会再分叉。**锁定标记不由区头承担**：折叠区把它
+ * 标在外层 `<summary>` 上（同 06-ui §4），区头若再标一次就是祖先/后代重复标注，
+ * 而且光标规则（`cursor: default`）会挂错元素——它得落在真正承载禁用的那个元素上。
+ * 优化区不可折叠、也不被锁，没有任何 `aria-disabled`。
  */
 export function RegionHead(props: RegionHeadProps): ReactNode {
-  const { title, meta, open, disabled = false } = props
+  const { title, meta, open } = props
   return (
-    <div
-      className="dsh-po-region-head"
-      data-dsh-po-region-head=""
-      {...(disabled ? { 'aria-disabled': 'true' as const } : {})}
-    >
+    <div className="dsh-po-region-head" data-dsh-po-region-head="">
       <span
         className="dsh-po-region-arrow"
         data-dsh-po-region-arrow=""
@@ -123,7 +115,7 @@ export function Region(props: RegionProps): ReactNode {
       {...detailsLockProps(locked, open)}
     >
       <summary {...regionToggleProps(locked, open, setOpen)}>
-        <RegionHead title={title} meta={meta} open={open} disabled={locked} />
+        <RegionHead title={title} meta={meta} open={open} />
       </summary>
       {children}
     </details>

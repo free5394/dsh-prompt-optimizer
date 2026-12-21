@@ -589,7 +589,9 @@ export const STYLES = `
   width: 100%;
   margin-bottom: 4px;
 }
-.dsh-po-region-head[aria-disabled='true'] {
+/* 锁定态光标落在真正承载禁用的 <summary> 上（区头不是可点元素，06-ui §4/§5）；cursor 可继承，会传给标题与 meta。 */
+.dsh-po-details > summary[aria-disabled='true'],
+.dsh-po-original > summary[aria-disabled='true'] {
   cursor: default;
 }
 .dsh-po-region-title {

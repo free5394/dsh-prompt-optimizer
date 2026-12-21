@@ -2366,6 +2366,59 @@ test('三区区域头结构一致：都是 [箭头][标题][meta]，箭头都是
   )
 })
 
+test('锁定态标记只挂在 summary 上，区头不重复标注', async () => {
+  // 第二个请求悬挂，才能停在运行期观察锁定标记。
+  stubFirstThenRelease()
+  await mount('把这句话改得更礼貌', { t: tZh })
+  await waitDone(tZh)
+  // 原始区展开：锁定态下区头不该被标注，展开与否不影响这条断言。
+  const originalDetails = document.querySelector<HTMLDetailsElement>('[data-dsh-po-original]')
+  assert.ok(originalDetails !== null, '原始区应存在')
+  await clickSummary(originalDetails)
+  await clickAction('optimize')
+  await waitFor(
+    () => document.querySelector('[data-dsh-po-status="running"]') !== null,
+    '进入运行期',
+  )
+  const original = document.querySelector('[data-dsh-po-original]')
+  const history = document.querySelector('#dsh-po-history')
+  for (const [name, node] of [
+    ['原始区', original],
+    ['历史区', history],
+  ] as const) {
+    assert.ok(node !== null, `${name}应存在`)
+    assert.equal(
+      node.querySelector('summary')?.getAttribute('aria-disabled'),
+      'true',
+      `${name}锁定标记应在 summary 上`,
+    )
+    assert.equal(
+      node.querySelector('[data-dsh-po-region-head]')?.getAttribute('aria-disabled'),
+      null,
+      `${name}区头不应再重复标注 aria-disabled（光标规则要挂在 summary 上）`,
+    )
+  }
+  // 优化区不可折叠、也不被锁：整个区域头没有任何 aria-disabled。
+  assert.equal(
+    document
+      .querySelector('[data-dsh-po-opt-region] [data-dsh-po-region-head]')
+      ?.getAttribute('aria-disabled'),
+    null,
+    '优化区区头不带 aria-disabled',
+  )
+  // 光标规则要落在 summary 上（区头不再是 selector 锚点）。
+  assert.match(
+    STYLES,
+    /\.dsh-po-details > summary\[aria-disabled='true'\]/,
+    '锁定态光标规则应挂在 summary 上',
+  )
+  assert.doesNotMatch(
+    STYLES,
+    /\.dsh-po-region-head\[aria-disabled='true'\]/,
+    '区头不再承接锁定态光标规则',
+  )
+})
+
 test('折叠箭头由 data-open 驱动：展开态有、折叠态无', async () => {
   stubSequentialResults()
   const { details } = await mountWithHistoryGroup()
