@@ -61,6 +61,11 @@ function passEvidence(): ConfigEvidence {
     restoredEffortValue: '',
     degradeModelTag: 'INPUT',
     degradeEffortTag: null,
+    loadingModelTag: 'SELECT',
+    loadingEffortTag: 'SELECT',
+    loadingModelDisabled: true,
+    loadingEffortDisabled: true,
+    loadingModelOptions: ['正在加载模型清单…'],
   }
 }
 
@@ -73,6 +78,18 @@ function expectFail(evidence: ConfigEvidence, ...needles: string[]): void {
 test('全部成立的设置页证据判 PASS', () => {
   const result = evaluateConfigEvidence(passEvidence())
   assert.deepEqual(result, { ok: true, failures: [] })
+})
+
+test('加载中只渲染一个下拉 → 失败（06-ui §11）', () => {
+  expectFail({ ...passEvidence(), loadingEffortTag: null, loadingEffortDisabled: null }, '两个下拉')
+})
+
+test('加载中等级下拉未禁用 → 失败', () => {
+  expectFail({ ...passEvidence(), loadingEffortDisabled: false }, '两个下拉都应禁用')
+})
+
+test('加载中没有「正在加载模型清单…」提示 → 失败', () => {
+  expectFail({ ...passEvidence(), loadingModelOptions: [] }, '正在加载模型清单')
 })
 
 test('下拉缺分组 → 失败', () => {

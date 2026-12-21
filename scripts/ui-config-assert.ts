@@ -57,6 +57,12 @@ export interface ConfigEvidence {
   degradeEffortTag?: string | null
   /** 保存模型与等级后驱动入口按钮捕获到的真实宿主 `/optimize` 请求体（AC-M3）。 */
   optimizeRequestBody?: OptimizeRequestEvidence | null
+  /** 模型清单挂起（加载中）时的控件状态（06-ui §11「两个下拉禁用」）。 */
+  loadingModelTag?: string | null
+  loadingEffortTag?: string | null
+  loadingModelDisabled?: boolean | null
+  loadingEffortDisabled?: boolean | null
+  loadingModelOptions?: string[]
   /** 切回「跟随主会话默认」保存后的回写值（AC-M4）。 */
   restoredModelValue?: string | null
   restoredEffortValue?: string | null
@@ -296,6 +302,27 @@ export function evaluateConfigEvidence(evidence: ConfigEvidence): AssertionResul
     if (levels.length > 0 && state.disabled === true) {
       failures.push(`模型 ${label} 有可选等级时推理等级下拉不应置灰`)
     }
+  }
+  // 模型清单加载中：模型与等级两个下拉都应存在并禁用（06-ui §11）。
+  if (evidence.loadingModelTag !== 'SELECT' || evidence.loadingEffortTag !== 'SELECT') {
+    failures.push(
+      `模型清单加载中应同时渲染模型与等级两个下拉：实际 模型=${String(
+        evidence.loadingModelTag ?? '未记录',
+      )} 等级=${String(evidence.loadingEffortTag ?? '未记录')}（§11 加载态）`,
+    )
+  }
+  if (evidence.loadingModelDisabled !== true || evidence.loadingEffortDisabled !== true) {
+    failures.push(
+      `模型清单加载中两个下拉都应禁用：实际 模型=${String(
+        evidence.loadingModelDisabled,
+      )} 等级=${String(evidence.loadingEffortDisabled)}（§11 加载态）`,
+    )
+  }
+  const loadingOptions = evidence.loadingModelOptions ?? []
+  if (!loadingOptions.some((one) => one.includes('正在加载模型清单'))) {
+    failures.push(
+      `模型清单加载中下拉应显示「正在加载模型清单…」：实际 ${loadingOptions.join('、') || '空'}`,
+    )
   }
   if (typeof evidence.savedModelValue !== 'string' || evidence.savedModelValue === '') {
     failures.push(

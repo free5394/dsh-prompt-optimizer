@@ -347,6 +347,42 @@ try {
   await page.unroute(TEMPLATES_ROUTE)
   await page.unroute(MODELS_ROUTE)
 
+  // 加载中：模型清单挂起不返回，设置页应同时渲染模型与等级两个禁用下拉
+  // （06-ui §11「两个下拉禁用」；总审核报告 M-3 / P-2）。
+  const pendingModels = []
+  await page.route(MODELS_ROUTE, (route) => {
+    pendingModels.push(route)
+  })
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  const loading = await openConfig()
+  evidence.loadingSection = await loading.count()
+  if (evidence.loadingSection > 0) {
+    const section = loading.first()
+    evidence.loadingModelTag = await section
+      .locator('#dsh-po-config-modelOverride')
+      .evaluate((node) => node.tagName)
+      .catch(() => null)
+    evidence.loadingEffortTag = await section
+      .locator('#dsh-po-config-reasoningEffort')
+      .evaluate((node) => node.tagName)
+      .catch(() => null)
+    evidence.loadingModelDisabled = await section
+      .locator('#dsh-po-config-modelOverride')
+      .isDisabled()
+      .catch(() => null)
+    evidence.loadingEffortDisabled = await section
+      .locator('#dsh-po-config-reasoningEffort')
+      .isDisabled()
+      .catch(() => null)
+    evidence.loadingModelOptions = await section
+      .locator('#dsh-po-config-modelOverride option')
+      .allInnerTexts()
+      .catch(() => [])
+    await page.screenshot({ path: resolve(outDir, 'plugin-config-loading.png'), fullPage: true })
+  }
+  for (const route of pendingModels) await route.abort().catch(() => undefined)
+  await page.unroute(MODELS_ROUTE)
+
   evidence.logs = logs.slice(-20)
 } finally {
   const payload = JSON.stringify(evidence, null, 2)
