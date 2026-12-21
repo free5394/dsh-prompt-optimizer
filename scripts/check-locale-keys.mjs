@@ -16,10 +16,11 @@
  *    （冻结的「尚未实现」名单）里。出现新的文档独有键即失败——否则退役一个键、只从
  *    locale 删掉而忘了删规格行，会以「pending」名义静默留在规格里（#49 实测）。
  * 4. 反方向：`zh` 的每个键都必须在 `src/`、`test/`、`scripts/` 里被引用过，否则是
- *    死键。#58 实测——删掉底部【关闭】按钮后 `action.close` 只剩文档和词典两处，
+ *    死键（退役键例外，见下）。#58 实测——删掉底部【关闭】按钮后 `action.close` 只剩文档和词典两处，
  *    三道配置自检全绿，唯一手段是人眼 grep。键名可文本判定，所以归到脚本里。
- *    例外：登记在 `RETIRED_KEYS` 的退役键豁免死键检查（仍须在词典与 §7 表里，
- *    且不得再被源码引用）。
+ *    例外：登记在 `RETIRED_KEYS` 的退役键豁免死键检查（仍须在词典与 §7 表**行**里，
+ *    且不得再被源码引用）。这里认「§7 表行」而不是「全文出现过该键」——退役注记
+ *    本身就写着键名，按全文判会让删表行也照样通过。
  * 5. 引用扫描必须是闭集：除 `SOURCE_SCAN` 外任何被跟踪的源码/夹具都属于「没被扫」，
  *    出现即失败。往 `src/` 新加一层目录而忘了登记，会让死键检查静默变成半分。
  * 6. 反方向的另一条：源码里 `t('a.b')` 或 `translate('a.b')` 这种整条字面量键，必须存在于
@@ -294,6 +295,16 @@ function main() {
   const enKeys = new Set(walkLeaves(enSource).map(([key]) => key))
   const documented = collectDocumentedKeys(docText)
   const zhValues = Object.fromEntries(walkLeaves(zhSource))
+  /**
+   * §7 文案表的行键集。
+   *
+   * 退役键必须登记在 §7 表里，不能只出现在别处的反引号里：`06-ui.md` 的退役注记本身就
+   * 写着 `history.title`，用它判「登记过」的话，删掉 §7 行也照样被判成已登记——值级
+   * 比对随之静默消失，退役键文案就能漂移而门禁全绿。所以只认表行。
+   */
+  const documentedValues = collectDocumentedValues(docText)
+  const section7Keys =
+    documentedValues === null ? new Set() : new Set(documentedValues.rows.map((row) => row.key))
   const enValues = Object.fromEntries(walkLeaves(enSource))
 
   const problems = []
@@ -320,7 +331,12 @@ function main() {
   }
   for (const key of BASELINE) if (documented.has(key) || !zhKeys.has(key)) staleBaseline.push(key)
   for (const key of RETIRED_KEYS) {
-    if (!zhKeys.has(key) || !enKeys.has(key) || !documented.has(key)) staleRetired.push(key)
+    if (!zhKeys.has(key) || !enKeys.has(key) || !section7Keys.has(key)) staleRetired.push(key)
+    // 退役键仍在词典里却丢了 §7 行：不是「可以清理」，而是登记被绕开了。注记里那处反引号
+    // 会让全文扫描误判成已登记，值级比对随之静默少一行，所以这条必须计失败而不是只提示。
+    if (zhKeys.has(key) && enKeys.has(key) && !section7Keys.has(key)) {
+      problems.push(`${key}（在 RETIRED_KEYS 里，但 §7 表没有它的行）：退役键也必须登记在 §7 表里`)
+    }
   }
   for (const key of PENDING_ALLOWLIST) {
     if (zhKeys.has(key) || !documented.has(key)) stalePending.push(key)
@@ -392,7 +408,6 @@ function main() {
   }
 
   // 值级比对：§7 的中英两列必须与 locale 词典逐字一致。
-  const documentedValues = collectDocumentedValues(docText)
   let valueChecked = 0
   if (documentedValues === null) {
     console.log('[check-locale-keys] 文档没有 §7 文案表，跳过值级比对')

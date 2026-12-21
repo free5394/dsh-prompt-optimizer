@@ -351,6 +351,20 @@ function main() {
       /RETIRED_KEYS/.test(result.output),
   )
 
+  // 退役键丢了 §7 表行：退役注记里本身会写键名（反引号），按全文扫描会误判成已登记，
+  // 值级比对随之静默少一行。只提示不算数，必须转红。
+  const docRetiredNoRow = fixture(
+    'docs-retired-norow.md',
+    '## 7. 文案表\n\n| 键 | 中文 | 英文 |\n| --- | --- | --- |\n' +
+      '| `a.b` | 中文 | English |\n\n> 注：`history.title` 已退役。\n\n## 8. 样式约束\n',
+  )
+  gate(
+    bins.localeGate,
+    ['--zh', zhRetired, '--en', enRetired, '--doc', docRetiredNoRow, '--src', localeSrc],
+    '文案键层拦下「退役键只出现在注记里、§7 表没有行」',
+    (result) => result.status !== 0 && /§7 表没有它的行/.test(result.output),
+  )
+
   // 扫描根真的读到源码：换一个空目录当扫描根，a.b 就没人引用，必须转红——证明检查不是空转。
   const emptySrc = join(workDir, 'locale-src-empty')
   mkdirSync(emptySrc, { recursive: true })
