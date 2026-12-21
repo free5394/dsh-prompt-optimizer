@@ -266,7 +266,7 @@ node scripts/ui-config-probe.mjs http://127.0.0.1:3080 .scratch/ui-probe
 
 ## CI 与合入
 
-- `.github/workflows/quality.yml` 在 push 到 `main` 与**指向 `main` 的** PR 上跑 `pnpm install --frozen-lockfile`、`pnpm run verify`、`pnpm run probe:quality`（`HUSKY=0`，跳过钩子安装）。指向其它基线的 PR 不触发。
+- `.github/workflows/quality.yml` 在 push 到 `main` 与**指向 `main` 的** PR 上跑 `pnpm install --frozen-lockfile`（`HUSKY=0`，跳过钩子安装）、`node scripts/check-repo-sanity.mjs`（仓库健康检查）、`pnpm run verify`、`pnpm run probe:quality`（门禁自检），再以 `GIT_DIR`/`GIT_WORK_TREE` 指向真实仓库的环境复跑一遍 `pnpm run probe:quality`（模拟钩子环境，断言 HEAD 与工作区未变）。指向其它基线的 PR 不触发。
 - `gh pr checks <n>` 报 `no checks reported on the '…' branch` 不一定是工作流配错：PR 的 base 落后 `origin/main` 且 `mergeable=CONFLICTING` 时，GitHub 根本不创建 check run。先 `gh pr view <n> --json mergeable,mergeStateStatus`，是 `CONFLICTING` 就先 rebase 到 `origin/main` 再等 check（2026-12-08 实测，绕了半小时才发现）。
 - PR 合入前以 `quality` 通过为准；`main` 由人合并、只允许 squash。子代理与自动化的产出走 `dsh-*` / `feat/*` 分支 + PR，不直推 `main`（ruleset 仍允许普通快进推送，但不要这样做）。
 - 检出不用 `actions/checkout`：本仓库是 SHA-256 对象格式，它先 `git init`（sha1）再 fetch，直接失败。工作流改用 `git clone --depth=1 --branch`，原因写在 `.github/workflows/quality.yml` 的注释里。
