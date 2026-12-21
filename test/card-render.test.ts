@@ -32,7 +32,6 @@ import { dom } from './jsdom.ts'
 
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { Simulate } from 'react-dom/test-utils'
 
 import { Card, type CardProps } from '../src/client/Card.tsx'
 import { EntryButton } from '../src/client/EntryButton.tsx'
@@ -621,7 +620,7 @@ test('完成后可打开继续优化模态框，方向为空时确认禁用', as
   const valueSetter = textareaSetter(textarea)
   await act(async () => {
     valueSetter.call(textarea, '压缩到 3 条')
-    Simulate.change(textarea)
+    fireInput(textarea)
   })
   assert.equal(findAction('iterateSubmit')?.disabled, false, '填入方向后应可确认')
 
@@ -699,14 +698,14 @@ test('模态框方向超过 450 字符时显示计数', async () => {
   // 阈值内（恰好 450 字符）不显示计数。
   await act(async () => {
     valueSetter.call(textarea, 'a'.repeat(450))
-    Simulate.change(textarea)
+    fireInput(textarea)
   })
   assert.equal(document.querySelector('.dsh-po-counter'), null, '450 字符时不应显示计数')
 
   // 超过阈值显示计数。
   await act(async () => {
     valueSetter.call(textarea, 'a'.repeat(460))
-    Simulate.change(textarea)
+    fireInput(textarea)
   })
   const counter = document.querySelector('.dsh-po-counter')
   assert.ok(counter !== null, '超过 450 字符应显示计数')
@@ -1270,7 +1269,7 @@ test('继续优化停止后保留结果并显示已停止横幅', async () => {
   const valueSetter = textareaSetter(textarea)
   await act(async () => {
     valueSetter.call(textarea, '压缩到 3 条')
-    Simulate.change(textarea)
+    fireInput(textarea)
   })
   await clickAction('iterateSubmit')
   await waitFor(() => hasAction('stop'), '运行中出现停止按钮')
@@ -1379,7 +1378,7 @@ test('继续优化运行期标题使用当前组号', async () => {
   const valueSetter = textareaSetter(textarea)
   await act(async () => {
     valueSetter.call(textarea, '压缩到 3 条')
-    Simulate.change(textarea)
+    fireInput(textarea)
   })
   await clickAction('iterateSubmit')
   await waitFor(() => document.querySelector('[data-dsh-po-opt-gname]') !== null, '运行中标题')
@@ -1412,7 +1411,7 @@ test('继续优化运行中版本条保留但禁用，当前版本条有 aria-la
     const setter = textareaSetter(textarea)
     await act(async () => {
       setter.call(textarea, '压缩')
-      Simulate.change(textarea)
+      fireInput(textarea)
     })
     await clickAction('iterateSubmit')
   }
@@ -1792,7 +1791,7 @@ async function mountWithHistoryGroup(
   const setter = textareaSetter(textarea)
   await act(async () => {
     setter.call(textarea, '更短一些')
-    Simulate.change(textarea)
+    fireInput(textarea)
   })
   await clickAction('iterateSubmit')
   await waitFor(
@@ -2113,6 +2112,11 @@ function textareaSetter(node: HTMLTextAreaElement) {
   return setter
 }
 
+/** React 19 已移除 Simulate；触发 input 事件即可让受控输入走 onChange。 */
+function fireInput(node: HTMLInputElement | HTMLTextAreaElement): void {
+  node.dispatchEvent(new Event('input', { bubbles: true }))
+}
+
 test('本次结果就地编辑：按版本保留，切换版本再切回不丢', async () => {
   stubSequentialResults()
   await mount('把这句话改得更礼貌')
@@ -2124,7 +2128,7 @@ test('本次结果就地编辑：按版本保留，切换版本再切回不丢',
   const dirSetter = textareaSetter(direction)
   await act(async () => {
     dirSetter.call(direction, '更短一些')
-    Simulate.change(direction)
+    fireInput(direction)
   })
   await clickAction('iterateSubmit')
   await waitFor(
@@ -2138,7 +2142,7 @@ test('本次结果就地编辑：按版本保留，切换版本再切回不丢',
   const setter = textareaSetter(result)
   await act(async () => {
     setter.call(result, '结果 2（改）')
-    Simulate.change(result)
+    fireInput(result)
   })
   assert.equal(resultValue(), '结果 2（改）', '编辑立即生效')
   // 切到 v1：显示它自己未经编辑的文本。
@@ -2167,7 +2171,7 @@ test('复制取编辑后的文本', async () => {
     assert.ok(result !== null)
     await act(async () => {
       textareaSetter(result).call(result, '改过的结果')
-      Simulate.change(result)
+      fireInput(result)
     })
     await clickAction('copy')
     assert.deepEqual(clipboard.writes, ['改过的结果'], '复制应取编辑后的文本')
@@ -2183,7 +2187,7 @@ test('替换写回编辑后的文本', async () => {
   assert.ok(result !== null)
   await act(async () => {
     textareaSetter(result).call(result, '改过的结果')
-    Simulate.change(result)
+    fireInput(result)
   })
   await clickAction('replace')
   assert.deepEqual(written, ['改过的结果'], '替换应写回编辑后的文本')
@@ -2209,7 +2213,7 @@ test('继续优化生成中不出现新版本号，完成后一次性追加', as
     assert.ok(direction !== null, '应有方向输入框')
     await act(async () => {
       textareaSetter(direction).call(direction, text)
-      Simulate.change(direction)
+      fireInput(direction)
     })
     await clickAction('iterateSubmit')
   }

@@ -15,7 +15,6 @@ import './jsdom.ts'
 
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { Simulate } from 'react-dom/test-utils'
 
 import { ConfigForm, type TemplateListProvider } from '../src/client/ConfigForm.tsx'
 import { fallbackTranslate } from '../src/client/locale.ts'
@@ -167,14 +166,13 @@ function saveButton(container: HTMLElement): HTMLButtonElement {
   return button
 }
 
-/**
- * React 受控输入要用 `Simulate.change` 驱动。
- *
- * 手写「原生 setter + dispatch input」在 jsdom 里不触发 React 18 的 `onChange`：
- * React 的值追踪器在派发前已经把节点值当成当前值，判定为「没变」并吞掉事件。
- */
+/** 用原生 value setter + input 事件驱动 React 19 的受控输入。 */
 function type(container: HTMLElement, key: string, value: string): void {
-  Simulate.change(input(container, key), { target: { value } } as never)
+  const element = input(container, key)
+  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), 'value')?.set
+  if (typeof setter !== 'function') throw new Error('找不到 input value setter')
+  setter.call(element, value)
+  element.dispatchEvent(new Event('input', { bubbles: true }))
 }
 
 async function click(element: HTMLElement): Promise<void> {

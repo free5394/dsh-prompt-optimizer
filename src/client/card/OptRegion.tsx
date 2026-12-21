@@ -48,7 +48,7 @@ export interface OptRegionProps {
   readonly resultActions: readonly ResultAction[]
   /** 结果区当前显示的文本（运行期是流缓冲）。 */
   readonly preview: string
-  readonly resultRef: React.RefObject<HTMLPreElement>
+  readonly resultRef: React.RefObject<HTMLPreElement | null>
 }
 
 /** 渲染优化工作区。 */
