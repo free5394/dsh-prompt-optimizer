@@ -83,11 +83,27 @@ const bins = {
   evidenceCoverageGate: join(repoRoot, 'scripts', 'check-evidence-coverage.mjs'),
 }
 
+/**
+ * 剥掉 `GIT_*` 定位变量再起子进程。
+ *
+ * husky 钩子跑 `verify:full` 时会设 `GIT_DIR` / `GIT_WORK_TREE`，它们**压过 `cwd`**：
+ * 夹具里 `git init` + `commit` 看似在临时目录，实际全落到主仓库上。2026-12-21 因此
+ * 两次污染真实分支（被塞进多组 probe 的 `seed`/`plan`，worktree HEAD 被改成 `feat`）。
+ * 夹具要的是「与主仓库无关的独立仓库」，这几个变量必须清掉。
+ */
+function cleanEnv(extra = {}) {
+  const env = { ...process.env, FORCE_COLOR: '0', ...extra }
+  for (const key of Object.keys(env)) {
+    if (key.startsWith('GIT_')) delete env[key]
+  }
+  return env
+}
+
 function run(bin, args) {
   const result = spawnSync(process.execPath, [bin, ...args], {
     cwd: repoRoot,
     encoding: 'utf8',
-    env: { ...process.env, FORCE_COLOR: '0' },
+    env: cleanEnv(),
   })
   return {
     status: result.status,
@@ -437,7 +453,8 @@ function main() {
     const dir = join(workDir, name)
     const planDir = join(dir, 'docs', 'plans')
     mkdirSync(planDir, { recursive: true })
-    const git = (args) => spawnSync('git', args, { cwd: dir, encoding: 'utf8', stdio: 'ignore' })
+    const git = (args) =>
+      spawnSync('git', args, { cwd: dir, encoding: 'utf8', stdio: 'ignore', env: cleanEnv() })
     git(['init', '-q'])
     git(['config', 'user.email', 'probe@local'])
     git(['config', 'user.name', 'probe'])
