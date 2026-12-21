@@ -66,6 +66,7 @@ function passEvidence(): ConfigEvidence {
     },
     degradeModelTag: 'INPUT',
     degradeEffortTag: null,
+    loadingSection: 1,
     loadingModelTag: 'SELECT',
     loadingEffortTag: 'SELECT',
     loadingModelDisabled: true,
@@ -102,6 +103,10 @@ test('恢复默认后请求体仍带配置的推理等级 → 失败（AC-M4）'
 
 test('恢复默认后没采到请求体 → 失败（AC-M4）', () => {
   expectFail({ ...passEvidence(), restoredOptimizeRequestBody: null }, 'AC-M4')
+})
+
+test('加载中没打开配置区 → 失败（06-ui §11）', () => {
+  expectFail({ ...passEvidence(), loadingSection: 0 }, '没有打开设置页配置区')
 })
 
 test('加载中只渲染一个下拉 → 失败（06-ui §11）', () => {

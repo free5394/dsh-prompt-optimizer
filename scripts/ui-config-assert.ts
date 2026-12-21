@@ -306,6 +306,9 @@ export function evaluateConfigEvidence(evidence: ConfigEvidence): AssertionResul
     }
   }
   // 模型清单加载中：模型与等级两个下拉都应存在并禁用（06-ui §11）。
+  if ((evidence.loadingSection ?? 0) === 0) {
+    failures.push('模型清单加载中没有打开设置页配置区：取不到任何加载态证据（§11 加载态）')
+  }
   if (evidence.loadingModelTag !== 'SELECT' || evidence.loadingEffortTag !== 'SELECT') {
     failures.push(
       `模型清单加载中应同时渲染模型与等级两个下拉：实际 模型=${String(
