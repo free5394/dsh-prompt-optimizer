@@ -303,6 +303,7 @@ function main() {
    * 比对随之静默消失，退役键文案就能漂移而门禁全绿。所以只认表行。
    */
   const documentedValues = collectDocumentedValues(docText)
+  /** §7 表行键集；`documentedValues === null`（文档没有 §7）时为空集，调用方须先判空。 */
   const section7Keys =
     documentedValues === null ? new Set() : new Set(documentedValues.rows.map((row) => row.key))
   const enValues = Object.fromEntries(walkLeaves(enSource))
@@ -331,10 +332,18 @@ function main() {
   }
   for (const key of BASELINE) if (documented.has(key) || !zhKeys.has(key)) staleBaseline.push(key)
   for (const key of RETIRED_KEYS) {
-    if (!zhKeys.has(key) || !enKeys.has(key) || !section7Keys.has(key)) staleRetired.push(key)
+    // 文档压根没有 §7 一节时不判「有没有表行」：表格不存在，谈不上登记被绕开，而且
+    // 值级比对本身在这一情形下也跳过（见下方 documentedValues === null 分支），两边口径
+    // 必须一致，否则会对着一个不存在的表报「退役键没登记」。
+    if (documentedValues === null) continue
+    if (!zhKeys.has(key) || !enKeys.has(key)) {
+      staleRetired.push(key)
+      continue
+    }
     // 退役键仍在词典里却丢了 §7 行：不是「可以清理」，而是登记被绕开了。注记里那处反引号
     // 会让全文扫描误判成已登记，值级比对随之静默少一行，所以这条必须计失败而不是只提示。
-    if (zhKeys.has(key) && enKeys.has(key) && !section7Keys.has(key)) {
+    // 注意这里不能再同时 staleRetired.push —— 否则同一条键既「可以删」又「必须补」。
+    if (!section7Keys.has(key)) {
       problems.push(`${key}（在 RETIRED_KEYS 里，但 §7 表没有它的行）：退役键也必须登记在 §7 表里`)
     }
   }

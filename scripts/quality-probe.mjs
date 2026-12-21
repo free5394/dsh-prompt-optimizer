@@ -365,6 +365,24 @@ function main() {
     (result) => result.status !== 0 && /§7 表没有它的行/.test(result.output),
   )
 
+  // 文档压根没有 §7 一节：退役键不判「有没有表行」——表不存在谈不上绕开登记，而且值级
+  // 比对本身在这一情形下也跳过，两边口径必须一致，否则会对着不存在的表报「没登记」。
+  const docNoSection7 = fixture('docs-nosec7.md', '| `a.b` | 中文 | English |\n')
+  gate(
+    bins.localeGate,
+    ['--zh', zhRetired, '--en', enRetired, '--doc', docNoSection7, '--src', localeSrc],
+    '文案键层在文档没有 §7 一节时不误拦退役键',
+    (result) => !/§7 表没有它的行/.test(result.output),
+  )
+
+  // 退役键同时被登记为 stale（「可以删」）与问题（「必须补」）是互斥口径，只能报后者。
+  gate(
+    bins.localeGate,
+    ['--zh', zhRetired, '--en', enRetired, '--doc', docRetiredNoRow, '--src', localeSrc],
+    '文案键层不把「缺 §7 行」同时报成可删',
+    (result) => result.status !== 0 && !/可以删/.test(result.output),
+  )
+
   // 扫描根真的读到源码：换一个空目录当扫描根，a.b 就没人引用，必须转红——证明检查不是空转。
   const emptySrc = join(workDir, 'locale-src-empty')
   mkdirSync(emptySrc, { recursive: true })
