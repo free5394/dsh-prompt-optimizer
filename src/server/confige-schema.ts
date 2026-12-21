@@ -47,7 +47,8 @@ export const Config = z.object({
  * 解开 Cordis 的 volatile 包装。
  *
  * 不同版本的宿主可能把配置值包成带 `get()` 的包装、带 `value` 的对象，或
- * 两者嵌套；五项配置都是标量，这里逐层拆到标量为止。
+ * 两者嵌套；六项配置都是标量（`reasoningEffort` 亦可为 `null`，仍是标量），
+ * 这里逐层拆到标量为止。
  */
 function unwrapConfigValue(value: unknown): unknown {
   let current = value
