@@ -468,6 +468,10 @@ function main() {
   // `'' === ''` 恒真，这条隔离自检就假绿了。
   const decoyGit = (args) => gitOrThrow(decoy, args, '诱饵仓库')
   decoyGit(['init', '-q'])
+  const decoyTop = decoyGit(['rev-parse', '--show-toplevel'])
+  if (realpathSync(decoyTop) !== realpathSync(decoy)) {
+    throw new Error(`诱饵仓库落到了 ${decoyTop}，不是 ${decoy}——立即中止，禁止继续提交`)
+  }
   decoyGit(['config', 'user.email', 'probe@local'])
   decoyGit(['config', 'user.name', 'probe'])
   writeFileSync(join(decoy, 'README.md'), 'decoy\n', 'utf8')
