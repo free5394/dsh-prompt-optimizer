@@ -113,26 +113,24 @@ describe('checkOptimizeBody', () => {
     }
   })
 
-  it('拒绝非法的 reasoningEffort 与 sessionModel', () => {
-    const badEfforts = [
-      { prompt: 'a', mode: 'user', reasoningEffort: '' },
-      { prompt: 'a', mode: 'user', reasoningEffort: 3 },
-    ]
-    for (const body of badEfforts) {
-      const result = checkOptimizeBody(body, 20000)
-      assert.equal(result.ok, false)
-      if (!result.ok) assert.equal(result.code, 'E_BAD_REQUEST')
+  it('形状非法的 reasoningEffort 与 sessionModel 按未提供处理，不报错', () => {
+    // 04-api §4.1：这两个字段是客户端透传的提示，形状不合法时回落而不是整条
+    // 拒掉（总审核报告 M-1 / M-7）。
+    for (const reasoningEffort of ['', 3, null, {}, []]) {
+      const result = checkOptimizeBody({ prompt: 'a', mode: 'user', reasoningEffort }, 20000)
+      assert.equal(result.ok, true)
+      if (result.ok) assert.equal(result.value.reasoningEffort, undefined)
     }
-    const badModels = [
+    for (const sessionModel of [
       { provider: 'p' },
       { provider: '', model: 'm' },
       { provider: 'p', model: 'm', reasoningEffort: '' },
       'p/m',
-    ]
-    for (const sessionModel of badModels) {
+      42,
+    ]) {
       const result = checkOptimizeBody({ prompt: 'a', mode: 'user', sessionModel }, 20000)
-      assert.equal(result.ok, false)
-      if (!result.ok) assert.equal(result.code, 'E_BAD_REQUEST')
+      assert.equal(result.ok, true)
+      if (result.ok) assert.equal(result.value.sessionModel, undefined)
     }
   })
 })

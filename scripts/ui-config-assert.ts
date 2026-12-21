@@ -57,7 +57,8 @@ export interface ConfigEvidence {
   degradeEffortTag?: string | null
   /** 保存模型与等级后驱动入口按钮捕获到的真实宿主 `/optimize` 请求体（AC-M3）。 */
   optimizeRequestBody?: OptimizeRequestEvidence | null
-  /** 模型清单挂起（加载中）时的控件状态（06-ui §11「两个下拉禁用」）。 */
+  /** 模型清单挂起（加载中）时配置区的匹配数量（06-ui §11「两个下拉禁用」）。 */
+  loadingSection?: number
   loadingModelTag?: string | null
   loadingEffortTag?: string | null
   loadingModelDisabled?: boolean | null
