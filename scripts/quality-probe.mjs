@@ -56,6 +56,7 @@ const bins = {
   stylesGate: join(repoRoot, 'scripts', 'check-styles-indent.mjs'),
   specStylesGate: join(repoRoot, 'scripts', 'check-styles-spec.mjs'),
   localeGate: join(repoRoot, 'scripts', 'check-locale-keys.mjs'),
+  planProbeGate: join(repoRoot, 'scripts', 'check-plan-probes.mjs'),
   hostDepsGate: join(repoRoot, 'scripts', 'check-host-deps.mjs'),
   specPathsGate: join(repoRoot, 'scripts', 'check-spec-paths.mjs'),
   specConfigGate: join(repoRoot, 'scripts', 'check-spec-config.mjs'),
@@ -411,6 +412,54 @@ function main() {
     '文案键层拦下「源码引用、词典没有」的键',
     (result) =>
       result.status !== 0 && /a\.ghost/.test(result.output) && !/a\.b（zh 有/.test(result.output),
+  )
+
+  // 计划文档的「高风险实现假设」格：新增计划缺 risk-probe 块必须拦下，带块必须放行。
+  // 用一个自带 git 仓库的临时根造夹具——脚本按 merge-base 找新增文件，空目录里没 git 会
+  // 在「算不出 base」那一步 abort，那样只能证明它整崩，证明不了它判得对。
+  const planProbeRoot = (name, doc, planPath = 'docs/plans/2026-demo.md') => {
+    const dir = join(workDir, name)
+    const planDir = join(dir, 'docs', 'plans')
+    mkdirSync(planDir, { recursive: true })
+    const git = (args) => spawnSync('git', args, { cwd: dir, encoding: 'utf8', stdio: 'ignore' })
+    git(['init', '-q'])
+    git(['config', 'user.email', 'probe@local'])
+    git(['config', 'user.name', 'probe'])
+    git(['checkout', '-q', '-b', 'main'])
+    writeFileSync(join(dir, 'README.md'), 'seed\n', 'utf8')
+    git(['add', '-A'])
+    git(['commit', '-qm', 'seed'])
+    // 换到特性分支再提交计划文档：main 与 HEAD 同指一个提交时 merge-base 就是 HEAD，
+    // `base...HEAD` 为空区间，门禁会静默判「0 份」。真实分支永远是这个形状。
+    git(['checkout', '-q', '-b', 'feat'])
+    writeFileSync(join(planDir, planPath.split('/').pop()), doc, 'utf8')
+    git(['add', '-A'])
+    git(['commit', '-qm', 'plan'])
+    return dir
+  }
+  const planNoBlock = planProbeRoot('plan-no-block', '# 计划\n\n没有探针块。\n')
+  gate(
+    bins.planProbeGate,
+    ['--root', planNoBlock],
+    '计划探针层拦下缺 risk-probe 块的新计划',
+    (result) => result.status !== 0 && /缺 <!-- risk-probe/.test(result.output),
+  )
+  const planWithNone = planProbeRoot('plan-with-none', '# 计划\n\n<!-- risk-probe: none -->\n')
+  gate(
+    bins.planProbeGate,
+    ['--root', planWithNone],
+    '计划探针层放行声明「无高风险假设」的新计划',
+    (result) => result.status === 0,
+  )
+  const planEmptyTable = planProbeRoot(
+    'plan-empty-table',
+    '# 计划\n\n<!-- risk-probe: table -->\n\n| 假设 | 最小验证脚本 | 实测结果 | 计划是否改道 |\n| --- | --- | --- | --- |\n',
+  )
+  gate(
+    bins.planProbeGate,
+    ['--root', planEmptyTable],
+    '计划探针层拦下 table 块但无数据行',
+    (result) => result.status !== 0 && /没有数据行/.test(result.output),
   )
 
   // 文档计数：CONTRIBUTING/AGENTS 里的手写计数必须与 package.json、probe 实际值一致
