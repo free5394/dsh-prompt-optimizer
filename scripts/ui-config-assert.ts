@@ -173,7 +173,7 @@ function crashMarker(evidence: ConfigEvidence): string | undefined {
     ? `占位节点 ${SLOT_ERROR_ATTR}`
     : '配置区没有可读内容'
   return (
-    `设置页槽位崩溃：配置区只剩 ${detail}` +
+    `设置页槽位崩溃：${detail}` +
     '（宿主渲染期异常会让整个 plugins.bundle.config 被替换成占位节点；' +
     '根因看 logs 里的 pageerror，别按缺字段方向排查）'
   )
