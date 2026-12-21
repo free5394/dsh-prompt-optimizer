@@ -103,9 +103,10 @@ export interface SlotOptions {
    * 槽位注入回调：宿主传入该槽位组件将收到的 props，返回注入给组件的额外属性。
    *
    * 声明成 `LocalizedSlotProps` 是本仓库唯一依赖的宿主契约面（`useInput` /
-   * `useProjection` 等），设置页据此读取会话投影。
+   * `useProjection` 等），设置页据此读取会话投影。实参是可选的：真实宿主对
+   * `plugins.bundle.config` 无参调用，实现必须容错取值。
    */
-  readonly inject?: (props: LocalizedSlotProps) => Record<string, unknown>
+  readonly inject?: (props?: LocalizedSlotProps) => Record<string, unknown>
 }
 
 /** 宿主配置表单快照；字段与 `dsh-client-ui-settings` 的 ConfigFormSnapshot 一致。 */
