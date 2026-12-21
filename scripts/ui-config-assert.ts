@@ -66,6 +66,8 @@ export interface ConfigEvidence {
   /** 切回「跟随主会话默认」保存后的回写值（AC-M4）。 */
   restoredModelValue?: string | null
   restoredEffortValue?: string | null
+  /** 恢复默认后再次驱动入口按钮捕获到的 `/optimize` 请求体（AC-M4）。 */
+  restoredOptimizeRequestBody?: OptimizeRequestEvidence | null
 }
 
 /** 真实宿主 `/optimize` 请求体里本任务关心的字段。 */
@@ -380,6 +382,25 @@ export function evaluateConfigEvidence(evidence: ConfigEvidence): AssertionResul
         evidence.restoredModelValue ?? '未记录',
       )} 等级=${String(evidence.restoredEffortValue ?? '未记录')}（AC-M4）`,
     )
+  }
+  // AC-M4 的语义要求：光回写空值不证明请求真的回到「跟随主会话」——再采一次
+  // 请求体，确认配置的等级没有继续下发（总审核报告 M-5 / P-9）。
+  if (evidence.restoredModelValue === '' && evidence.restoredEffortValue === '') {
+    const restored = evidence.restoredOptimizeRequestBody
+    if (restored === undefined || restored === null) {
+      failures.push('恢复「跟随主会话默认」后没有捕获到 /optimize 请求体（AC-M4）')
+    } else {
+      if (typeof restored.prompt !== 'string' || restored.prompt.trim() === '') {
+        failures.push('/optimize 请求体缺少 prompt（AC-M4）')
+      }
+      if (restored.reasoningEffort !== undefined && restored.reasoningEffort !== null) {
+        failures.push(
+          `恢复默认后 /optimize 请求体不应再带配置的推理等级：实际 ${String(
+            restored.reasoningEffort,
+          )}（AC-M4）`,
+        )
+      }
+    }
   }
 
   // 模型清单为空/失败时：模型字段退回文本输入，等级下拉隐藏，且降级提示可见。

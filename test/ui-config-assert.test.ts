@@ -59,6 +59,11 @@ function passEvidence(): ConfigEvidence {
     },
     restoredModelValue: '',
     restoredEffortValue: '',
+    restoredOptimizeRequestBody: {
+      prompt: '帮我写一封给客户的邮件，说明项目延期一周，语气诚恳并给出新的交付时间。',
+      mode: 'user',
+      templateId: 'user-plan',
+    },
     degradeModelTag: 'INPUT',
     degradeEffortTag: null,
     loadingModelTag: 'SELECT',
@@ -78,6 +83,25 @@ function expectFail(evidence: ConfigEvidence, ...needles: string[]): void {
 test('全部成立的设置页证据判 PASS', () => {
   const result = evaluateConfigEvidence(passEvidence())
   assert.deepEqual(result, { ok: true, failures: [] })
+})
+
+test('恢复默认后请求体仍带配置的推理等级 → 失败（AC-M4）', () => {
+  expectFail(
+    {
+      ...passEvidence(),
+      restoredOptimizeRequestBody: {
+        prompt: '帮我写一封给客户的邮件，说明项目延期一周，语气诚恳并给出新的交付时间。',
+        mode: 'user',
+        templateId: 'user-plan',
+        reasoningEffort: 'high',
+      },
+    },
+    '不应再带配置的推理等级',
+  )
+})
+
+test('恢复默认后没采到请求体 → 失败（AC-M4）', () => {
+  expectFail({ ...passEvidence(), restoredOptimizeRequestBody: null }, 'AC-M4')
 })
 
 test('加载中只渲染一个下拉 → 失败（06-ui §11）', () => {

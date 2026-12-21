@@ -66,10 +66,14 @@ async function dismissDialogs() {
 }
 
 /**
- * 保存模型与等级后打开会话页，驱动入口按钮打开卡片并拦截 `/optimize` 请求体。
+ * 打开会话页、驱动入口按钮打开卡片并拦截 `/optimize` 请求体。
  * 请求由探针用一次性 JSON 结果拦下，不会真的调模型；取不到请求体时返回 null。
+ *
+ * `slot` 是可选的取值容器：需要连续采两次（保存配置后、恢复默认后）时由调用方
+ * 复用同一个路由拦截，每次请求都写进 `slot.body`，避免第二次挂路由与首次的
+ * 处理函数互相覆盖。
  */
-async function captureOptimizeRequest() {
+async function captureOptimizeRequest(slot) {
   await page.goto(baseUrl, { waitUntil: 'networkidle' })
   await page.waitForTimeout(800)
   await dismissDialogs()
@@ -92,13 +96,15 @@ async function captureOptimizeRequest() {
   const captured = new Promise((resolve) => {
     resolveBody = resolve
   })
-  await page.route(OPTIMIZE_ROUTE, async (route) => {
+  if (slot !== undefined && slot.route !== undefined) await page.unroute(OPTIMIZE_ROUTE, slot.route)
+  const handler = async (route) => {
     let body = null
     try {
       body = route.request().postDataJSON()
     } catch {
       body = null
     }
+    if (slot !== undefined) slot.body = body
     resolveBody(body)
     const mode = typeof body?.mode === 'string' ? body.mode : 'user'
     const templateId = typeof body?.templateId === 'string' ? body.templateId : ''
@@ -114,7 +120,9 @@ async function captureOptimizeRequest() {
         model: { provider: 'probe', model: 'mock' },
       }),
     })
-  })
+  }
+  if (slot !== undefined) slot.route = handler
+  await page.route(OPTIMIZE_ROUTE, handler)
 
   const entry = page.locator('[data-dsh-po-entry]')
   await entry.first().waitFor({ timeout: 15_000 })
@@ -272,7 +280,9 @@ try {
 
     // 模型与等级仍处于已保存状态：驱动入口按钮，拦截真实宿主 /optimize 请求体（AC-M3）。
     if (typeof evidence.savedEffortValue === 'string' && evidence.savedEffortValue !== '') {
-      Object.assign(evidence, await captureOptimizeRequest())
+      const capture = {}
+      const first = await captureOptimizeRequest(capture)
+      evidence.optimizeRequestBody = first.optimizeRequestBody
 
       // 回设置页切回「跟随主会话默认」并保存，把配置恢复默认再走降级路径。
       await page.goto(baseUrl, { waitUntil: 'networkidle' })
@@ -292,6 +302,11 @@ try {
             .catch(() => null)
         }
       }
+
+      // 恢复默认后必须真的回到「跟随主会话」：再驱动一次入口按钮采请求体，
+      // 断言它不再带配置的等级与模型（AC-M4）。只回写空值不足以证明语义生效。
+      const restoredRequest = await captureOptimizeRequest(capture)
+      evidence.restoredOptimizeRequestBody = restoredRequest.optimizeRequestBody
     }
   }
 
