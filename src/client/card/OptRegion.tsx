@@ -158,7 +158,9 @@ export function OptRegion(props: OptRegionProps): ReactNode {
               </button>
             </div>
           </div>
-          {/* 行3：结果 / 原文 两视图共用 .dsh-po-doc-md 几何（跨相位同构，计划 D4）。 */}
+          {/* 行3：默认「结果」视图是只读 `pre.dsh-po-textbox.dsh-po-doc-md`（三者共用
+              `.dsh-po-textbox` 几何，结果框另加 `.dsh-po-doc-md` 取 160 px 最小高）；
+              「原文」视图是 `textarea.dsh-po-src-edit`，两者样式不同（06 §4）。 */}
           {locked || props.resultView === 'result' ? (
             <pre
               ref={locked ? props.resultRef : undefined}
