@@ -119,7 +119,7 @@ export function apply(ctx: ClientContext): void {
               name: 'plugins.bundle.config',
               key: 'dsh-prompt-optimizer',
               locale: NS,
-              inject: (props: LocalizedSlotProps) => ({
+              inject: (props?: LocalizedSlotProps) => ({
                 form: configForms.get('dsh-prompt-optimizer'),
                 // 设置页下拉复用卡片同一条模板清单接口（06-ui §11）。
                 templates: async () => (await fetchTemplates()).templates,
@@ -128,7 +128,12 @@ export function apply(ctx: ClientContext): void {
                 // hook 只能从槽位 props 里取、由 ConfigForm 在渲染期调用；
                 // 新会话没有会话选择时回落到宿主全局默认模型，与服务端
                 // `resolveModelRoute` 同序。
-                useProjection: props.useProjection,
+                //
+                // 宿主的 inject 实参并不保证存在（`plugins.bundle.config` 在
+                // 真实宿主上以无参形式调用），因此必须容错取值：直接读
+                // `props.useProjection` 会让整个设置页槽位抛错，被宿主替换成
+                // `data-slot-error` 占位。
+                useProjection: props?.useProjection,
               }),
             },
             ConfigForm,

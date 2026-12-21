@@ -113,6 +113,17 @@ describe('浏览器端装配', () => {
     assert.deepEqual(inject, ['slots', 'locale', 'configForms'])
   })
 
+  it('inject 在没有实参时也不抛错（真实宿主无参调用）', () => {
+    const client = makeClient()
+    apply(client.ctx)
+    const { options } = configSlot(client)
+    // 真实宿主的 plugins.bundle.config 以无参形式调用 inject：直接读实参属性会
+    // 抛 TypeError，整个设置页槽位被宿主替换成 data-slot-error 占位。
+    const injected = options.inject?.() as { useProjection?: unknown; form?: unknown }
+    assert.equal(injected.useProjection, undefined)
+    assert.ok(injected.form !== undefined)
+  })
+
   it('设置页 inject 把会话投影 hook 透传给 ConfigForm', () => {
     const client = makeClient()
     apply(client.ctx)
