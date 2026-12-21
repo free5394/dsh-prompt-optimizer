@@ -34,7 +34,8 @@ const ALIASES = new Map([['ui-optimize-probe.mjs', 'ui-probe-assert.ts']])
  * - 人眼核对用：截图时对着看，本身不构成判据（`logs`、`cardParent`）。
  *
  * 同一个键在不同探针里待遇不同：配置侧的判定模块判了 `templateOptions` 与
- * `logs`，所以配置探针那边一个都不许登记。
+ * `logs`（后者只认页面异常前缀，口径在配置判定模块里），所以配置
+ * 探针那边一个都不许登记。
  */
 const RECORD_ONLY = new Map([
   [

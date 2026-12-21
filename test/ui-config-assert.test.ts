@@ -14,6 +14,10 @@ function passEvidence(): ConfigEvidence {
   return {
     detailVisible: 1,
     configSection: 1,
+    sectionHtml: '<div class="dsh-po-config"><section class="dsh-po-config">…</section></div>',
+    // 探针主动 abort 模型清单会在控制台留一条 `error: … net::ERR_FAILED`：预期噪声，
+    // 不是页面级异常，判定必须放行（否则每次运行都红）。
+    logs: ['error: Failed to load resource: net::ERR_FAILED', 'warning: [dsh-po] 模型清单加载较慢'],
     sectionText: '配置\n默认模板\n用户模板目录\n输入上限\n流式输出\n指定模型\n推理等级',
     templateTag: 'SELECT',
     templateOptions: ['user-plan', 'user-basic', 'system-basic'],
@@ -422,4 +426,57 @@ test('模型清单降级时没有降级提示 → 失败', () => {
     { ...passEvidence(), degradeText: '配置\n默认模板\n模板清单不可用，直接填写模板 id。' },
     '模型清单',
   )
+})
+
+test('槽位被宿主替换成 data-slot-error 占位 → 只报槽位崩溃一条', () => {
+  const result = evaluateConfigEvidence({
+    ...passEvidence(),
+    // 2026-12-21 真实现场：设置页整块被替换成 `<div data-plugin="" data-slot-error="…">`。
+    sectionHtml: '<div data-plugin="" data-slot-error="plugins.bundle.config"></div>',
+    sectionText: '',
+    logs: ["pageerror: Cannot read properties of undefined (reading 'useProjection')"],
+  })
+  assert.equal(result.ok, false)
+  assert.equal(result.failures.length, 1, '崩溃时只报一条，别让字段级判据复述同一后果')
+  assert.ok(result.failures[0]?.includes('设置页槽位崩溃'))
+  assert.ok(result.failures[0]?.includes('data-slot-error'))
+})
+
+test('配置区文本为空但没打占位标记 → 仍判槽位崩溃', () => {
+  const result = evaluateConfigEvidence({
+    ...passEvidence(),
+    sectionHtml: '<div></div>',
+    sectionText: '',
+  })
+  assert.equal(result.ok, false)
+  assert.equal(result.failures.length, 1)
+  assert.ok(result.failures[0]?.includes('配置区没有可读内容'))
+})
+
+test('配置区 innerText 采集抛错 → 判槽位崩溃', () => {
+  const result = evaluateConfigEvidence({
+    ...passEvidence(),
+    sectionText: 'innerText failed: node is not attached',
+  })
+  assert.equal(result.ok, false)
+  assert.ok(result.failures.some((one) => one.includes('设置页槽位崩溃')))
+})
+
+test('渲染期未捕获异常 → 失败（logs 里的 pageerror）', () => {
+  expectFail(
+    {
+      ...passEvidence(),
+      logs: ["pageerror: Cannot read properties of undefined (reading 'useProjection')"],
+    },
+    '未捕获异常',
+    'useProjection',
+  )
+})
+
+test('控制台的资源加载失败不算未捕获异常 → 仍 PASS', () => {
+  const result = evaluateConfigEvidence({
+    ...passEvidence(),
+    logs: ['error: Failed to load resource: net::ERR_FAILED'],
+  })
+  assert.deepEqual(result, { ok: true, failures: [] })
 })

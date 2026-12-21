@@ -21,12 +21,19 @@ const ZH_DICT = JSON.parse(
 ) as Record<string, string>
 
 /**
- * 只声明判定真正读的字段：探针多写的诊断字段（`sectionHtml`、`logs`）留给人工看，
- * 不进类型——类型里挂着却永不读，就是「采集了不判定」的温床。
+ * 只声明判定真正读的字段：类型里挂着却永不读，就是「采集了不判定」的温床。
+ *
+ * `sectionHtml` 与 `logs` 都进类型并被判定：前者认宿主崩溃占位，后者认页面级
+ * 未捕获异常（2026-12-21 设置页整块崩溃时，唯一的信号就在 `logs` 里，
+ * 当时判据一个都没读它）。
  */
 export interface ConfigEvidence {
   detailVisible?: number
   configSection?: number
+  /** 配置区 `innerHTML` 前 1500 字：用来认宿主的 `data-slot-error` 崩溃占位。 */
+  sectionHtml?: string
+  /** 浏览器控制台与页面异常；`pageerror:` 前缀是未捕获异常，必须为 0。 */
+  logs?: string[]
   sectionText?: string
   templateTag?: string | null
   templateOptions?: string[]
@@ -134,6 +141,44 @@ const FALLBACK_HINT = '模板清单'
 /** 模型清单降级时字段说明里必须出现的字样（`config.modelUnavailable`）。 */
 const MODEL_FALLBACK_HINT = '模型清单'
 
+/**
+ * 宿主把崩溃的槽位替换成占位节点时打的标记（`dsh-client-ui-renderer`
+ * 的 `data-slot-error={slotKey}`）；配置区里出现它，说明整个设置页槽位
+ * 在渲染期抛错，后面每条字段判据都只会复述同一个后果。
+ */
+const SLOT_ERROR_ATTR = 'data-slot-error'
+
+/**
+ * `scripts/browser.mjs` 记页面级未捕获异常时加的前缀（`page.on('pageerror')`）。
+ *
+ * 与控制台的 `error:` 分开认：控制台里的 `error: Failed to load resource:
+ * net::ERR_FAILED` 是探针主动 `route.abort()` 拦掉模型清单造成的，属预期
+ * 噪声；`pageerror:` 才是「渲染期抛错」这一类的现场。
+ */
+const PAGE_ERROR_PREFIX = 'pageerror:'
+
+/**
+ * 认出「设置页槽位整块崩了」，命中时返回那一条失败原因。
+ *
+ * 三个现场信号任一成立即判定崩溃：配置区里出现宿主的 `data-slot-error`
+ * 占位、配置区文本为空、或 `innerText` 采集本身抛错（`innerText failed:`）。
+ */
+function crashMarker(evidence: ConfigEvidence): string | undefined {
+  const html = evidence.sectionHtml ?? ''
+  const text = evidence.sectionText ?? ''
+  const crashed =
+    html.includes(SLOT_ERROR_ATTR) || text === '' || text.startsWith('innerText failed:')
+  if (!crashed) return undefined
+  const detail = html.includes(SLOT_ERROR_ATTR)
+    ? `占位节点 ${SLOT_ERROR_ATTR}`
+    : '配置区没有可读内容'
+  return (
+    `设置页槽位崩溃：配置区只剩 ${detail}` +
+    '（宿主渲染期异常会让整个 plugins.bundle.config 被替换成占位节点；' +
+    '根因看 logs 里的 pageerror，别按缺字段方向排查）'
+  )
+}
+
 /** 判定一次 `ui-config-probe` 的证据是否通过；每失败一项都给出可读原因。 */
 export function evaluateConfigEvidence(evidence: ConfigEvidence): AssertionResult {
   const failures: string[] = []
@@ -143,6 +188,16 @@ export function evaluateConfigEvidence(evidence: ConfigEvidence): AssertionResul
       `插件详情页没有打开：期望 1 个 [data-plugin-detail]，实际 ${String(evidence.detailVisible ?? '未记录')}`,
     )
   }
+
+  // 槽位崩溃是唯一的根因，字段级判据在它面前只会重复同一条后果（2026-12-21
+  // 实测：崩溃时 20 条失败全都指向「字段标签缺失」，没有一条说得出槽位崩了）。
+  // 所以先认占位节点，命中就只报这一条，让读的人直接去看 `logs` 里的异常。
+  const slotError = crashMarker(evidence)
+  if (slotError !== undefined) {
+    failures.push(slotError)
+    return { ok: false, failures }
+  }
+
   if (evidence.configSection !== 1) {
     failures.push(
       `配置区没有渲染：期望 1 个 [data-plugin-config]，实际 ${String(evidence.configSection ?? '未记录')}`,
@@ -155,6 +210,13 @@ export function evaluateConfigEvidence(evidence: ConfigEvidence): AssertionResul
   }
   if (sectionText.includes(REMOVED_COUNTDOWN_LABEL)) {
     failures.push(`设置页仍残留已移除的「${REMOVED_COUNTDOWN_LABEL}」字段（#94 移除倒计时）`)
+  }
+  const pageError = evidence.logs?.find((line) => line.startsWith(PAGE_ERROR_PREFIX))
+  if (pageError !== undefined) {
+    failures.push(
+      `设置页出现未捕获异常：${pageError.slice(PAGE_ERROR_PREFIX.length)}` +
+        '（渲染期抛错会让槽位整块消失，先修这个再谈字段）',
+    )
   }
 
   // §11 允许两条路径：清单可用时是原生下拉，取不到清单时降级文本输入。
