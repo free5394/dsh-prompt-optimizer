@@ -27,13 +27,13 @@
  */
 
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, realpathSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { abort, gitEnv } from './check-lib.mjs'
+import { abort, gitAt, gitEnv } from './check-lib.mjs'
 
 const require = createRequire(import.meta.url)
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -437,9 +437,20 @@ function main() {
     const dir = join(workDir, name)
     const planDir = join(dir, 'docs', 'plans')
     mkdirSync(planDir, { recursive: true })
-    const git = (args) =>
-      spawnSync('git', args, { cwd: dir, encoding: 'utf8', stdio: 'ignore', env: gitEnv() })
+    // 夹具自证落点、失败出声：落错地方就当场抛错，绝不像 2026-12-21 那样静默连写
+    // 五组 seed/plan 到真实分支上。
+    const git = (args) => {
+      const result = spawnSync('git', args, { cwd: dir, encoding: 'utf8', env: gitEnv() })
+      if (result.status !== 0) {
+        throw new Error(`夹具 git ${args.join(' ')} 失败：${result.stderr ?? ''}`)
+      }
+      return result
+    }
     git(['init', '-q'])
+    const top = git(['rev-parse', '--show-toplevel']).stdout.trim()
+    if (realpathSync(top) !== realpathSync(dir)) {
+      throw new Error(`夹具仓库落到了 ${top}，不是 ${dir}——立即中止，禁止继续提交`)
+    }
     git(['config', 'user.email', 'probe@local'])
     git(['config', 'user.name', 'probe'])
     git(['checkout', '-q', '-b', 'main'])
@@ -454,6 +465,41 @@ function main() {
     git(['commit', '-qm', 'plan'])
     return dir
   }
+
+  // 夹具隔离层：钩子里的 GIT_DIR 压过 cwd。用一个诱饵仓库当 GIT_DIR——隔离失效时
+  // 夹具提交会落进诱饵仓库（而不是真实仓库），落点断言当场抛错，这条检查转红。
+  const decoy = join(workDir, 'decoy-repo')
+  mkdirSync(decoy, { recursive: true })
+  gitAt(decoy, ['init', '-q'])
+  gitAt(decoy, ['config', 'user.email', 'probe@local'])
+  gitAt(decoy, ['config', 'user.name', 'probe'])
+  writeFileSync(join(decoy, 'README.md'), 'decoy\n', 'utf8')
+  gitAt(decoy, ['add', '-A'])
+  gitAt(decoy, ['commit', '-qm', 'decoy'])
+  const decoyHead = gitAt(decoy, ['rev-parse', 'HEAD']).stdout.trim()
+  const savedGitDir = process.env.GIT_DIR
+  const savedGitWorkTree = process.env.GIT_WORK_TREE
+  process.env.GIT_DIR = join(decoy, '.git')
+  process.env.GIT_WORK_TREE = decoy
+  let isolated
+  try {
+    isolated = planProbeRoot('plan-gitdir-leak', '# 计划\n\n<!-- risk-probe: none -->\n')
+  } finally {
+    if (savedGitDir === undefined) delete process.env.GIT_DIR
+    else process.env.GIT_DIR = savedGitDir
+    if (savedGitWorkTree === undefined) delete process.env.GIT_WORK_TREE
+    else process.env.GIT_WORK_TREE = savedGitWorkTree
+  }
+  const isolatedTop = gitAt(isolated, ['rev-parse', '--show-toplevel']).stdout.trim()
+  check(
+    '夹具隔离层：带 GIT_DIR 时夹具仍落在自己的临时目录',
+    realpathSync(isolatedTop) === realpathSync(isolated),
+  )
+  check(
+    '夹具隔离层：带 GIT_DIR 时诱饵仓库 HEAD 不变',
+    gitAt(decoy, ['rev-parse', 'HEAD']).stdout.trim() === decoyHead,
+  )
+
   const planNoBlock = planProbeRoot('plan-no-block', '# 计划\n\n没有探针块。\n')
   gate(
     bins.planProbeGate,
