@@ -514,7 +514,11 @@ test('模型清单加载中显示禁用下拉', async () => {
   assert.ok(model !== null && model.tagName === 'SELECT', '加载中应是下拉而不是文本框')
   assert.equal(model.disabled, true)
   assert.equal(model.querySelector('option')?.textContent, '正在加载模型清单…')
-  assert.equal(container.querySelector('#dsh-po-config-reasoningEffort'), null, '加载中不显示等级')
+  // 加载态同样给两个控件：只渲染一个会让表单在加载完成前后跳版（06-ui §7）。
+  const effort = container.querySelector<HTMLSelectElement>('#dsh-po-config-reasoningEffort')
+  assert.ok(effort !== null && effort.tagName === 'SELECT', '加载中等级也应是下拉')
+  assert.equal(effort.disabled, true)
+  assert.equal(effort.querySelector('option')?.textContent, '正在加载模型清单…')
 })
 
 test('模型清单为空时降级文本框并隐藏等级控件', async () => {

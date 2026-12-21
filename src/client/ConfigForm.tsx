@@ -464,13 +464,11 @@ export function ConfigForm(props: ConfigFormProps) {
             const current = String(draft.modelOverride ?? '')
             const effortId = 'dsh-po-config-reasoningEffort'
             const effortHintId = `${effortId}-hint`
-            // 加载中：禁用下拉显示「正在加载模型清单…」，等级控件随清单一起等待。
+            // 加载中：模型与等级两个下拉都渲染并禁用，等级随清单一起等待
+            // （06-ui §11 要求「两个下拉禁用」，只留一个会让格子宽度跳动）。
             if (modelState === 'loading') {
               return (
-                <div
-                  className="dsh-po-config__model-row dsh-po-config__model-row--single"
-                  key={field.key}
-                >
+                <div className="dsh-po-config__model-row" key={field.key}>
                   <FieldShell {...shell} hint={translate('config.model.loading')}>
                     <select
                       className="dsh-po-select"
@@ -478,6 +476,23 @@ export function ConfigForm(props: ConfigFormProps) {
                       value=""
                       disabled
                       aria-describedby={hintId}
+                    >
+                      <option value="">{translate('config.model.loading')}</option>
+                    </select>
+                  </FieldShell>
+                  <FieldShell
+                    field="reasoningEffort"
+                    id={effortId}
+                    label={translate('config.field.reasoningEffort')}
+                    hintId={effortHintId}
+                    hint={translate('config.model.loading')}
+                  >
+                    <select
+                      className="dsh-po-select"
+                      id={effortId}
+                      value=""
+                      disabled
+                      aria-describedby={effortHintId}
                     >
                       <option value="">{translate('config.model.loading')}</option>
                     </select>
