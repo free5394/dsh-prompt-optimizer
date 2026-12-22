@@ -20,6 +20,17 @@ import type { Translate } from '../types.ts'
 /** 宿主设置页路径；缺少模型时从错误卡片跳转到这里。 */
 const SETTINGS_PATH = '/settings'
 
+/**
+ * 浏览器是否支持 `field-sizing: content`（让 textarea 随内容长高）。
+ * 不支持时用 rows 回退：按字符数估算行数，保证结果框有可见高度。
+ */
+const cssSupportsFieldSizing: boolean =
+  typeof CSS !== 'undefined' && typeof CSS.supports === 'function'
+    ? CSS.supports('field-sizing', 'content')
+    : false
+const fallbackRows = (text: string): number =>
+  Math.min(24, Math.max(3, Math.ceil(text.length / 60)))
+
 /** 替换失败 / 取消的提示文案键。 */
 const REPLACE_NOTICE_KEY = {
   changed: 'replace.notWritten',
@@ -59,7 +70,7 @@ export function OptRegion(props: OptRegionProps): ReactNode {
 
   return (
     <div className="dsh-po-compare__result dsh-po-opt-region" data-dsh-po-opt-region="">
-      {/* 区域头复用三区共用的 RegionHead：优化区不可折叠，open 恒置、不给 headProps。 */}
+      {/* 区域头复用三区共用的 RegionHead：优化区不可折叠，传 disclosure={false} 不放箭头。 */}
       <RegionHead
         title={t('result.optimizeRegion')}
         meta={
@@ -70,6 +81,7 @@ export function OptRegion(props: OptRegionProps): ReactNode {
           />
         }
         open
+        disclosure={false}
       />
       {isReady ? (
         <div className="dsh-po-ready" data-dsh-po-empty="">
@@ -122,6 +134,7 @@ export function OptRegion(props: OptRegionProps): ReactNode {
               aria-label={t('result.editLabel')}
               readOnly={locked}
               data-dsh-po-result=""
+              rows={cssSupportsFieldSizing ? undefined : fallbackRows(props.preview)}
               value={props.preview}
               onChange={(event) => props.onEdit(event.target.value)}
               onKeyDown={props.onResultKeyDown}

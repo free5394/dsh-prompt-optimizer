@@ -19,11 +19,20 @@
  *   （`content`、`src` 等）不查，避免把 `url(#mask)` 这类误判成颜色。
  * - 动画：`transition` / `transition-*` / `animation` / `animation-*` 属性，值按逗号分项，
  *   每项里第一个非关键字词（`opacity`、`background`、`color`）必须是淡入淡出或按钮
- *   回显的属性名；`animation` / `animation-name` 只允许关键帧名 `fade`。（`transform`
+ *   回显的属性名；`animation` / `animation-name` 只允许关键帧名 `fade` 与
+ *   `dsh-po-status-fade`。（`transform`
  *   旋转位移不算淡入淡出，2026-12 评审已就此判过一次规格外。）时长取最大那一段，
  *   > 150 ms 报。`transition-duration` 这类只查值的长写跳过属性名检查。
  * - 含 `${...}` 的行由拼接决定，静态判不了，逐行跳过并计数，不让一行插值废掉整份检查。
  * - 找不到 `const STYLES = \`` 锚点时直接报错——那是检查已经断开，不能当成放行。
+ *
+ * 已知特性（2026-12-23 记）：浏览器会把 `0.5px` 发丝描边按设备像素取整——Chromium 下
+ * `getComputedStyle(...).borderTopWidth` 对声明 0.5px 的元素常返回 `1px`，真实宿主探针
+ * 曾因此把新加的设置卡断言假红（修复 `fb1bb58` / `e233409`：探针回读样式表声明值
+ * `declaredBorder`，断言接受「计算 1px 但声明 0.5px」）。
+ * 本门禁只查 STYLES 里的声明文本，不受取整影响；但任何「边框宽度 == 0.5px」的探针断言
+ * 必须同时读声明值与计算值，不能只读 `getComputedStyle`。之后若有人看到 1px 就改回
+ * 1px 声明来凑断言，会把发丝描边改粗——这里记一笔防止踩。
  *
  * 第四条约束（2026-12-13 补）：§8 给 `height` 过渡开了例外，同一句里也要求
  * `prefers-reduced-motion: reduce` 下不加过渡。例外条款写在规格里、守卫却没跟上，
@@ -59,7 +68,7 @@ const COLOR_PROPERTIES =
 const ANIMATED_PROPERTIES = ['opacity', 'background', 'border-color', 'color', 'height']
 
 /** `animation` 只允许淡入淡出。 */
-const ANIMATION_NAMES = ['fade']
+const ANIMATION_NAMES = ['fade', 'dsh-po-status-fade']
 
 /**
  * 简写里除属性名外的关键字：缓动、迭代方向、填充模式与播放状态。

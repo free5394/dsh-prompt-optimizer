@@ -1319,6 +1319,11 @@ function main() {
     '| --- | --- |',
   ])
   check('规格表格检查拦下「空行后只剩表头与分隔行」', rejects(/只隔空行就接了/, tableTail))
+  const tableShape = writeSpecTable('button-shape', [
+    '| `DONE` | body | 切换 | 「优化」（次按钮）；「继续优化」为主按钮 | 可用 |',
+    '| 底部运行栏 | 底部按钮区右主按钮「优化」，高 56 px |',
+  ])
+  check('规格表格检查拦下「同按钮主次矛盾」', rejects(/同一按钮标为次按钮矛盾/, tableShape))
 
   // 空行之后只隔一个表意味着「换了语境」，不报；中间夹正文也一样。
   const tableProse = writeSpecTable('prose-between', [

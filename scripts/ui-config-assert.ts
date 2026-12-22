@@ -40,6 +40,16 @@ export interface ConfigEvidence {
   minAcceptedValue?: string
   savedMessage?: string[]
   maxInputAfterSave?: string
+  configCard?: number
+  configFieldHeights?: number[]
+  /** 各设置字段的几何（left / width）：单列时逐项相等，两列时不等。 */
+  configFieldRects?: { readonly left: number; readonly width: number }[]
+  configControlStyle?: {
+    borderTopWidth?: string
+    declaredBorder?: string
+    borderRadius?: string
+  } | null
+  configFocusRing?: { width?: string; style?: string } | null
 }
 
 /** 数字字段的键，与卡片与设置页共用同一份草稿键名（§11）。 */
@@ -82,6 +92,24 @@ const MIN_ACCEPTED_VALUE = '1000'
  * 这里只认这个公共片段，改文案不至于把合法降级判红。
  */
 const FALLBACK_HINT = '模板清单'
+
+/** 设置页控件统一高度（px，§11 / DESIGN.md：34px 控件、36px 保存按钮）。 */
+const CONTROL_HEIGHT = '34px'
+
+/** 控件描边与圆角的期望（§11：0.5px border-l4、radius 12）。 */
+const CONTROL_BORDER_WIDTH = '0.5px'
+/** 计算值在 Chromium 里把 0.5px 发丝描边报成 1px；计算值命中这两者时，以样式表声明值为准。 */
+const CRISP_BORDER_COMPUTED = ['0.5px', '1px']
+const CONTROL_RADIUS = '12px'
+
+/** 焦点环宽度下限（px）：2px 业务色环，offset 2px。 */
+const FOCUS_RING_MIN_WIDTH = 2
+
+/** 字符串形式的像素值转数字，取不到时返回 0。 */
+function px(value: string | undefined): number {
+  const parsed = Number.parseFloat(value ?? '')
+  return Number.isFinite(parsed) ? parsed : 0
+}
 
 /** 判定一次 `ui-config-probe` 的证据是否通过；每失败一项都给出可读原因。 */
 export function evaluateConfigEvidence(evidence: ConfigEvidence): AssertionResult {
@@ -268,6 +296,56 @@ export function evaluateConfigEvidence(evidence: ConfigEvidence): AssertionResul
   if (evidence.maxInputAfterSave !== SAVED_MAX_INPUT) {
     failures.push(
       `保存后输入上限未回写：期望 ${SAVED_MAX_INPUT}，实际 ${String(evidence.maxInputAfterSave ?? '未记录')}`,
+    )
+  }
+
+  // 设置卡：单列排布、控件 34px 高、0.5px 边框、12px 圆角、焦点环 2px 业务色（§11 / DESIGN.md）。
+  if (evidence.configCard !== 1) {
+    failures.push(
+      `设置页应有一个设置卡容器：期望 1 个 [data-dsh-po-config-card]，实际 ${String(
+        evidence.configCard ?? '未记录',
+      )}`,
+    )
+  }
+  const fieldRects = evidence.configFieldRects ?? []
+  const [firstRect] = fieldRects
+  const singleColumn =
+    firstRect !== undefined &&
+    fieldRects.every((rect) => rect.left === firstRect.left && rect.width === firstRect.width)
+  if (!singleColumn) {
+    const seen = fieldRects.map((rect) => `left=${rect.left}, width=${rect.width}`).join('；')
+    failures.push(`设置页应为单列排布：各字段 left/width 应一致，实际 ${seen || '未记录'}`)
+  }
+  const heights = evidence.configFieldHeights ?? []
+  if (heights.length === 0 || heights.some((height) => height !== px(CONTROL_HEIGHT))) {
+    failures.push(`设置页控件高度应为 ${CONTROL_HEIGHT}：实际 ${heights.join('、') || '未记录'}`)
+  }
+  const controlStyle = evidence.configControlStyle
+  const computedBorder = controlStyle?.borderTopWidth ?? ''
+  const borderOk =
+    computedBorder === CONTROL_BORDER_WIDTH ||
+    (CRISP_BORDER_COMPUTED.includes(computedBorder) &&
+      controlStyle?.declaredBorder === CONTROL_BORDER_WIDTH)
+  if (!borderOk) {
+    const detail =
+      computedBorder === ''
+        ? '未记录'
+        : `${computedBorder}（声明值 ${controlStyle?.declaredBorder || '未记录'}）`
+    failures.push(`设置页控件边框应为 ${CONTROL_BORDER_WIDTH}：实际 ${detail}`)
+  }
+  if (controlStyle?.borderRadius !== CONTROL_RADIUS) {
+    failures.push(
+      `设置页控件圆角应为 ${CONTROL_RADIUS}：实际 ${String(
+        controlStyle?.borderRadius ?? '未记录',
+      )}`,
+    )
+  }
+  const focus = evidence.configFocusRing
+  if (px(focus?.width) < FOCUS_RING_MIN_WIDTH || focus?.style !== 'solid') {
+    failures.push(
+      `设置页焦点环应为 ≥${FOCUS_RING_MIN_WIDTH}px 实线：实际 ${String(
+        focus?.width ?? '未记录',
+      )} ${String(focus?.style ?? '未记录')}`,
     )
   }
 

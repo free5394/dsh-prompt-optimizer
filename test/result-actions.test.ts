@@ -49,7 +49,6 @@ function options(overrides: Partial<Parameters<typeof createResultActions>[1]> =
     isFlashing: () => false,
     writeBack: () => true,
     canReplace: true,
-    copyVariant: 'secondary' as const,
     ...LABELS,
     ...overrides,
   }
@@ -64,20 +63,23 @@ describe('createResultActions', () => {
     )
     assert.deepEqual(
       actions.map((action) => action.variant),
-      ['secondary', 'primary'],
+      ['secondary', 'secondary'],
+      '复制与替换都是次按钮，主按钮留给「继续优化」',
+    )
+    assert.deepEqual(
+      actions.map((action) => action.variant).filter((variant) => variant === 'primary'),
+      [],
+      '结果动作行里没有主按钮',
     )
   })
 
-  it('不支持写回时只有复制，且接任主按钮', () => {
-    const actions = createResultActions(
-      '结果',
-      options({ canReplace: false, copyVariant: 'primary' }),
-    )
+  it('不支持写回时只有复制，且仍是次按钮', () => {
+    const actions = createResultActions('结果', options({ canReplace: false }))
     assert.deepEqual(
       actions.map((action) => action.kind),
       ['copy'],
     )
-    assert.equal(actions[0]?.variant, 'primary')
+    assert.equal(actions[0]?.variant, 'secondary')
   })
 
   it('回显 id 命中时显示已复制 / 已替换', () => {

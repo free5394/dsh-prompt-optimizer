@@ -22,8 +22,6 @@ export interface ResultActionOptions {
   readonly replaceFlashId?: string
   /** 宿主没有写回能力时不出现在动作组里。 */
   readonly canReplace: boolean
-  /** 复制按钮的层级：宿主没有写回能力时复制接任主按钮。 */
-  readonly copyVariant: ResultAction['variant']
   readonly copiedLabel: string
   readonly copyLabel: string
   readonly replacedLabel: string
@@ -47,7 +45,7 @@ export function createResultActions(
     {
       kind: 'copy',
       label: flashing(options.copyFlashId) ? options.copiedLabel : options.copyLabel,
-      variant: options.copyVariant,
+      variant: 'secondary',
       onClick: () => {
         if (text === undefined) return
         void copyToClipboard(text)?.then(
@@ -64,7 +62,7 @@ export function createResultActions(
     actions.push({
       kind: 'replace',
       label: flashing(options.replaceFlashId) ? options.replacedLabel : options.replaceLabel,
-      variant: 'primary',
+      variant: 'secondary',
       onClick: () => {
         if (text === undefined) return
         if (!options.writeBack(text)) return

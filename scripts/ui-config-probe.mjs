@@ -116,6 +116,78 @@ try {
     evidence.streamFieldCount = await section.locator('#dsh-po-config-stream').count()
     evidence.toggleFieldCount = await section.locator('input[type="checkbox"]').count()
     await page.screenshot({ path: resolve(outDir, 'plugin-config.png'), fullPage: true })
+    // 设置卡视觉：单列排布、控件 34px 高、0.5px 边框、圆角 12px（§11 / DESIGN.md）。
+    const firstField = section.locator('[data-dsh-po-config-field]').first()
+    const card = section.locator('[data-dsh-po-config-card]').first()
+    evidence.configCard = await card.count()
+    evidence.configFieldHeights = await firstField
+      .locator('input, select')
+      .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)))
+      .catch(() => [])
+    // 单列判定走几何：每个字段的 left / width 全相等（flex 容器的 gridTemplateColumns 恒为 none，判不出）。
+    evidence.configFieldRects = await section
+      .locator('[data-dsh-po-config-field]')
+      .evaluateAll((els) =>
+        els.map((el) => {
+          const rect = el.getBoundingClientRect()
+          return { left: Math.round(rect.left), width: Math.round(rect.width) }
+        }),
+      )
+      .catch(() => [])
+    // Chromium 把 0.5px 发丝描边的计算值报为 1px；要区分「0.5px 代码」与「真 1px 代码」，
+    // 只能回看样式表规则本身声明的宽度（06-ui §8 / DESIGN.md）。这段必须写在 evaluate 回调内部，
+    // 不能在 Node 侧定义后引用（回调会被序列化到页面里执行）。
+    // Chromium 把 0.5px 发丝描边的计算值报为 1px；要区分「0.5px 代码」与「真 1px 代码」，
+    // 回读插件自己注入的 <style> 文本，找命中选择器的声明（06-ui §8 / DESIGN.md）。
+    // 不遍历 document.styleSheets：JS-injected <style> 的 cssRules 在部分构造下不可读。
+    evidence.configControlStyle = await firstField
+      .locator('input, select')
+      .evaluateAll((els) => {
+        if (els.length === 0) return null
+        const el = els[0]
+        const style = getComputedStyle(el)
+        const pluginStyle = document.getElementById('dsh-prompt-optimizer-styles')
+        const cssText = pluginStyle ? pluginStyle.textContent || '' : ''
+        let declaredBorder = ''
+        if (cssText) {
+          const ruleRe = /([^{}]+)\{([^{}]*)\}/g
+          let match
+          while ((match = ruleRe.exec(cssText)) !== null) {
+            const selector = match[1].trim()
+            const body = match[2]
+            if (!selector || selector.startsWith('@')) continue
+            try {
+              if (!el.matches(selector)) continue
+            } catch {
+              continue
+            }
+            const border = /border(?:-top)?\s*:\s*(\d*\.?\d+)px/.exec(body)
+            if (border) declaredBorder = `${border[1]}px`
+          }
+        }
+        return {
+          borderTopWidth: style.borderTopWidth,
+          declaredBorder,
+          borderRadius: style.borderRadius,
+        }
+      })
+      .catch(() => null)
+    await firstField.locator('input, select').first().focus()
+    evidence.configFocusRing = await firstField
+      .locator('input, select')
+      .first()
+      .evaluate((el) => {
+        const style = getComputedStyle(el)
+        return { width: style.outlineWidth, style: style.outlineStyle }
+      })
+      .catch(() => null)
+    await page.keyboard.press('Escape')
+    await section
+      .locator('[data-dsh-po-config-field]')
+      .first()
+      .locator('input, select')
+      .first()
+      .blur()
 
     evidence.numberFields = await collectNumberFields(section)
 
@@ -126,7 +198,9 @@ try {
       await maxInput.fill('200001')
       await section.locator('[data-dsh-po-config-save]').click()
       await page.waitForTimeout(400)
-      evidence.invalidMessage = await section.locator('[role="status"]').allInnerTexts()
+      evidence.invalidMessage = await section
+        .locator('[role="alert"], [role="status"]')
+        .allInnerTexts()
 
       await maxInput.fill('1000')
       await section.locator('[data-dsh-po-config-save]').click()

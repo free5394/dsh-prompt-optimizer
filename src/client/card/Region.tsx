@@ -54,6 +54,11 @@ export interface RegionHeadProps {
   readonly meta?: ReactNode
   /** 是否处在展开态：决定箭头朝向（`data-open`）。 */
   readonly open: boolean
+  /**
+   * 是否渲染折叠箭头。可折叠区（原文/历史）为 true；不可折叠的优化区传 false——
+   * 静态区头没有折叠语义，不放箭头（06-ui §4，计划 C3）。
+   */
+  readonly disclosure?: boolean
 }
 
 /**
@@ -65,17 +70,32 @@ export interface RegionHeadProps {
  * 优化区不可折叠、也不被锁，没有任何 `aria-disabled`。
  */
 export function RegionHead(props: RegionHeadProps): ReactNode {
-  const { title, meta, open } = props
+  const { title, meta, open, disclosure = true } = props
   return (
     <div className="dsh-po-region-head" data-dsh-po-region-head="">
-      <span
-        className="dsh-po-region-arrow"
-        data-dsh-po-region-arrow=""
-        aria-hidden="true"
-        {...(open ? { 'data-open': '' } : {})}
-      >
-        ▸
-      </span>
+      {disclosure ? (
+        <span
+          className="dsh-po-region-arrow"
+          data-dsh-po-region-arrow=""
+          aria-hidden="true"
+          {...(open ? { 'data-open': '' } : {})}
+        >
+          <svg
+            className="dsh-po-region-chevron"
+            data-dsh-po-region-chevron=""
+            width="16"
+            height="16"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M6 3.5 10.5 8 6 12.5" />
+          </svg>
+        </span>
+      ) : null}
       <span className="dsh-po-region-title" data-dsh-po-region-title="">
         {title}
       </span>

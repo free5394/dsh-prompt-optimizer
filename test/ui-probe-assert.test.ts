@@ -39,9 +39,9 @@ function regionHead(region: string, title: string): RegionHeadStyle {
     color: 'rgb(31, 35, 41)',
     headGap: '8px',
     headMarginBottom: '4px',
-    arrowFontSize: '11px',
-    arrowColor: 'rgb(132, 138, 148)',
-    arrowGap: '8px',
+    arrowFontSize: region === 'optimize' ? '' : '16px',
+    arrowColor: region === 'optimize' ? '' : 'rgb(132, 138, 148)',
+    arrowGap: region === 'optimize' ? '' : '8px',
     metaFontSize: '12px',
     metaColor: 'rgb(132, 138, 148)',
   }
@@ -59,7 +59,7 @@ function regionBody(region: string): RegionBodyStyle {
     color: 'rgb(31, 35, 41)',
     backgroundColor: 'rgb(255, 255, 255)',
     borderTopWidth: '0.5px',
-    borderTopColor: editable ? 'rgb(65, 118, 230)' : 'rgb(228, 231, 236)',
+    borderTopColor: editable ? 'rgba(0, 0, 0, 0.1)' : 'rgb(228, 231, 236)',
     borderRadius: '8px',
     paddingTop: '11px',
     paddingRight: '12px',
@@ -67,7 +67,7 @@ function regionBody(region: string): RegionBodyStyle {
     paddingLeft: '12px',
     marginTop: '6px',
     whiteSpace: 'pre-wrap',
-    overflowWrap: editable ? 'break-word' : 'anywhere',
+    overflowWrap: 'anywhere',
     minHeight: editable ? 'auto' : '0px',
   }
 }
@@ -108,12 +108,21 @@ function passEvidence(): OptimizeEvidence {
         regionHead('history', '历史优化'),
       ],
       bodies: [regionBody('original'), regionBody('optimize'), regionBody('history')],
-      tokens: { labelPrimary: 'rgb(31, 35, 41)', labelTertiary: 'rgb(132, 138, 148)' },
+      tokens: {
+        labelPrimary: 'rgb(31, 35, 41)',
+        labelTertiary: 'rgb(132, 138, 148)',
+        borderL1: 'rgb(228, 231, 236)',
+        borderL2: 'rgba(0, 0, 0, 0.1)',
+      },
       scrollbarGutter: 'stable',
     },
     doneText: '改写后的提示词全文',
     actions: ['复制', '替换', '继续优化'],
     footerButtons: ['优化'],
+    primaryButtons: ['继续优化'],
+    donePrimaryButtons: ['继续优化'],
+    readyPrimaryButtons: ['开始优化'],
+    errorPrimaryButtons: ['开始优化'],
     originalCollapsed: true,
     originalReadonly: true,
     doneEditable: true,
@@ -157,11 +166,12 @@ function passEvidence(): OptimizeEvidence {
     emptyToastText: '请在输入内容之后重试',
     running: {
       title: '优化工作区',
+      primaryButtons: [],
       original: { open: false, locked: true, arrow: 'none' },
       optimize: {
         open: true,
         locked: false,
-        arrow: 'matrix(0, 1, -1, 0, 0, 0)',
+        arrow: '',
         isDetails: false,
         arrowHidden: true,
         headerInteractive: false,
@@ -180,7 +190,7 @@ function passEvidence(): OptimizeEvidence {
       optimizeExpanded: {
         open: true,
         locked: false,
-        arrow: 'matrix(0, 1, -1, 0, 0, 0)',
+        arrow: '',
         isDetails: false,
         arrowHidden: true,
         headerInteractive: false,
@@ -188,7 +198,7 @@ function passEvidence(): OptimizeEvidence {
       optimizeAfterClick: {
         open: true,
         locked: false,
-        arrow: 'matrix(0, 1, -1, 0, 0, 0)',
+        arrow: '',
         isDetails: false,
         arrowHidden: true,
         headerInteractive: false,
@@ -374,15 +384,15 @@ test('区域标题字号或字重不统一 → 失败', () => {
   )
 })
 
-test('区域箭头字号不是 11px → 失败', () => {
+test('区域箭头尺寸不是 16px → 失败', () => {
   expectFail(
     withRegionLayout({
       headers: mapHeaders((header) => ({
         ...header,
-        arrowFontSize: header.region === 'original' ? '12px' : header.arrowFontSize,
+        arrowFontSize: header.region === 'original' ? '20px' : header.arrowFontSize,
       })),
     }),
-    '箭头字号应为 11px',
+    '折叠区箭头字号应为 16px',
   )
 })
 
@@ -517,14 +527,47 @@ test('结果编辑框边框色与只读正文撞值 → 失败（反向断言不
   )
 })
 
-test('结果编辑框换行策略退化成只读正文的 anywhere → 失败', () => {
+test('三区正文换行策略均为 anywhere → 通过（06 §8：只读与编辑正文统一 overflow-wrap）', () => {
+  const result = evaluateOptimizeEvidence(
+    withRegionLayout({
+      bodies: mapBodies((body) => ({ ...body, overflowWrap: 'anywhere' })),
+    }),
+  )
+  assert.deepEqual(result, { ok: true, failures: [] })
+})
+
+test('READY 相位主按钮不是「开始优化」→ 失败', () => {
+  expectFail({ ...passEvidence(), readyPrimaryButtons: ['优化'] }, 'READY 卡片内应只有一个主按钮')
+})
+
+test('READY 相位出现两个主按钮 → 失败', () => {
+  expectFail(
+    { ...passEvidence(), readyPrimaryButtons: ['开始优化', '优化'] },
+    'READY 卡片内应只有一个主按钮',
+  )
+})
+
+test('ERROR 相位主按钮不是「开始优化」→ 失败', () => {
+  expectFail({ ...passEvidence(), errorPrimaryButtons: ['重试'] }, 'ERROR 卡片内应只有一个主按钮')
+})
+
+test('编辑框 overflow-wrap 单独退成 break-word → 失败（绝对值断言）', () => {
   expectFail(
     withRegionLayout({
       bodies: mapBodies((body) =>
-        body.region === 'optimize' ? { ...body, overflowWrap: 'anywhere' } : body,
+        body.region === 'optimize' ? { ...body, overflowWrap: 'break-word' } : body,
       ),
     }),
-    '结果编辑框 overflowWrap 不应与只读正文同',
+    'optimize 正文 overflow-wrap 应为 anywhere',
+  )
+})
+
+test('三区一起退成 break-word → 失败（互等挡不住，绝对值挡住）', () => {
+  expectFail(
+    withRegionLayout({
+      bodies: mapBodies((body) => ({ ...body, overflowWrap: 'break-word' })),
+    }),
+    '正文 overflow-wrap 应为 anywhere',
   )
 })
 
@@ -734,7 +777,7 @@ test('运行期优化区区域头可交互 → 失败', () => {
   )
 })
 
-test('运行期优化区静态箭头未隐藏 → 失败', () => {
+test('运行期优化区出现折叠箭头 → 失败', () => {
   expectFail(
     withRunning({
       optimize: {
@@ -746,7 +789,7 @@ test('运行期优化区静态箭头未隐藏 → 失败', () => {
         headerInteractive: false,
       },
     }),
-    'aria-hidden',
+    '运行期优化区不应渲染折叠箭头',
   )
 })
 
@@ -838,7 +881,7 @@ test('DONE 历史区未默认折叠 → 失败', () => {
   )
 })
 
-test('DONE 点击优化区区域头后箭头改变 → 失败', () => {
+test('DONE 优化区出现折叠箭头 → 失败', () => {
   expectFail(
     withRegions({
       optimizeAfterClick: {
@@ -850,7 +893,7 @@ test('DONE 点击优化区区域头后箭头改变 → 失败', () => {
         headerInteractive: false,
       },
     }),
-    '不应改变静态箭头朝向',
+    '不应改变箭头样式',
   )
 })
 

@@ -34,6 +34,15 @@ function passEvidence(): ConfigEvidence {
     degradeSection: 1,
     degradeTag: 'INPUT',
     degradeText: '配置\n默认模板\n模板清单不可用，直接填写模板 id。',
+    configCard: 1,
+    configFieldRects: [
+      { left: 24, width: 560 },
+      { left: 24, width: 560 },
+      { left: 24, width: 560 },
+    ],
+    configFieldHeights: [34, 34, 34],
+    configControlStyle: { borderTopWidth: '0.5px', borderRadius: '12px' },
+    configFocusRing: { width: '2px', style: 'solid' },
   }
 }
 
@@ -243,4 +252,94 @@ test('下限 1000 被误判为越界 → 失败', () => {
 
 test('下限保存后没有回写 1000 → 失败', () => {
   expectFail({ ...passEvidence(), minAcceptedValue: '20000' }, '下限')
+})
+
+test('设置卡缺容器 → 失败', () => {
+  expectFail({ ...passEvidence(), configCard: 0 }, '设置卡容器')
+})
+
+test('设置页排成两列（字段几何不同）→ 失败', () => {
+  expectFail(
+    {
+      ...passEvidence(),
+      configFieldRects: [
+        { left: 24, width: 260 },
+        { left: 320, width: 260 },
+        { left: 24, width: 560 },
+      ],
+    },
+    '单列排布',
+  )
+})
+
+test('字段几何宽度不一致 → 失败（只判 left 会被同左缘不等宽放过）', () => {
+  expectFail(
+    {
+      ...passEvidence(),
+      configFieldRects: [
+        { left: 24, width: 260 },
+        { left: 24, width: 560 },
+        { left: 24, width: 560 },
+      ],
+    },
+    '单列排布',
+  )
+})
+
+test('缺少字段几何证据 → 失败', () => {
+  expectFail({ ...passEvidence(), configFieldRects: undefined }, '单列排布')
+})
+
+test('控件高度不是 34px → 失败', () => {
+  expectFail({ ...passEvidence(), configFieldHeights: [30, 34, 34] }, '控件高度')
+})
+
+test('控件边框计算值报 1px 且声明值也为 1px → 失败（真 1px 代码拦得住）', () => {
+  expectFail(
+    {
+      ...passEvidence(),
+      configControlStyle: {
+        borderTopWidth: '1px',
+        declaredBorder: '1px',
+        borderRadius: '12px',
+      },
+    },
+    '控件边框',
+  )
+})
+
+test('Chromium 把 0.5px 报成 1px 但样式表声明 0.5px → 通过', () => {
+  const result = evaluateConfigEvidence({
+    ...passEvidence(),
+    configControlStyle: {
+      borderTopWidth: '1px',
+      declaredBorder: '0.5px',
+      borderRadius: '12px',
+    },
+  })
+  assert.deepEqual(result, { ok: true, failures: [] })
+})
+
+test('计算值 1px 却缺声明值 → 失败', () => {
+  expectFail(
+    {
+      ...passEvidence(),
+      configControlStyle: { borderTopWidth: '1px', borderRadius: '12px' },
+    },
+    '控件边框',
+  )
+})
+
+test('控件圆角不是 12px → 失败', () => {
+  expectFail(
+    {
+      ...passEvidence(),
+      configControlStyle: { borderTopWidth: '0.5px', borderRadius: '6px' },
+    },
+    '控件圆角',
+  )
+})
+
+test('焦点环不足 2px → 失败', () => {
+  expectFail({ ...passEvidence(), configFocusRing: { width: '1px', style: 'solid' } }, '焦点环')
 })
