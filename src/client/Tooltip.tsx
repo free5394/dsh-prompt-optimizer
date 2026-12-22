@@ -39,7 +39,13 @@ export function Tooltip({ label, anchor, visible, id }: TooltipProps) {
     }
     const update = (): void => {
       const rect = anchor.getBoundingClientRect()
-      setPosition({ left: Math.round(rect.left), top: Math.round(rect.top - ANCHOR_GAP) })
+      const bubble = bubbleRef.current
+      const width = bubble === null ? 0 : bubble.offsetWidth
+      const maxLeft = Math.max(VIEWPORT_MARGIN, window.innerWidth - VIEWPORT_MARGIN - width)
+      setPosition({
+        left: Math.round(Math.max(VIEWPORT_MARGIN, Math.min(rect.left, maxLeft))),
+        top: Math.round(rect.top - ANCHOR_GAP),
+      })
     }
     update()
     window.addEventListener('resize', update)
@@ -50,7 +56,7 @@ export function Tooltip({ label, anchor, visible, id }: TooltipProps) {
     }
   }, [anchor, visible])
 
-  // 浮层渲染后按自身宽度把左缘夹进视口；宽度变化（换行/字号）时也重算。
+  // 浮层自身宽度变化（换行/字号）时重算左缘；滚动不重建观察器。
   useEffect(() => {
     const bubble = bubbleRef.current
     if (bubble === null || position === null) return
@@ -62,7 +68,6 @@ export function Tooltip({ label, anchor, visible, id }: TooltipProps) {
       const clamped = Math.round(Math.max(VIEWPORT_MARGIN, Math.min(position.left, maxLeft)))
       if (clamped !== position.left) setPosition({ left: clamped, top: position.top })
     }
-    clamp()
     if (typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(clamp)
     observer.observe(bubble)

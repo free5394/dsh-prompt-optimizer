@@ -630,7 +630,7 @@ export const STYLES = `
   padding: 0 14px;
   border-color: transparent;
   border-radius: var(--dsw-radius-md, 12px);
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-bg-layer-3);
   color: var(--dsw-alias-label-primary);
   font-size: 14px;
   line-height: 22px;
