@@ -105,7 +105,7 @@
 | Client 组件渲染异常         | React Error Boundary 捕获，卡片位置显示一行 `error.boundary` 文案（`06-ui.md` §7），slot 其余内容正常（NFR-08、FR-29）                                                                                                      |
 | `GET /templates` 失败       | 卡片进入 `ERROR`，底部为「开始优化」；可换模板后重发；不阻塞输入框使用                                                                                                                                                      |
 | `POST /optimize` 返回非 SSE | 按 JSON 错误体解析；无 JSON 时按网络错误处理                                                                                                                                                                                |
-| SSE 不被中间层支持          | 客户端可请求 `stream=false` 降级为一次性 JSON。**本期不实现「失败后自动重试一次非流式」**：流式失败即按错误码上报，由用户手动重试                                                                                           |
+| SSE 不被中间层支持          | 界面始终请求流式；API 调用方可传 `stream=false` 降级为一次性 JSON，客户端按响应 `content-type` 处理。**本期不实现「失败后自动重试一次非流式」**：流式失败即按错误码上报，由用户手动重试                                     |
 | `setDraft` 不可用           | 隐藏「替换」，保留「复制」+ 手动粘贴提示（OQ-04 退路）                                                                                                                                                                      |
 | 宿主鉴权能力不可用          | **fail-closed，不降级**：宿主 WebServer 在准入阶段回 `503`（`authentication unavailable`）；插件 handler 不再自检、不产出统一错误体。本期不实现同源 `Origin`/`Referer` 退化链，也不切换为「禁用 HTTP 路由、只保留工具入口」 |
 | 用户模板全部损坏            | 使用内置 7 个模板，`errors[]` 在设置页与卡片内提示                                                                                                                                                                          |

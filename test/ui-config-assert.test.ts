@@ -14,10 +14,12 @@ function passEvidence(): ConfigEvidence {
   return {
     detailVisible: 1,
     configSection: 1,
-    sectionText: '配置\n默认模板\n用户模板目录\n输入上限\n流式输出',
-    configFieldCount: 4,
-    configFieldLabels: ['默认模板', '用户模板目录', '输入上限', '流式输出'],
+    sectionText: '配置\n默认模板\n用户模板目录\n输入上限',
+    configFieldCount: 3,
+    configFieldLabels: ['默认模板', '用户模板目录', '输入上限'],
     modelFieldCount: 0,
+    streamFieldCount: 0,
+    toggleFieldCount: 0,
     templateTag: 'SELECT',
     templateOptions: ['user-plan', 'user-basic', 'system-basic'],
     templateGroups: ['用户提示词', '系统提示词'],
@@ -138,9 +140,9 @@ test('设置页缺少字段标签 → 失败', () => {
   expectFail(
     {
       ...passEvidence(),
-      sectionText: '配置\n默认模板\n用户模板目录\n输入上限',
+      sectionText: '配置\n默认模板\n用户模板目录',
     },
-    '流式输出',
+    '输入上限',
   )
 })
 
@@ -148,21 +150,31 @@ test('设置页仍显示指定模型 → 失败', () => {
   expectFail(
     {
       ...passEvidence(),
-      sectionText: '配置\n默认模板\n用户模板目录\n输入上限\n流式输出\n指定模型',
+      sectionText: '配置\n默认模板\n用户模板目录\n输入上限\n指定模型',
     },
     '指定模型',
   )
 })
 
-test('设置页字段数不是 4 → 失败', () => {
-  expectFail({ ...passEvidence(), configFieldCount: 5 }, '配置字段数')
+test('设置页仍显示流式输出 → 失败', () => {
+  expectFail(
+    {
+      ...passEvidence(),
+      sectionText: '配置\n默认模板\n用户模板目录\n输入上限\n流式输出',
+    },
+    '流式输出',
+  )
+})
+
+test('设置页字段数不是 3 → 失败', () => {
+  expectFail({ ...passEvidence(), configFieldCount: 4 }, '配置字段数')
 })
 
 test('设置页配置字段顺序不对 → 失败', () => {
   expectFail(
     {
       ...passEvidence(),
-      configFieldLabels: ['用户模板目录', '默认模板', '输入上限', '流式输出'],
+      configFieldLabels: ['用户模板目录', '默认模板', '输入上限'],
     },
     '顺序',
   )
@@ -172,11 +184,19 @@ test('设置页仍存在 #dsh-po-config-modelOverride → 失败', () => {
   expectFail({ ...passEvidence(), modelFieldCount: 1 }, '#dsh-po-config-modelOverride')
 })
 
+test('设置页仍存在 #dsh-po-config-stream → 失败', () => {
+  expectFail({ ...passEvidence(), streamFieldCount: 1 }, '#dsh-po-config-stream')
+})
+
+test('设置页仍存在开关形态字段 → 失败', () => {
+  expectFail({ ...passEvidence(), toggleFieldCount: 1 }, '开关形态字段（复选框）')
+})
+
 test('设置页残留倒计时字段 → 失败', () => {
   expectFail(
     {
       ...passEvidence(),
-      sectionText: '配置\n默认模板\n用户模板目录\n输入上限\n倒计时秒数\n流式输出',
+      sectionText: '配置\n默认模板\n用户模板目录\n输入上限\n倒计时秒数',
     },
     '倒计时秒数',
   )
@@ -193,8 +213,7 @@ test('清单不可用时降级文本输入且降级说明可见 → PASS', () =>
     templateTag: 'INPUT',
     templateOptions: [],
     templateGroups: [],
-    sectionText:
-      '配置\n默认模板\n用户模板目录\n输入上限\n流式输出\n模板清单不可用，直接填写模板 id。',
+    sectionText: '配置\n默认模板\n用户模板目录\n输入上限\n模板清单不可用，直接填写模板 id。',
   })
   assert.deepEqual(result, { ok: true, failures: [] })
 })

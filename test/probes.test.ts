@@ -51,13 +51,12 @@ describe('draftsMatch', () => {
 })
 
 describe('CONFIG_DEFAULTS', () => {
-  it('四项默认值与规格一致', () => {
-    assert.deepEqual(CONFIG_KEYS, ['defaultTemplateId', 'templateDir', 'maxInputChars', 'stream'])
+  it('三项默认值与规格一致', () => {
+    assert.deepEqual(CONFIG_KEYS, ['defaultTemplateId', 'templateDir', 'maxInputChars'])
     assert.deepEqual(CONFIG_DEFAULTS, {
       defaultTemplateId: 'user-basic',
       templateDir: '~/.dsh/prompt-optimizer/templates',
       maxInputChars: 20_000,
-      stream: true,
     })
   })
 })

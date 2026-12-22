@@ -222,7 +222,6 @@ function EntryButtonView({
             initialRev={snapshot.rev}
             initialTemplateId={runtime.defaultTemplateId}
             maxInputChars={runtime.maxInputChars}
-            streaming={runtime.stream}
             onClose={() => setSnapshot(null)}
           />
         </ErrorBoundary>

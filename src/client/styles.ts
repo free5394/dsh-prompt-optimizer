@@ -300,15 +300,6 @@ export const STYLES = `
   gap: 4px;
   min-width: 0;
 }
-.dsh-po-config__field--toggle {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: center;
-  gap: 4px 8px;
-}
-.dsh-po-config__field--toggle .dsh-po-config__hint {
-  grid-column: 1 / -1;
-}
 .dsh-po-config__field input[type='text'],
 .dsh-po-config__field input[type='number'],
 .dsh-po-config__field select {

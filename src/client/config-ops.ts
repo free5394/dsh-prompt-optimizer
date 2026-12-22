@@ -11,7 +11,7 @@ import { CONFIG_DEFAULTS, type PromptOptimizerConfig } from '../shared/config.ts
 export interface FieldSpec {
   readonly key: keyof PromptOptimizerConfig
   /** `template` 走模板下拉，取不到清单时降级为文本框。 */
-  readonly kind: 'text' | 'number' | 'toggle' | 'template'
+  readonly kind: 'text' | 'number' | 'template'
   readonly min?: number
   readonly max?: number
 }
@@ -19,17 +19,16 @@ export interface FieldSpec {
 /**
  * 表单渲染的字段；顺序同时决定渲染顺序与写操作顺序。
  *
- * 顺序与 `docs/spec/06-ui.md` §11 的 4 项设置一致。
+ * 顺序与 `docs/spec/06-ui.md` §11 的 3 项设置一致。
  */
 export const FIELDS: readonly FieldSpec[] = [
   { key: 'defaultTemplateId', kind: 'template' },
   { key: 'templateDir', kind: 'text' },
   { key: 'maxInputChars', kind: 'number', min: 1000, max: 200_000 },
-  { key: 'stream', kind: 'toggle' },
 ]
 
-/** 草稿：文本字段存字符串，开关存布尔。 */
-export type Draft = Record<string, string | boolean>
+/** 草稿：文本字段存字符串。 */
+export type Draft = Record<string, string>
 
 /** 一条配置写操作，形状与宿主 `mutate` 的入参一致。 */
 export interface ConfigOp {
@@ -66,7 +65,7 @@ export function draftFromConfig(value: PromptOptimizerConfig): Draft {
   const draft: Draft = {}
   for (const field of FIELDS) {
     const current = value[field.key]
-    draft[field.key] = field.kind === 'toggle' ? current === true : (current ?? '').toString()
+    draft[field.key] = (current ?? '').toString()
   }
   return draft
 }
@@ -94,7 +93,6 @@ export function configFromValues(
     defaultTemplateId: text('defaultTemplateId'),
     templateDir: text('templateDir'),
     maxInputChars: count(),
-    stream: typeof values.stream === 'boolean' ? values.stream : fallback.stream,
   }
 }
 
@@ -108,10 +106,6 @@ export function parseDraft(draft: Draft): ParseResult {
   const value: Record<string, unknown> = {}
   for (const field of FIELDS) {
     const raw = draft[field.key]
-    if (field.kind === 'toggle') {
-      value[field.key] = raw === true
-      continue
-    }
     const text = String(raw ?? '').trim()
     if (text === '') return { ok: false, issue: { key: 'config.required', field: field.key } }
     if (field.kind === 'number') {

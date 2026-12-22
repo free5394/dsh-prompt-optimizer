@@ -113,6 +113,8 @@ try {
       .allInnerTexts()
       .catch(() => [])
     evidence.modelFieldCount = await section.locator('#dsh-po-config-modelOverride').count()
+    evidence.streamFieldCount = await section.locator('#dsh-po-config-stream').count()
+    evidence.toggleFieldCount = await section.locator('input[type="checkbox"]').count()
     await page.screenshot({ path: resolve(outDir, 'plugin-config.png'), fullPage: true })
 
     evidence.numberFields = await collectNumberFields(section)

@@ -56,22 +56,15 @@ interface FieldShellProps {
   readonly label: string
   readonly hintId: string
   readonly hint: string
-  /** `toggle` 是复选框行：标签排在控件之后。 */
-  readonly toggle?: boolean
   readonly children: ReactNode
 }
 
-/** 字段外框：标签 + 控件 + 说明文案；四类字段共用同一套 DOM 结构。 */
-function FieldShell({ field, id, label, hintId, hint, toggle, children }: FieldShellProps) {
-  const className = toggle
-    ? 'dsh-po-config__field dsh-po-config__field--toggle'
-    : 'dsh-po-config__field'
-  const labelNode = <label htmlFor={id}>{label}</label>
+/** 字段外框：标签 + 控件 + 说明文案；三类字段共用同一套 DOM 结构。 */
+function FieldShell({ field, id, label, hintId, hint, children }: FieldShellProps) {
   return (
-    <div className={className} data-dsh-po-config-field="" key={field}>
-      {toggle !== true && labelNode}
+    <div className="dsh-po-config__field" data-dsh-po-config-field="" key={field}>
+      <label htmlFor={id}>{label}</label>
       {children}
-      {toggle === true && labelNode}
       <p className="dsh-po-config__hint" id={hintId}>
         {hint}
       </p>
@@ -202,7 +195,7 @@ export function ConfigForm({ form, t, templates }: ConfigFormProps) {
     }
   }
 
-  const update = (key: keyof PromptOptimizerConfig, value: string | boolean): void => {
+  const update = (key: keyof PromptOptimizerConfig, value: string): void => {
     setDraft((previous) => (previous === undefined ? previous : { ...previous, [key]: value }))
     clearNoticeTimer()
     setStatus('idle')
@@ -281,20 +274,6 @@ export function ConfigForm({ form, t, templates }: ConfigFormProps) {
                   disabled={disabled}
                   aria-describedby={hintId}
                   onChange={(event) => update(field.key, event.target.value)}
-                />
-              </FieldShell>
-            )
-          }
-          if (field.kind === 'toggle') {
-            return (
-              <FieldShell key={field.key} {...shell} hint={hint} toggle>
-                <input
-                  id={id}
-                  type="checkbox"
-                  checked={draft[field.key] === true}
-                  disabled={disabled}
-                  aria-describedby={hintId}
-                  onChange={(event) => update(field.key, event.target.checked)}
                 />
               </FieldShell>
             )

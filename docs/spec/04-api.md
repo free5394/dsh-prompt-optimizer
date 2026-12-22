@@ -286,12 +286,13 @@ X-Accel-Buffering: no
 
 宿主通过 `export const Config = schemastery.z.object({...})` 声明配置，字段与默认值见 `03-data-model.md` §1；设置页由插件注册到客户端 `plugins.bundle.config` 槽位的表单组件渲染（DSH 0.2.2-rc.5 不会仅凭 `Config` 自动生成控件）。接口层只读取运行时的配置快照，不监听变更事件；配置修改在**下一次请求/下一次打开卡片**时生效。
 
-| 键                  | 接口层用途                                 |
-| ------------------- | ------------------------------------------ |
-| `defaultTemplateId` | `/optimize` 与工具的缺省模板               |
-| `templateDir`       | 用户模板扫描根目录                         |
-| `maxInputChars`     | 请求校验上限                               |
-| `stream`            | 客户端默认流式开关（请求体 `stream` 优先） |
+设置页不提供流式开关，界面恒流式。
+
+| 键                  | 接口层用途                   |
+| ------------------- | ---------------------------- |
+| `defaultTemplateId` | `/optimize` 与工具的缺省模板 |
+| `templateDir`       | 用户模板扫描根目录           |
+| `maxInputChars`     | 请求校验上限                 |
 
 ## 9. 包清单契约
 

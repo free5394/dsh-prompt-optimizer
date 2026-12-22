@@ -24,6 +24,8 @@ export interface ConfigEvidence {
   configFieldCount?: number
   configFieldLabels?: string[]
   modelFieldCount?: number
+  streamFieldCount?: number
+  toggleFieldCount?: number
   templateTag?: string | null
   templateOptions?: string[]
   templateGroups?: (string | null)[]
@@ -46,14 +48,17 @@ const NUMBER_FIELD_KEYS = ['maxInputChars'] as const
 /** 默认模板下拉的两个分组，顺序与卡片下拉一致（06-ui §11）。 */
 const TEMPLATE_GROUPS = ['用户提示词', '系统提示词'] as const
 
-/** 设置页应渲染的 4 个字段标签（06-ui §11，countdownSeconds 与指定模型已移除）。 */
-const CONFIG_FIELD_LABELS = ['默认模板', '用户模板目录', '输入上限', '流式输出'] as const
+/** 设置页应渲染的 3 个字段标签（06-ui §11，countdownSeconds、指定模型与流式输出已移除）。 */
+const CONFIG_FIELD_LABELS = ['默认模板', '用户模板目录', '输入上限'] as const
 
 /** 已移除的倒计时字段标签，不得再出现在设置页（issue #94）。 */
 const REMOVED_COUNTDOWN_LABEL = '倒计时秒数'
 
 /** 已移除的指定模型字段标签，不得再出现在设置页。 */
 const REMOVED_MODEL_LABEL = '指定模型'
+
+/** 已移除的流式输出字段标签，不得再出现在设置页。 */
+const REMOVED_STREAM_LABEL = '流式输出'
 
 /** 本期不进下拉的模板前缀：迭代模板只在「继续优化」界面出现（06-ui §14）。 */
 const EXCLUDED_PREFIX = 'iterate'
@@ -81,6 +86,11 @@ const FALLBACK_HINT = '模板清单'
 /** 判定一次 `ui-config-probe` 的证据是否通过；每失败一项都给出可读原因。 */
 export function evaluateConfigEvidence(evidence: ConfigEvidence): AssertionResult {
   const failures: string[] = []
+  const expectZero = (count: number | undefined, name: string, detail: string): void => {
+    if (count !== 0) {
+      failures.push(`${name}：期望 0 个${detail}，实际 ${String(count ?? '未记录')}`)
+    }
+  }
 
   if (evidence.detailVisible !== 1) {
     failures.push(
@@ -95,7 +105,7 @@ export function evaluateConfigEvidence(evidence: ConfigEvidence): AssertionResul
   const sectionText = evidence.sectionText ?? ''
   const missingLabels = CONFIG_FIELD_LABELS.filter((label) => !sectionText.includes(label))
   if (missingLabels.length > 0) {
-    failures.push(`设置页缺少字段标签：${missingLabels.join('、')}（§11 四项配置）`)
+    failures.push(`设置页缺少字段标签：${missingLabels.join('、')}（§11 三项配置）`)
   }
   const fieldLabels = evidence.configFieldLabels ?? []
   if (
@@ -104,23 +114,31 @@ export function evaluateConfigEvidence(evidence: ConfigEvidence): AssertionResul
   ) {
     failures.push(
       `设置页配置字段顺序不对：期望依次为 ${CONFIG_FIELD_LABELS.join('、')}，` +
-        `实际 ${fieldLabels.join('、') || '未记录'}（§11 四项配置）`,
+        `实际 ${fieldLabels.join('、') || '未记录'}（§11 三项配置）`,
     )
   }
   if (evidence.configFieldCount !== CONFIG_FIELD_LABELS.length) {
     failures.push(
       `设置页配置字段数不对：期望 ${CONFIG_FIELD_LABELS.length} 个 .dsh-po-config__field，` +
-        `实际 ${String(evidence.configFieldCount ?? '未记录')}（§11 四项配置）`,
+        `实际 ${String(evidence.configFieldCount ?? '未记录')}（§11 三项配置）`,
     )
   }
-  if (evidence.modelFieldCount !== 0) {
-    failures.push(
-      `设置页仍残留已移除的「${REMOVED_MODEL_LABEL}」控件：期望 0 个 ` +
-        `#dsh-po-config-modelOverride，实际 ${String(evidence.modelFieldCount ?? '未记录')}`,
-    )
-  }
+  expectZero(
+    evidence.modelFieldCount,
+    `设置页仍残留已移除的「${REMOVED_MODEL_LABEL}」控件`,
+    ' #dsh-po-config-modelOverride',
+  )
   if (sectionText.includes(REMOVED_MODEL_LABEL)) {
     failures.push(`设置页仍残留已移除的「${REMOVED_MODEL_LABEL}」文案（FR-24 移除指定模型）`)
+  }
+  expectZero(
+    evidence.streamFieldCount,
+    `设置页仍残留已移除的「${REMOVED_STREAM_LABEL}」控件`,
+    ' #dsh-po-config-stream',
+  )
+  expectZero(evidence.toggleFieldCount, '设置页仍残留开关形态字段（复选框）', '')
+  if (sectionText.includes(REMOVED_STREAM_LABEL)) {
+    failures.push(`设置页仍残留已移除的「${REMOVED_STREAM_LABEL}」文案（FR-24 移除流式输出）`)
   }
   if (sectionText.includes(REMOVED_COUNTDOWN_LABEL)) {
     failures.push(`设置页仍残留已移除的「${REMOVED_COUNTDOWN_LABEL}」字段（#94 移除倒计时）`)
