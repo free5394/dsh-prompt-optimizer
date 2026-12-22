@@ -330,28 +330,15 @@ async function mountDone(draft: string, extra: MountOptions = {}, result = '优�
   await waitDone(extra.t ?? t)
 }
 
-/**
- * 当前结果区文本：DONE 默认「结果」视图是只读 `pre`，切「原文」后是 `textarea`，两者共用文本。
- */
+/** 当前结果区文本：唯一的结果 textarea。 */
 function readResultText(): string {
-  const node = document.querySelector<HTMLElement>('[data-dsh-po-result]')
-  if (node === null) return ''
-  return node.tagName === 'TEXTAREA'
-    ? (node as HTMLTextAreaElement).value
-    : (node.textContent ?? '')
+  return document.querySelector<HTMLTextAreaElement>('textarea[data-dsh-po-result]')?.value ?? ''
 }
 
-/** 切到「原文」可编辑视图（t16 起默认「结果」只读），返回 textarea。 */
+/** 返回唯一的结果 textarea（DONE 可编辑）。 */
 async function openDraftView(): Promise<HTMLTextAreaElement> {
-  const tab = document.querySelector<HTMLButtonElement>('#dsh-po-result-tab-edit')
-  assert.ok(tab !== null, '应有「原文」分段控件')
-  await act(async () => tab.click())
-  await waitFor(
-    () => document.querySelector('textarea[data-dsh-po-result]') !== null,
-    '原文可编辑态',
-  )
   const area = document.querySelector<HTMLTextAreaElement>('textarea[data-dsh-po-result]')
-  assert.ok(area !== null, '「原文」视图应为可编辑 textarea')
+  assert.ok(area !== null, 'DONE 应有结果 textarea')
   return area
 }
 
@@ -468,13 +455,11 @@ test('生成中标题带组号，来自真实中文文案', async () => {
     null,
     '运行期底部信息行渲染状态位，不渲染动作行',
   )
-  const optRegionButtons = [...optRegion.querySelectorAll('button')]
-  assert.ok(optRegionButtons.length > 0, '运行期优化区应有分段按钮（防真空通过）')
-  assert.equal(
-    optRegionButtons.every((button) => button.disabled),
-    true,
-    '运行期优化区内的分段按钮全部禁用',
-  )
+  assert.equal(optRegion.querySelectorAll('[role="tab"]').length, 0, '运行期不应有视图 tab')
+  assert.equal(optRegion.querySelector('[data-dsh-po-segrow]'), null, '运行期不应有分段切换行')
+  const runningBox = optRegion.querySelector<HTMLTextAreaElement>('textarea[data-dsh-po-result]')
+  assert.ok(runningBox !== null, '运行期应有结果 textarea')
+  assert.equal(runningBox?.readOnly, true, '运行期结果框只读')
   assert.equal(
     document.querySelectorAll('[data-dsh-po-opt-region] [data-dsh-po-action]').length,
     0,
@@ -718,9 +703,9 @@ test('DONE 信息层级：原始折叠在前、结果在后，无组标题与元
   const compare = document.querySelector('[data-dsh-po-compare]')
   assert.ok(compare !== null, '应渲染对照区')
   const original = compare.querySelector('pre[data-dsh-po-original-text]')
-  const resultPanel = compare.querySelector('[data-dsh-po-result]')
+  const resultPanel = compare.querySelector<HTMLTextAreaElement>('textarea[data-dsh-po-result]')
   assert.equal(original?.textContent, '把这句话改得更礼貌')
-  assert.equal(resultPanel?.textContent, '优化后的提示词', '默认「结果」视图为只读纯文本')
+  assert.equal(resultPanel?.value, '优化后的提示词', 'DONE 结果框为可编辑 textarea')
   assert.equal(
     (original?.compareDocumentPosition(resultPanel ?? original) ?? 0) &
       Node.DOCUMENT_POSITION_FOLLOWING,
@@ -767,48 +752,23 @@ test('DONE 顶部模板条常显模板下拉，只服务下一次开始优化', 
   assert.equal(hint?.textContent, 'template.scopeHint', '副标应为作用域文案')
 })
 
-test('DONE 结果区「原文 / 结果」双视图：默认只读结果，切原文可编辑同文本', async () => {
+test('DONE 结果区只有单一可编辑 textarea：无切换控件，文本即当前 version.text', async () => {
   await mountDone('把这句话改得更礼貌')
-  const readonly = document.querySelector<HTMLPreElement>('pre[data-dsh-po-result]')
-  assert.ok(readonly !== null, '默认应渲染只读结果')
-  assert.ok(readonly?.classList.contains('dsh-po-doc-md') === true, '默认视图应为 .doc-md')
-  assert.equal(readonly?.textContent, '优化后的提示词')
-  assert.equal(
-    document.querySelector('textarea[data-dsh-po-result]'),
-    null,
-    '默认结果态不渲染可编辑 textarea',
-  )
-  const tabs = [...document.querySelectorAll('[role="tab"]')]
-  assert.equal(tabs.length, 2, '应有「原文 / 结果」两个 tab')
-  const editTab = tabs.find((b) => b.textContent === 'result.tabOriginal')
-  const resultTab = tabs.find((b) => b.textContent === 'result.tabResult')
-  assert.ok(editTab !== undefined, '应有「原文」tab')
-  assert.ok(resultTab !== undefined, '应有「结果」tab')
-  assert.equal(resultTab?.getAttribute('aria-selected'), 'true', '默认选中结果')
-  await act(async () => {
-    ;(editTab as HTMLElement).click()
-  })
-  await waitFor(
-    () => document.querySelector('textarea[data-dsh-po-result]') !== null,
-    '原文可编辑态',
-  )
   const editable = document.querySelector<HTMLTextAreaElement>('textarea[data-dsh-po-result]')
-  assert.ok(editable !== null, '原文态应为 textarea')
-  assert.ok(editable?.classList.contains('dsh-po-src-edit') === true, '原文态用 .src-edit')
-  assert.equal(editable?.value, '优化后的提示词', '与默认结果共用同一 version.text')
-  await act(async () => {
-    ;(resultTab as HTMLElement).click()
-  })
-  await waitFor(() => document.querySelector('pre[data-dsh-po-result]') !== null, '回到结果只读态')
+  assert.ok(editable !== null, 'DONE 应渲染可编辑 textarea')
+  assert.ok(editable?.classList.contains('dsh-po-src-edit') === true, '结果框用 .src-edit')
+  assert.equal(editable?.value, '优化后的提示词', '文本为当前 version.text')
+  assert.equal(editable?.readOnly, false, 'DONE 结果可编辑')
+  assert.equal(document.querySelector('pre[data-dsh-po-result]'), null, '不应渲染只读结果 pre')
+  assert.equal(document.querySelector('[data-dsh-po-segrow]'), null, '不应渲染分段切换行')
+  assert.equal(document.querySelector('[role="tablist"]'), null, '不应渲染 tablist')
+  assert.equal(document.querySelectorAll('[role="tab"]').length, 0, '不应渲染视图 tab')
+  assert.equal(document.querySelector('#dsh-po-result-tab-result'), null)
+  assert.equal(document.querySelector('#dsh-po-result-tab-edit'), null)
   assert.equal(
-    document.querySelector('textarea[data-dsh-po-result]'),
-    null,
-    '切回结果不渲染 textarea',
-  )
-  assert.equal(
-    document.querySelector('pre[data-dsh-po-result]')?.textContent,
-    '优化后的提示词',
-    '视图切换不改变文本、不重发',
+    document.querySelectorAll('textarea[data-dsh-po-result]').length,
+    1,
+    '结果 textarea 唯一',
   )
 })
 
@@ -1197,7 +1157,9 @@ test('点击即折叠：运行期旧组进历史锁定区，完成后折叠并�
     '运行期旧组不应留在当前位',
   )
   assert.equal(
-    document.querySelector('[data-dsh-po-opt-region] pre[data-dsh-po-result]')?.textContent,
+    document.querySelector<HTMLTextAreaElement>(
+      '[data-dsh-po-opt-region] textarea[data-dsh-po-result]',
+    )?.value,
     '',
     '运行期结果区不重复状态文案',
   )
@@ -1491,7 +1453,7 @@ test('首组完成后历史区展开显示空态文案', async () => {
   assert.equal(empty.textContent?.trim(), tZh('history.empty'), '空态文案应为 history.empty')
 })
 
-test('t31 优化工作区三行结构与静态展开：标题、行1组号+版本、行2结果在前、行3文档框', async () => {
+test('t31 优化工作区结构与静态展开：标题、行1组号+版本、单一结果 textarea', async () => {
   await mountDone('把这句话改得更礼貌', { t: tZh })
   const region = document.querySelector<HTMLElement>('[data-dsh-po-opt-region]')
   assert.ok(region !== null, '优化工作区应存在')
@@ -1530,20 +1492,19 @@ test('t31 优化工作区三行结构与静态展开：标题、行1组号+版�
     ['v1'],
     '单版本也显示 v1',
   )
-  // 行2：结果在前、原文在后
-  const segButtons = [...region.querySelectorAll<HTMLButtonElement>('.dsh-po-segrow [role="tab"]')]
-  assert.deepEqual(
-    segButtons.map((button) => button.id),
-    ['dsh-po-result-tab-result', 'dsh-po-result-tab-edit'],
-    '行2 分段钮结果在前、原文在后',
+  // 结果框：唯一 textarea，无切换控件，无最小高。
+  const resultBox = region.querySelector<HTMLTextAreaElement>(
+    'textarea.dsh-po-src-edit[data-dsh-po-result]',
   )
-  // 行3：结果只读框 min-height 160
-  const doc = region.querySelector<HTMLElement>('pre.dsh-po-doc-md')
-  assert.ok(doc !== null, '行3 结果只读框应存在')
-  assert.match(
+  assert.ok(resultBox !== null, '结果框应为 textarea.dsh-po-src-edit')
+  assert.equal(region.querySelector('pre[data-dsh-po-result]'), null, '不应有只读结果 pre')
+  assert.equal(region.querySelector('[data-dsh-po-segrow]'), null, '不应有行2 分段控件')
+  assert.equal(region.querySelectorAll('[role="tab"]').length, 0, '不应有视图 tab')
+  assert.doesNotMatch(STYLES, /\.dsh-po-doc-md\s*\{/, '只读结果框类已删除')
+  assert.doesNotMatch(
     STYLES,
-    /\.dsh-po-doc-md\s*\{[^}]*min-height:\s*160px/,
-    '结果只读框 min-height 160px',
+    /\.dsh-po-src-edit\s*\{[^}]*min-height:/,
+    '结果 textarea 不设 min-height',
   )
 
   // 点击区域头不改变结构，内容始终展开。
@@ -1551,7 +1512,10 @@ test('t31 优化工作区三行结构与静态展开：标题、行1组号+版�
     optHead.click()
   })
   assert.equal(region.querySelector('details'), null, '点击区域头后仍无 details')
-  assert.ok(region.querySelector('pre.dsh-po-doc-md') !== null, '点击区域头后内容仍可见')
+  assert.ok(
+    region.querySelector('textarea.dsh-po-src-edit[data-dsh-po-result]') !== null,
+    '点击区域头后内容仍可见',
+  )
 })
 
 test('DONE 优化区始终展开且不可折叠，跨相位保持静态结构', async () => {
@@ -1575,6 +1539,14 @@ test('DONE 优化区始终展开且不可折叠，跨相位保持静态结构', 
     running.querySelector('[data-dsh-po-region-head]')?.tagName,
     'DIV',
     '运行期优化区区域头不是 summary',
+  )
+  const runningResult = document.querySelector<HTMLTextAreaElement>('textarea[data-dsh-po-result]')
+  assert.ok(runningResult !== null, '运行期应有同一结果 textarea')
+  assert.equal(runningResult?.readOnly, true, '运行期结果框只读')
+  assert.equal(
+    document.querySelector('[data-dsh-po-opt-region] pre[data-dsh-po-result]') === null,
+    true,
+    '运行期不渲染只读 pre',
   )
 
   // 完成回到 DONE 后结构不变。
@@ -2216,20 +2188,11 @@ test('继续优化生成中不出现新版本号，完成后一次性追加', as
     ...document.querySelectorAll<HTMLButtonElement>('.dsh-po-compare .dsh-po-versions button'),
   ].map((button) => button.textContent)
   assert.deepEqual(doneChips, ['v3', 'v2', 'v1'], '完成后一次性追加 v3 并倒序')
-  // 绑定结果区形态：默认只读「结果」视图展示 v3 文本；切「原文」后为可编辑 textarea 且文本一致。
-  const resultText = document.querySelector<HTMLElement>(
-    '.dsh-po-opt-region pre[data-dsh-po-result]',
-  )
-  assert.equal(resultText?.textContent, '结果 3', '完成后默认「结果」视图展示 v3 文本')
-  const editTabAfterIterate = document.querySelector<HTMLButtonElement>('#dsh-po-result-tab-edit')
-  assert.ok(editTabAfterIterate !== null, '应有「原文」分段控件')
-  await act(async () => editTabAfterIterate.click())
-  await waitFor(
-    () => document.querySelector('textarea[data-dsh-po-result]') !== null,
-    '原文可编辑态',
-  )
+  // 绑定结果区形态：单一可编辑 textarea 展示 v3 文本。
   const resultField = document.querySelector<HTMLTextAreaElement>('textarea[data-dsh-po-result]')
-  assert.equal(resultField?.value, '结果 3', '「原文」视图为可编辑 textarea 且展示 v3')
+  assert.ok(resultField !== null, '完成后应有结果 textarea')
+  assert.equal(resultField?.value, '结果 3', '完成后结果 textarea 展示 v3 文本')
+  assert.equal(resultField?.readOnly, false, '完成后结果 textarea 可编辑')
 })
 
 test('本次结果的复制与替换回显可同时亮（两块回显互不干扰）', async () => {
@@ -2408,23 +2371,26 @@ test('折叠箭头由 data-open 驱动：展开态有、折叠态无', async () 
   assert.equal(arrow()?.getAttribute('data-open'), null, '折叠态箭头不带 data-open（不旋转）')
 })
 
-test('三区正文共用 .dsh-po-textbox；只有优化区结果框另带 .dsh-po-doc-md', async () => {
+test('三区正文：原始区与历史区共用 .dsh-po-textbox，优化区为 .dsh-po-src-edit textarea', async () => {
   stubSequentialResults()
   await mountWithHistoryGroup()
   const original = document.querySelector('[data-dsh-po-original-text]')
-  const result = document.querySelector('[data-dsh-po-opt-region] [data-dsh-po-result]')
+  const result = document.querySelector('[data-dsh-po-opt-region] textarea[data-dsh-po-result]')
   const history = document.querySelector('[data-dsh-po-history-group] [data-dsh-po-result]')
-  for (const node of [original, result, history]) {
-    assert.ok(node !== null, '三区都应渲染正文容器')
-    assert.ok(node.classList.contains('dsh-po-textbox'), '正文容器都带 .dsh-po-textbox')
+  for (const node of [original, history]) {
+    assert.ok(node !== null, '原始区与历史区都应渲染正文容器')
+    assert.ok(node.classList.contains('dsh-po-textbox'), '只读正文容器都带 .dsh-po-textbox')
   }
-  assert.ok(result?.classList.contains('dsh-po-doc-md') === true, '结果框另带 .dsh-po-doc-md')
-  assert.equal(
-    original?.classList.contains('dsh-po-doc-md'),
-    false,
-    '原始区正文不挂结果框的最小高类',
+  assert.ok(result !== null, '优化区应渲染结果 textarea')
+  assert.ok(
+    result?.classList.contains('dsh-po-src-edit') === true,
+    '优化区结果框带 .dsh-po-src-edit',
   )
-  assert.equal(history?.classList.contains('dsh-po-doc-md'), false, '历史组正文不挂结果框类名')
+  assert.equal(
+    result?.classList.contains('dsh-po-textbox'),
+    false,
+    '优化区结果框不再共用只读正文类',
+  )
 })
 
 test('三区标题行不画分隔线，优化区不再有 border-top', async () => {
@@ -2438,9 +2404,10 @@ test('三区标题行不画分隔线，优化区不再有 border-top', async () 
   assert.match(STYLES, /\.dsh-po-region-head\s*\{[^}]*gap:\s*8px/, '标题行间距统一 8px')
 })
 
-test('最小高只给结果框：.dsh-po-doc-md 有 min-height，.dsh-po-textbox 没有', async () => {
+test('三区正文都不设最小高：.dsh-po-src-edit 与 .dsh-po-textbox 都没有 min-height', async () => {
   await mountDone('把这句话改得更礼貌')
-  assert.match(STYLES, /\.dsh-po-doc-md\s*\{[^}]*min-height:\s*160px/, '结果框保留 160px 最小高')
+  assert.doesNotMatch(STYLES, /\.dsh-po-doc-md\s*\{/, '只读结果框类已删除')
+  assert.doesNotMatch(STYLES, /\.dsh-po-src-edit\s*\{[^}]*min-height:/, '结果 textarea 不设最小高')
   assert.doesNotMatch(
     STYLES,
     /\.dsh-po-textbox\s*\{[^}]*min-height:/,

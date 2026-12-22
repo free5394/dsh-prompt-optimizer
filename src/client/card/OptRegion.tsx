@@ -1,8 +1,8 @@
 /**
  * 优化工作区：卡片中间那一块（`GLOSSARY.md` 三区固定布局的「优化工作区」）。
  *
- * 运行期与 DONE 共用同一套外壳与三行（跨相位同构，06 §4）：行1 当前组与版本条、
- * 行2 结果/原文分段胶囊、行3 结果视图、底部信息行（运行期放状态、DONE 放动作）。
+ * 运行期与 DONE 共用同一套外壳（跨相位同构，06 §4）：行1 当前组与版本条、
+ * 唯一的结果 textarea、底部信息行（运行期放状态、DONE 放动作）。
  * `locked` 只影响可交互性与 aria-disabled，不改变任何 open、不增删任何行。
  */
 
@@ -34,8 +34,6 @@ export interface OptRegionProps {
   /** 运行期（RUNNING/STOPPING）：只锁可交互性，不改开合。 */
   readonly locked: boolean
   readonly maxInputChars: number
-  readonly resultView: 'original' | 'result'
-  readonly setResultView: (next: 'original' | 'result') => void
   readonly onSelectVersion: (versionId: string) => void
   readonly onEdit: (text: string) => void
   readonly onResultKeyDown: (event: React.KeyboardEvent<HTMLTextAreaElement>) => void
@@ -48,7 +46,7 @@ export interface OptRegionProps {
   readonly resultActions: readonly ResultAction[]
   /** 结果区当前显示的文本（运行期是流缓冲）。 */
   readonly preview: string
-  readonly resultRef: React.RefObject<HTMLPreElement | null>
+  readonly resultRef: React.RefObject<HTMLTextAreaElement | null>
 }
 
 /** 渲染优化工作区。 */
@@ -117,78 +115,18 @@ export function OptRegion(props: OptRegionProps): ReactNode {
               />
             )}
           </div>
-          {/* 行2：结果 / 原文 分段胶囊（结果在前）；运行期整组禁用。 */}
-          <div className="dsh-po-segrow" data-dsh-po-segrow="">
-            <div className="dsh-po-segs" role="tablist" aria-label={t('result.viewSwitch')}>
-              <button
-                type="button"
-                role="tab"
-                id="dsh-po-result-tab-result"
-                aria-controls={
-                  locked || props.resultView === 'result' ? 'dsh-po-result-panel-result' : undefined
-                }
-                aria-selected={locked || props.resultView === 'result'}
-                disabled={locked}
-                className={
-                  locked || props.resultView === 'result'
-                    ? 'dsh-po-seg dsh-po-seg--on'
-                    : 'dsh-po-seg'
-                }
-                onClick={() => props.setResultView('result')}
-              >
-                {t('result.tabResult')}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                id="dsh-po-result-tab-edit"
-                aria-controls={
-                  locked || props.resultView !== 'original' ? undefined : 'dsh-po-result-panel-edit'
-                }
-                aria-selected={!locked && props.resultView === 'original'}
-                disabled={locked}
-                className={
-                  !locked && props.resultView === 'original'
-                    ? 'dsh-po-seg dsh-po-seg--on'
-                    : 'dsh-po-seg'
-                }
-                onClick={() => props.setResultView('original')}
-              >
-                {t('result.tabOriginal')}
-              </button>
-            </div>
-          </div>
-          {/* 行3：默认「结果」视图是只读 `pre.dsh-po-textbox.dsh-po-doc-md`（三者共用
-              `.dsh-po-textbox` 几何，结果框另加 `.dsh-po-doc-md` 取 160 px 最小高）；
-              「原文」视图是 `textarea.dsh-po-src-edit`，两者样式不同（06 §4）。 */}
-          {locked || props.resultView === 'result' ? (
-            <pre
-              ref={locked ? props.resultRef : undefined}
-              id="dsh-po-result-panel-result"
-              role="tabpanel"
-              aria-labelledby="dsh-po-result-tab-result"
-              className="dsh-po-textbox dsh-po-doc-md"
-              aria-live={locked ? 'polite' : undefined}
-              data-dsh-po-result=""
-            >
-              {locked ? props.preview : (version?.text ?? '')}
-            </pre>
-          ) : (
-            <div
-              role="tabpanel"
-              id="dsh-po-result-panel-edit"
-              aria-labelledby="dsh-po-result-tab-edit"
-            >
-              <textarea
-                className="dsh-po-src-edit"
-                aria-label={t('result.editLabel')}
-                data-dsh-po-result=""
-                value={version?.text ?? ''}
-                onChange={(event) => props.onEdit(event.target.value)}
-                onKeyDown={props.onResultKeyDown}
-              />
-            </div>
-          )}
+          {/* 结果框：运行期只读显示流缓冲，DONE 可编辑，跨相位同一 textarea。 */}
+          <textarea
+            ref={props.resultRef}
+            className="dsh-po-src-edit"
+            aria-label={t('result.editLabel')}
+            aria-live={locked ? 'polite' : undefined}
+            readOnly={locked}
+            data-dsh-po-result=""
+            value={locked ? props.preview : (version?.text ?? '')}
+            onChange={(event) => props.onEdit(event.target.value)}
+            onKeyDown={props.onResultKeyDown}
+          />
           {/* 常驻底部信息行：运行期放状态位，DONE 放动作行与提示（跨相位同构，计划 D5）。 */}
           <div className="dsh-po-opt-foot" data-dsh-po-opt-foot="">
             {locked ? (
