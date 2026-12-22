@@ -552,8 +552,21 @@ try {
 
   const entry = page.locator('[data-dsh-po-entry]')
   await entry.first().waitFor({ timeout: 15_000 })
+  // READY 相位只在模板清单未就绪的窗口内可见（清单就绪后立即自动开始）：把首次 templates
+  // 延迟 1.5 秒，保证在真实宿主采到 READY 的主按钮（「开始优化」）与就绪态文案。
+  let templatesDelayed = false
+  await page.route('**/dsh-prompt-optimizer/templates', async (route) => {
+    if (!templatesDelayed) {
+      templatesDelayed = true
+      await new Promise((resolve) => setTimeout(resolve, 1500))
+    }
+    await route.continue()
+  })
   await entry.first().click()
   await page.waitForSelector('[data-dsh-po-card]', { timeout: 15_000 })
+  await page.waitForSelector('[data-dsh-po-card] [data-dsh-po-action="start"]', {
+    timeout: 15_000,
+  })
   evidence.readyPrimaryButtons = await readPrimaryButtons()
   evidence.readyText = await page.locator('[data-dsh-po-card]').innerText()
   evidence.templateOptions = await page
