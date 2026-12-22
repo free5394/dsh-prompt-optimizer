@@ -465,6 +465,39 @@ test('优化区正文被塞进 160px 最小高 → 失败', () => {
   )
 })
 
+test('优化区正文被塞进 1px 正数最小高 → 失败（拦任何正像素值）', () => {
+  expectFail(
+    withRegionLayout({
+      bodies: mapBodies((body) =>
+        body.region === 'optimize' ? { ...body, minHeight: '1px' } : body,
+      ),
+    }),
+    '不应设最小高',
+  )
+})
+
+test('结果编辑框边框色与只读正文撞值 → 失败（反向断言不许恒假）', () => {
+  expectFail(
+    withRegionLayout({
+      bodies: mapBodies((body) =>
+        body.region === 'optimize' ? { ...body, borderTopColor: 'rgb(228, 231, 236)' } : body,
+      ),
+    }),
+    '结果编辑框 borderTopColor 不应与只读正文同',
+  )
+})
+
+test('结果编辑框换行策略退化成只读正文的 anywhere → 失败', () => {
+  expectFail(
+    withRegionLayout({
+      bodies: mapBodies((body) =>
+        body.region === 'optimize' ? { ...body, overflowWrap: 'anywhere' } : body,
+      ),
+    }),
+    '结果编辑框 overflowWrap 不应与只读正文同',
+  )
+})
+
 test('原始提示词未默认折叠 → 失败', () => {
   expectFail({ ...passEvidence(), originalCollapsed: false }, '默认折叠')
 })

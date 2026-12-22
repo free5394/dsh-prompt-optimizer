@@ -314,9 +314,19 @@ const REGION_BODY_SHARED_FIELDS = [
 
 /**
  * 两块只读正文（原始区 / 历史区）之间另须互等的字段。
- * 优化区现在是可编辑 textarea：边框用强调色、`overflow-wrap` 为 `break-word`，属 06 §4 的合法差异。
+ * 优化区现在是可编辑 textarea：边框用强调色、`overflow-wrap` 取浏览器默认（`break-word`），
+ * 属 06 §4 唯一授权的「只读正文 vs 结果编辑框」差异。
  */
 const READONLY_BODY_SHARED_FIELDS = ['borderTopColor', 'overflowWrap'] as const
+
+/**
+ * 结果编辑框相对只读正文的合法样式差异（06 §4：只读框用 `pre` 的强调色描边与 `overflow-wrap: anywhere`，
+ * 结果编辑框是 textarea）。两边取值必须真的不同，否则下面「不得相等」的反向断言在正确代码上恒假、等于没测。
+ */
+const EDITABLE_BODY_DIFFERENCES = [
+  { body: 'borderTopColor', readonly: 'rgb(228, 231, 236)' },
+  { body: 'overflowWrap', readonly: 'anywhere' },
+] as const
 
 /** 结果框必须两态逐项相等的计算样式字段。 */
 const CROSS_PHASE_STYLE_FIELDS = [
@@ -413,9 +423,20 @@ function assertRegionTokens(
 }
 
 /**
+ * 正文是否「没设最小高」：`none`/`auto`/缺测视为未设，像素值只有 `0px` 才算未设。
+ * 用数值判而不是白名单，`1px`、`160px` 这类任何正像素值都拦得住。
+ */
+function isUnsetMinHeight(value: string | undefined): boolean {
+  if (value === undefined || value === 'none' || value === 'auto') return true
+  const pixels = /^(-?\d+(?:\.\d+)?)px$/.exec(value.trim())
+  return pixels !== null && Number(pixels[1]) === 0
+}
+
+/**
  * 三区正文容器共同字段互等（可编辑 textarea 的边框强调色与 `overflowWrap` 属合法差异），
- * 并单独判 `min-height`：三区都不得设最小高（未设时 pre 计算值是 `0px`、textarea 是 `auto`、
- * jsdom 是 `none`，三者都算没设）。
+ * 只读两块之间仍须互等；结果编辑框则必须在这两处真的不同于只读框（否则反向断言等于没测）。
+ * 并单独判 `min-height`：三区都不得大于内容高度（未设时 pre 计算值是 `0px`、textarea 是 `auto`、
+ * jsdom 是 `none`，三者都算没设；任何正像素值都会把内容撑成最小高，`160px` 必须被拦）。
  */
 function assertBodiesEqual(bodies: readonly RegionBodyStyle[], failures: string[]): void {
   if (bodies.length !== 3) {
@@ -431,6 +452,7 @@ function assertBodiesEqual(bodies: readonly RegionBodyStyle[], failures: string[
     return
   }
   assertRegionsEqual(bodies, REGION_BODY_SHARED_FIELDS, failures, '正文容器')
+  const editable = bodies.find((body) => body.region === 'optimize')
   const [readonlyBase, readonlyOther] = bodies.filter((body) => body.region !== 'optimize')
   if (readonlyBase !== undefined && readonlyOther !== undefined) {
     for (const field of READONLY_BODY_SHARED_FIELDS) {
@@ -442,10 +464,19 @@ function assertBodiesEqual(bodies: readonly RegionBodyStyle[], failures: string[
       }
     }
   }
+  if (editable !== undefined && readonlyBase !== undefined) {
+    for (const difference of EDITABLE_BODY_DIFFERENCES) {
+      if (editable[difference.body] === difference.readonly) {
+        failures.push(
+          `结果编辑框 ${difference.body} 不应与只读正文同为 ${difference.readonly}：` +
+            `实际 ${String(editable[difference.body] ?? '未测')}，参照值或断言已失效`,
+        )
+      }
+    }
+  }
   for (const body of bodies) {
-    const unset = body.minHeight === 'none' || body.minHeight === '0px' || body.minHeight === 'auto'
-    if (!unset) {
-      failures.push(`${body.region} 正文不应设最小高：实际 ${body.minHeight}`)
+    if (!isUnsetMinHeight(body.minHeight)) {
+      failures.push(`${body.region} 正文不应设最小高：实际 ${String(body.minHeight ?? '未测')}`)
     }
   }
 }
