@@ -146,6 +146,48 @@ function findProblems(lines) {
   return problems
 }
 
+/**
+ * 判定同一份规格里「相位矩阵」与「响应式 / 尺寸表」对**同一个底部按钮**给出矛盾的按钮形态。
+ *
+ * 起因（2026-12-23）：`06-ui.md` §3 相位矩阵已写明 `DONE` 底部是次按钮「优化」、
+ * 唯一主按钮是优化区内的「继续优化」，而 §12 响应式表仍写「右主按钮，不换行，高 56 px」，
+ * 两条各自被双轴评审判成阻塞才改回，机器门禁全绿。这里只查这一种「同文件两处对
+ * 同一按钮说主/说次」，不查其它措辞重叠（规则容易写成误报）。
+ *
+ * 判定：在同一份规格里，若 §3 相位矩阵的 `DONE` 行给出 `「X」（主按钮）` 与
+ * `「X」（次按钮）` 两项，则文件其它行不得对同一 `X` 写「右主按钮」或「主按钮 `X`」
+ * 这类说法。`X` 用捕获组取，不写死文案；只有同时出现主、次的按钮才进入判定，
+ * 避免把单独描述的按钮误报。
+ */
+function findButtonShapeProblems(lines) {
+  const problems = []
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index]
+    if (!/`DONE`/.test(line) || !line.trimStart().startsWith('|')) continue
+    const secondary = [...line.matchAll(/「([^」]+)」（次按钮/g)].map((m) => m[1])
+    if (secondary.length === 0) continue
+    const mainSegment = line.match(/仅「([^」]+)」为主按钮/)
+    const primary = mainSegment ? [mainSegment[1]] : []
+    if (primary.length === 0) continue
+    for (let other = 0; other < lines.length; other += 1) {
+      const target = lines[other]
+      if (other === index || /`DONE`/.test(target)) continue
+      if (!target.trimStart().startsWith('|')) continue
+      for (const name of secondary) {
+        if (primary.includes(name)) continue
+        if (target.includes('右主按钮') && target.includes(`「${name}」`)) {
+          problems.push({
+            kind: 'shape',
+            line: other + 1,
+            message: `第 ${other + 1} 行把「${name}」写成主按钮，与相位矩阵里同一按钮标为次按钮矛盾（两处须同一形态）`,
+          })
+        }
+      }
+    }
+  }
+  return problems
+}
+
 function main() {
   const files = specFiles(specDir)
   if (files.length === 0) abort('[check-spec-tables] docs/spec 下没有 Markdown，检查面无意义')
@@ -153,16 +195,18 @@ function main() {
   for (const file of files) {
     const lines = readFileSync(file, 'utf8').split(/\r?\n/)
     const relative = file.slice(repoRoot.length + 1).replaceAll('\\', '/')
-    for (const problem of findProblems(lines)) {
+    for (const problem of [...findProblems(lines), ...findButtonShapeProblems(lines)]) {
       failures.push(`${relative}:${problem.line} ${problem.message}`)
     }
   }
   if (failures.length > 0) {
-    console.error(`[check-spec-tables] ${failures.length} 处表格断裂：`)
+    console.error(`[check-spec-tables] ${failures.length} 处表格问题：`)
     for (const failure of failures) console.error(`  ${failure}`)
     process.exit(1)
   }
-  console.log(`[check-spec-tables] ${files.length} 份规格表格完整：无孤儿表头、无被空行截断的表格`)
+  console.log(
+    `[check-spec-tables] ${files.length} 份规格表格完整：无孤儿表头、无被空行截断的表格、无同按钮主次矛盾`,
+  )
 }
 
 main()
