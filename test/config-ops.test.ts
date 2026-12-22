@@ -3,6 +3,7 @@ import { describe, it } from 'node:test'
 
 import {
   buildConfigOps,
+  configFromValues,
   decideSync,
   draftFromConfig,
   draftsEqual,
@@ -18,10 +19,20 @@ function config(overrides: Partial<PromptOptimizerConfig> = {}): PromptOptimizer
 }
 
 describe('draftFromConfig', () => {
-  it('只投影表单字段，null 模型显示为空串', () => {
-    const draft = draftFromConfig(config({ modelOverride: null }))
+  it('只投影四个表单字段，旧 modelOverride 不进入草稿', () => {
+    const legacy = {
+      ...config(),
+      modelOverride: 'deepseek-official/deepseek-chat',
+    } as unknown as PromptOptimizerConfig
+    const draft = draftFromConfig(legacy)
     assert.deepEqual(Object.keys(draft).sort(), FIELDS.map((field) => field.key).sort())
-    assert.equal(draft.modelOverride, '')
+    assert.deepEqual(Object.keys(draft).sort(), [
+      'defaultTemplateId',
+      'maxInputChars',
+      'stream',
+      'templateDir',
+    ])
+    assert.equal('modelOverride' in draft, false)
     assert.equal(draft.stream, true)
     assert.equal(draft.maxInputChars, '20000')
   })
@@ -33,38 +44,36 @@ describe('draftFromConfig', () => {
   })
 })
 
+describe('configFromValues', () => {
+  it('只输出四个配置字段，旧 modelOverride 不进入归一化结果', () => {
+    const legacy = {
+      ...config(),
+      modelOverride: 'deepseek-official/deepseek-chat',
+    } as unknown as PromptOptimizerConfig
+    const normalized = configFromValues(legacy, {
+      defaultTemplateId: 'user-pro',
+      templateDir: '~/.dsh/prompt-optimizer/templates',
+      maxInputChars: 31_000,
+      stream: false,
+      modelOverride: 'deepseek-official/deepseek-chat',
+    })
+    assert.deepEqual(normalized, {
+      defaultTemplateId: 'user-pro',
+      templateDir: '~/.dsh/prompt-optimizer/templates',
+      maxInputChars: 31_000,
+      stream: false,
+    })
+    assert.equal('modelOverride' in normalized, false)
+  })
+})
+
 describe('parseDraft', () => {
   it('接受合法草稿并转成宿主值', () => {
-    const result = parseDraft(
-      draftFromConfig(config({ modelOverride: 'deepseek-official/deepseek-chat' })),
-    )
+    const result = parseDraft(draftFromConfig(config()))
     assert.equal(result.ok, true)
     if (!result.ok) return
-    assert.equal(result.value.modelOverride, 'deepseek-official/deepseek-chat')
     assert.equal(result.value.maxInputChars, 20000)
-  })
-
-  it('接受模型段内含斜杠的 provider/model', () => {
-    const result = parseDraft(
-      draftFromConfig(config({ modelOverride: 'magpie/auto/deepseek-v4.1-flash' })),
-    )
-    assert.equal(result.ok, true)
-    if (!result.ok) return
-    assert.equal(result.value.modelOverride, 'magpie/auto/deepseek-v4.1-flash')
-  })
-
-  it('模型留空表示清除，产出 null', () => {
-    const result = parseDraft(draftFromConfig(config({ modelOverride: 'a/b' })))
-    assert.equal(result.ok, true)
-    if (!result.ok) return
-    assert.equal(result.value.modelOverride, 'a/b')
-    const cleared = parseDraft({
-      ...draftFromConfig(config({ modelOverride: 'a/b' })),
-      modelOverride: '',
-    })
-    assert.equal(cleared.ok, true)
-    if (!cleared.ok) return
-    assert.equal(cleared.value.modelOverride, null)
+    assert.equal('modelOverride' in result.value, false)
   })
 
   it('数字越界报 invalidNumber 并带上字段与范围', () => {
@@ -91,11 +100,13 @@ describe('parseDraft', () => {
     if (result.ok) assert.equal('countdownSeconds' in result.value, false, '解析结果不含该字段')
   })
 
-  it('模型格式非法报 invalidModel', () => {
-    const result = parseDraft({ ...draftFromConfig(config()), modelOverride: 'deepseek-chat' })
-    assert.equal(result.ok, false)
-    if (result.ok) return
-    assert.equal(result.issue.key, 'config.invalidModel')
+  it('草稿里多带的旧 modelOverride 不进入解析结果', () => {
+    const result = parseDraft({
+      ...draftFromConfig(config()),
+      modelOverride: 'deepseek-official/deepseek-chat',
+    })
+    assert.equal(result.ok, true)
+    if (result.ok) assert.equal('modelOverride' in result.value, false)
   })
 
   it('数字输入清空报 required，不再静默变成 0', () => {
@@ -105,20 +116,13 @@ describe('parseDraft', () => {
     assert.deepEqual(result.issue, { key: 'config.required', field: 'maxInputChars' })
   })
 
-  it('必填文本 trim 后为空报 required；模型留空仍表示清除', () => {
+  it('必填文本 trim 后为空报 required', () => {
     for (const field of ['defaultTemplateId'] as const) {
       const result = parseDraft({ ...draftFromConfig(config()), [field]: '   ' })
       assert.equal(result.ok, false)
       if (result.ok) continue
       assert.deepEqual(result.issue, { key: 'config.required', field })
     }
-    const cleared = parseDraft({
-      ...draftFromConfig(config({ modelOverride: 'a/b' })),
-      modelOverride: '  ',
-    })
-    assert.equal(cleared.ok, true)
-    if (!cleared.ok) return
-    assert.equal(cleared.value.modelOverride, null)
   })
 })
 
@@ -130,17 +134,12 @@ describe('buildConfigOps', () => {
     assert.deepEqual(ops, [{ op: 'set', path: ['stream'], value: false }])
   })
 
-  it('字段缺省为 undefined 时不清除 modelOverride', () => {
-    // schemastery 在字段缺省时 .get() 返回 undefined，旧实现与 null 直接比较会多发 unset。
-    const current = { ...config(), modelOverride: undefined }
-    const ops = buildConfigOps(current, { ...config(), modelOverride: null })
-    assert.deepEqual(ops, [])
-  })
-
-  it('确有模型时清空才发 unset', () => {
-    const current = config({ modelOverride: 'deepseek-official/deepseek-chat' })
-    const ops = buildConfigOps(current, { ...current, modelOverride: null })
-    assert.deepEqual(ops, [{ op: 'unset', path: ['modelOverride'] }])
+  it('旧 modelOverride 不产生 set 或 unset', () => {
+    const current = { ...config(), modelOverride: 'deepseek-official/deepseek-chat' }
+    assert.deepEqual(buildConfigOps(current, { ...config(), modelOverride: null }), [])
+    const parsed = parseDraft(draftFromConfig(config()))
+    assert.equal(parsed.ok, true)
+    if (parsed.ok) assert.deepEqual(buildConfigOps(current, parsed.value), [])
   })
 
   it('值与当前一致时不产生操作', () => {
@@ -204,14 +203,19 @@ describe('planConfigSave', () => {
     assert.deepEqual(submitted, [])
   })
 
-  it('非法模型同样不提交', () => {
+  it('旧 modelOverride 留在宿主值或草稿中都不影响保存计划', () => {
+    const legacy = {
+      ...config(),
+      modelOverride: 'deepseek-official/deepseek-chat',
+    } as unknown as PromptOptimizerConfig
     const plan = planConfigSave(
-      { ...draftFromConfig(config()), modelOverride: 'deepseek-chat' },
-      config(),
+      { ...draftFromConfig(legacy), modelOverride: 'deepseek-chat', maxInputChars: '30000' },
+      legacy,
     )
-    assert.equal(plan.ok, false)
-    if (plan.ok) return
-    assert.equal(plan.issue.key, 'config.invalidModel')
+    assert.equal(plan.ok, true)
+    if (!plan.ok) return
+    assert.deepEqual(plan.ops, [{ op: 'set', path: ['maxInputChars'], value: 30_000 }])
+    assert.equal('modelOverride' in plan.value, false)
   })
 
   it('清空长度上限时不产生写操作，不会被保存成 0', () => {

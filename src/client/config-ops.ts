@@ -19,14 +19,13 @@ export interface FieldSpec {
 /**
  * 表单渲染的字段；顺序同时决定渲染顺序与写操作顺序。
  *
- * 顺序与 `docs/spec/06-ui.md` §11 的 5 项设置一致。
+ * 顺序与 `docs/spec/06-ui.md` §11 的 4 项设置一致。
  */
 export const FIELDS: readonly FieldSpec[] = [
   { key: 'defaultTemplateId', kind: 'template' },
   { key: 'templateDir', kind: 'text' },
   { key: 'maxInputChars', kind: 'number', min: 1000, max: 200_000 },
   { key: 'stream', kind: 'toggle' },
-  { key: 'modelOverride', kind: 'text' },
 ]
 
 /** 草稿：文本字段存字符串，开关存布尔。 */
@@ -48,7 +47,6 @@ export type ValidationIssue =
       readonly min: number
       readonly max: number
     }
-  | { readonly key: 'config.invalidModel' }
 
 /** 草稿校验结果。 */
 export type ParseResult =
@@ -62,8 +60,6 @@ export type SyncDecision =
       readonly reason: 'no-draft' | 'draft-untouched' | 'own-write' | 'host-equals-draft'
     }
   | { readonly action: 'keep'; readonly reason: 'local-edits' }
-
-const MODEL_PATTERN = /^[^\s/]+\/\S+$/
 
 /** 把宿主配置投影成表单草稿。 */
 export function draftFromConfig(value: PromptOptimizerConfig): Draft {
@@ -94,23 +90,16 @@ export function configFromValues(
     const raw = values.maxInputChars
     return typeof raw === 'number' && Number.isFinite(raw) ? raw : fallback.maxInputChars
   }
-  const model = values.modelOverride
-  let normalizedModel = fallback.modelOverride
-  if (model === null) normalizedModel = null
-  else if (typeof model === 'string') normalizedModel = model
   return {
-    // 没进表单的字段沿用宿主值或默认值，避免一次保存把它们悄悄重置成默认。
-    ...fallback,
     defaultTemplateId: text('defaultTemplateId'),
     templateDir: text('templateDir'),
     maxInputChars: count(),
     stream: typeof values.stream === 'boolean' ? values.stream : fallback.stream,
-    modelOverride: normalizedModel,
   }
 }
 
 /**
- * 校验草稿并转成待写入的值；`modelOverride` 的空串表示「清除」。
+ * 校验草稿并转成待写入的值。
  *
  * 空输入一律拒绝：数字字段的 `Number('')` 是 `0`，清空长度上限会被静默保存成 0；
  * 必填文本（`defaultTemplateId`）trim 后为空也没有意义。
@@ -124,12 +113,6 @@ export function parseDraft(draft: Draft): ParseResult {
       continue
     }
     const text = String(raw ?? '').trim()
-    if (field.key === 'modelOverride') {
-      if (text !== '' && !MODEL_PATTERN.test(text))
-        return { ok: false, issue: { key: 'config.invalidModel' } }
-      value[field.key] = text === '' ? null : text
-      continue
-    }
     if (text === '') return { ok: false, issue: { key: 'config.required', field: field.key } }
     if (field.kind === 'number') {
       const parsed = Number(text)
@@ -156,20 +139,12 @@ export function parseDraft(draft: Draft): ParseResult {
 
 /**
  * 只把有差异的字段转成写操作。
- *
- * `modelOverride` 的清除判断走 `?? null` 归一化：宿主 schemastery 字段缺省时
- * `.get()` 返回 `undefined` 而不是 `null`，直接与 `null` 比较会恒真并每次多发
- * 一条空 `unset`。归一化口径与 `src/server/probes.ts` 的 `configEvidence` 一致。
  */
 export function buildConfigOps(current: unknown, next: Record<string, unknown>): ConfigOp[] {
   const ops: ConfigOp[] = []
   const base = (current ?? {}) as Record<string, unknown>
   for (const field of FIELDS) {
     const value = next[field.key]
-    if (field.key === 'modelOverride' && value === null) {
-      if ((base[field.key] ?? null) !== null) ops.push({ op: 'unset', path: [field.key] })
-      continue
-    }
     if (JSON.stringify(value) !== JSON.stringify(base[field.key])) {
       ops.push({ op: 'set', path: [field.key], value })
     }

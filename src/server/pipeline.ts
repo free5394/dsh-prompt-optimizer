@@ -14,7 +14,7 @@ import type { ErrorCode, ModelRoute, OptimizeMode, TemplateLanguage } from '../s
 import type { PromptOptimizerConfig } from '../shared/config.ts'
 import { messageOf } from '../shared/errors.ts'
 import type { AgentDefaultModelLike, LlmLike, LlmStreamChunk } from './host.ts'
-import { buildPrompt, createRequestId, resolveModelRoute, type CheckedRequest } from './optimize.ts'
+import { buildPrompt, createRequestId, type CheckedRequest } from './optimize.ts'
 import type { TemplateLibrary } from './template-library.ts'
 import type { LlmMessage } from './templates.ts'
 
@@ -61,8 +61,8 @@ type PrepareOutcome = PreparedOptimize | OptimizeFailure
  * `config` 由调用方读取后传入，而不是在这里再取一次：一次请求只认一份配置
  * 快照，长度判定与模板解析不会落在两次读取上。
  *
- * 顺序与 `04-api.md` §4.4 一致：模板 → 模型 → 覆盖校验；任一步失败即返回，
- * 一次只报第一个命中的错误。
+ * 顺序与 `04-api.md` §4.4 一致：模板 → 模型；任一步失败即返回，一次只报第一个
+ * 命中的错误。
  */
 export async function prepareOptimize(
   deps: OptimizeDeps,
@@ -77,16 +77,9 @@ export async function prepareOptimize(
   if (llm === undefined) {
     return { ok: false, code: 'E_NO_MODEL', message: '宿主没有可用的 llm 服务' }
   }
-  const route = resolveModelRoute(config, deps.defaultModel()?.currentSelection())
+  const route = deps.defaultModel()?.currentSelection()
   if (route === undefined) {
     return { ok: false, code: 'E_NO_MODEL', message: '未配置可用模型' }
-  }
-  if (config.modelOverride !== null && llm.resolveModelInfo !== undefined) {
-    try {
-      await llm.resolveModelInfo(route.provider, route.model)
-    } catch {
-      return { ok: false, code: 'E_NO_MODEL', message: '配置的模型不可用' }
-    }
   }
 
   return {

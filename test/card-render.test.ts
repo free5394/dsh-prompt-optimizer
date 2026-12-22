@@ -260,6 +260,8 @@ interface MountOptions {
   readonly t?: Translate
   /** 关闭卡片时的回调；用于断言关闭路径被触发。 */
   readonly onClose?: () => void
+  /** 模拟旧宿主透传的模型名；当前 Card 必须忽略它。 */
+  readonly legacyModelLabel?: string
 }
 
 async function mount(draft: string, extra: MountOptions = {}) {
@@ -285,21 +287,21 @@ async function mount(draft: string, extra: MountOptions = {}) {
     setDraft: hasWriteback ? writeDraft : undefined,
     submit: () => undefined,
   }
+  const props: CardProps & { modelLabel?: string } = {
+    anchor,
+    useInput,
+    inputActions: inputActions as unknown as CardProps['inputActions'],
+    t: extra.t ?? t,
+    initialDraft: draft,
+    initialRev: 1,
+    initialTemplateId: 'user-basic',
+    maxInputChars: 20_000,
+    streaming: true,
+    onClose: extra.onClose ?? (() => undefined),
+  }
+  if (extra.legacyModelLabel !== undefined) props.modelLabel = extra.legacyModelLabel
   await act(async () => {
-    root.render(
-      createElement(Card, {
-        anchor,
-        useInput,
-        inputActions: inputActions as unknown as CardProps['inputActions'],
-        t: extra.t ?? t,
-        initialDraft: draft,
-        initialRev: 1,
-        initialTemplateId: 'user-basic',
-        maxInputChars: 20_000,
-        streaming: true,
-        onClose: extra.onClose ?? (() => undefined),
-      }),
-    )
+    root.render(createElement(Card, props))
   })
 }
 
@@ -855,7 +857,9 @@ test('运行态底部只有停止，没有【关闭】', async () => {
 })
 
 test('DONE 底部只有优化，没有【关闭】', async () => {
-  await mountDone('把这句话改得更礼貌')
+  const footerT: Translate = (key, params) =>
+    key === 'footer.defaultModel' ? '默认模型' : t(key, params)
+  await mountDone('把这句话改得更礼貌', { t: footerT, legacyModelLabel: 'legacy/model' })
   assert.deepEqual(footerLabels(), ['action.optimize'], 'DONE 底部按钮')
   assertNoFooterClose('DONE')
   const footer = document.querySelector('.dsh-po-card__footer')
@@ -865,7 +869,7 @@ test('DONE 底部只有优化，没有【关闭】', async () => {
     ['dsh-po-foot-model', 'dsh-po-runbar'],
     'DONE 底部应为单行：模型名 + 运行栏同一 flex 行（不换行）',
   )
-  assert.ok((children[0]?.textContent ?? '').trim() !== '', 'DONE 底部应显示模型名')
+  assert.equal((children[0]?.textContent ?? '').trim(), '默认模型', 'DONE 底部固定显示默认模型')
   const runbar = footer?.querySelector('[data-dsh-po-runbar]')
   const optimize = findAction('optimize')
   assert.ok(optimize !== undefined, '应有优化按钮')

@@ -6,7 +6,7 @@
 
 import { randomBytes } from 'node:crypto'
 
-import type { ErrorCode, ModelRoute, OptimizeMode } from '../shared/api.ts'
+import type { ErrorCode, OptimizeMode } from '../shared/api.ts'
 import { MAX_DIRECTION_CHARS, MAX_RENDERED_BYTES, OPTIMIZE_MODES } from '../shared/api.ts'
 import type { PromptOptimizerConfig } from '../shared/config.ts'
 import { charCount } from '../shared/text.ts'
@@ -79,23 +79,6 @@ export function checkOptimizeBody(input: unknown, maxInputChars: number): Reques
     ...(typeof templateId === 'string' ? { templateId } : {}),
   }
   return { ok: true, value }
-}
-
-/** 解析 `provider/model` 形式的模型覆盖；非法返回 undefined。 */
-export function parseModelOverride(value: unknown): ModelRoute | undefined {
-  if (typeof value !== 'string') return undefined
-  const at = value.indexOf('/')
-  if (at <= 0 || at === value.length - 1) return undefined
-  return { provider: value.slice(0, at), model: value.slice(at + 1) }
-}
-
-/** 决定本次请求用的模型路由；配置了覆盖时只认覆盖，非法覆盖视为无可用模型。 */
-export function resolveModelRoute(
-  config: PromptOptimizerConfig,
-  selection: ModelRoute | undefined,
-): ModelRoute | undefined {
-  if (config.modelOverride === null) return selection
-  return parseModelOverride(config.modelOverride)
 }
 
 /** 渲染结果或长度检查失败。 */

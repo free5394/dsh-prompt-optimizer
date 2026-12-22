@@ -169,7 +169,7 @@ async function handleOptimize(
   }
   const request = checked.value
 
-  // 模板解析、模型解析、覆盖校验都在共用管线里：工具走的是同一段代码。
+  // 模板解析与模型解析都在共用管线里：工具走的是同一段代码。
   const prepared = await prepareOptimize(
     deps,
     config,

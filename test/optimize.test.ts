@@ -1,5 +1,5 @@
 /**
- * `/optimize` 请求层单测：字段校验、长度口径、模型覆盖与模板渲染。
+ * `/optimize` 请求层单测：字段校验、长度口径、模型解析与模板渲染。
  */
 
 import assert from 'node:assert/strict'
@@ -8,8 +8,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
 
-import { checkOptimizeBody, parseModelOverride, resolveModelRoute } from '../src/server/optimize.ts'
-import { buildPrompt } from '../src/server/optimize.ts'
+import { buildPrompt, checkOptimizeBody } from '../src/server/optimize.ts'
+import { prepareOptimize } from '../src/server/pipeline.ts'
 import { createTemplateLibrary } from '../src/server/template-library.ts'
 import { pickLanguage } from '../src/server/templates.ts'
 import { CONFIG_DEFAULTS, type PromptOptimizerConfig } from '../src/shared/config.ts'
@@ -88,35 +88,40 @@ describe('checkOptimizeBody', () => {
   })
 })
 
-describe('模型解析', () => {
-  it('解析 provider/model', () => {
-    assert.deepEqual(parseModelOverride('deepseek-official/deepseek-chat'), {
-      provider: 'deepseek-official',
-      model: 'deepseek-chat',
-    })
-    assert.equal(parseModelOverride(null), undefined)
-    assert.equal(parseModelOverride('bad'), undefined)
-    assert.equal(parseModelOverride('/x'), undefined)
+describe('prepareOptimize 模型解析', () => {
+  const REQUEST = { prompt: '写清楚', mode: 'user' as const, direction: '', stream: true }
+
+  function deps(
+    selection: { provider: string; model: string } | undefined,
+    config: PromptOptimizerConfig = CONFIG,
+  ) {
+    return {
+      config: () => config,
+      templates: () => TEMPLATES,
+      llm: () => ({ stream: () => (async function* () {})() }),
+      defaultModel: () => ({ currentSelection: () => selection }),
+    }
+  }
+
+  it('始终使用当前会话默认模型，忽略旧 modelOverride', async () => {
+    const legacy = { ...CONFIG, modelOverride: 'a/b' } as unknown as PromptOptimizerConfig
+    const outcome = await prepareOptimize(
+      deps({ provider: 'c', model: 'd' }, legacy),
+      legacy,
+      REQUEST,
+      'zh',
+    )
+    assert.equal(outcome.ok, true)
+    if (outcome.ok) assert.deepEqual(outcome.route, { provider: 'c', model: 'd' })
   })
 
-  it('配置覆盖优先于会话默认', () => {
-    const override = resolveModelRoute(
-      { ...CONFIG, modelOverride: 'a/b' },
-      { provider: 'c', model: 'd' },
-    )
-    assert.deepEqual(override, { provider: 'a', model: 'b' })
-    assert.deepEqual(resolveModelRoute(CONFIG, { provider: 'c', model: 'd' }), {
-      provider: 'c',
-      model: 'd',
-    })
-    assert.equal(resolveModelRoute(CONFIG, undefined), undefined)
-  })
-
-  it('非法配置覆盖不回退到默认模型', () => {
-    assert.equal(
-      resolveModelRoute({ ...CONFIG, modelOverride: 'bad' }, { provider: 'c', model: 'd' }),
-      undefined,
-    )
+  it('默认选择缺失时返回 E_NO_MODEL', async () => {
+    const outcome = await prepareOptimize(deps(undefined), CONFIG, REQUEST, 'zh')
+    assert.equal(outcome.ok, false)
+    if (!outcome.ok) {
+      assert.equal(outcome.code, 'E_NO_MODEL')
+      assert.equal(outcome.message, '未配置可用模型')
+    }
   })
 })
 

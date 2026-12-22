@@ -56,8 +56,6 @@ export interface CardProps {
   readonly initialTemplateId: string
   readonly maxInputChars: number
   readonly streaming: boolean
-  /** 底部左侧展示的模型名（provider/model）；缺省显示「默认模型」。 */
-  readonly modelLabel?: string
   readonly onClose: () => void
 }
 
@@ -72,7 +70,6 @@ export function Card(props: CardProps) {
     initialTemplateId,
     maxInputChars,
     streaming,
-    modelLabel,
     onClose,
   } = props
   const draft = props.useInput((state) => state.draft)
@@ -670,7 +667,7 @@ export function Card(props: CardProps) {
         {/* 底部运行栏（#87 D3 / R1）：模板下拉已上提到顶部模板条，这里只保留动作按钮。 */}
         <div ref={footerRef} className="dsh-po-card__footer" data-dsh-po-footer="">
           <span className="dsh-po-foot-model" data-dsh-po-footer-model="">
-            {modelLabel ?? t('footer.defaultModel')}
+            {t('footer.defaultModel')}
           </span>
           <div className="dsh-po-runbar" data-dsh-po-runbar="">
             <div className="dsh-po-runbar__action">{footerActions()}</div>

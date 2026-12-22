@@ -10,18 +10,17 @@
 
 配置通过宿主 `schemastery` 的 `export const Config` 声明；每个字段必须带 `.volatile()` 才会进入宿主 `settings` 服务的可变表单，设置页由插件通过客户端 `plugins.bundle.config` 槽位注册的配置组件渲染（DSH 0.2.2-rc.5 实测契约，见 `docs/spikes/host-contract-probes.md`）。全部为全局配置，不区分会话。
 
-| 键                  | 类型             | 默认值                                | 取值约束                                                                                                                                                                                                                                                                                                                                                                                                                 | 生效时机            | 对应需求 |
-| ------------------- | ---------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------- | -------- |
-| `defaultTemplateId` | `string`         | `"user-basic"`                        | 必须是 `user` / `system` 模板 id。服务端解析（`TemplateLibrary.resolve`）：显式 `templateId` 不存在或 mode 不匹配时，依次回落到配置值 `defaultTemplateId` → 同 mode 的首个内置模板（user → `user-basic`、system → 首个 `system-*`、iterate → `iterate-general`）；客户端打开卡片选初值（`pickDefaultTemplate`）：配置值（非 iterate）→ `user-basic` → 首个 `user` 模式模板 → 首个非 `iterate` 模板。两条链路都**不告警** | 打开卡片时          | FR-06    |
-| `templateDir`       | `string`         | `"~/.dsh/prompt-optimizer/templates"` | 合法路径；不存在时视为空目录，不报错                                                                                                                                                                                                                                                                                                                                                                                     | 每次列模板 / 重扫时 | FR-07    |
-| `maxInputChars`     | `number`         | `20000`                               | `1000–200000` 的整数                                                                                                                                                                                                                                                                                                                                                                                                     | 每次请求前          | NFR-03   |
-| `stream`            | `boolean`        | `true`                                | —                                                                                                                                                                                                                                                                                                                                                                                                                        | 每次请求时          | FR-14    |
-| `modelOverride`     | `string \| null` | `null`                                | 形如 `provider/model`；`null` 表示使用会话默认模型                                                                                                                                                                                                                                                                                                                                                                       | 每次请求时          | FR-24    |
+| 键                  | 类型      | 默认值                                | 取值约束                                                                                                                                                                                                                                                                                                                                                                                                                 | 生效时机            | 对应需求 |
+| ------------------- | --------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------- | -------- |
+| `defaultTemplateId` | `string`  | `"user-basic"`                        | 必须是 `user` / `system` 模板 id。服务端解析（`TemplateLibrary.resolve`）：显式 `templateId` 不存在或 mode 不匹配时，依次回落到配置值 `defaultTemplateId` → 同 mode 的首个内置模板（user → `user-basic`、system → 首个 `system-*`、iterate → `iterate-general`）；客户端打开卡片选初值（`pickDefaultTemplate`）：配置值（非 iterate）→ `user-basic` → 首个 `user` 模式模板 → 首个非 `iterate` 模板。两条链路都**不告警** | 打开卡片时          | FR-06    |
+| `templateDir`       | `string`  | `"~/.dsh/prompt-optimizer/templates"` | 合法路径；不存在时视为空目录，不报错                                                                                                                                                                                                                                                                                                                                                                                     | 每次列模板 / 重扫时 | FR-07    |
+| `maxInputChars`     | `number`  | `20000`                               | `1000–200000` 的整数                                                                                                                                                                                                                                                                                                                                                                                                     | 每次请求前          | NFR-03   |
+| `stream`            | `boolean` | `true`                                | —                                                                                                                                                                                                                                                                                                                                                                                                                        | 每次请求时          | FR-14    |
 
 **校验规则**：
 
 - 数值越界由 schemastery 在保存时拒绝，并在设置页显示范围提示。
-- 配置共 5 项；旧配置中残留的 `countdownSeconds` 被忽略且不报错，不做迁移。
+- 配置共 4 项；旧配置中残留的 `countdownSeconds` 被忽略且不报错，不做迁移。
 - 卡片内不提供任何配置修改入口（D-11）。
 
 ## 2. 客户端卡片状态模型（仅说明）
@@ -166,7 +165,7 @@ data: <json>
 | `E_AUTH`         | 403       | 宿主 WebServer 的 `auth: 'required'` 准入判定会话未授权                            | `error.auth`        | `ERROR` / `DONE` | 否（刷新页面后重开卡片） |
 | `E_BAD_REQUEST`  | 400       | 参数缺失、`mode` 非法、模板不存在                                                  | `error.badRequest`  | `ERROR` / `DONE` | 否                       |
 | `E_TOO_LONG`     | 413       | `prompt` 去首尾空白后按码点数超 `maxInputChars`（渲染后体积上限见 `04-api.md` §6） | `error.tooLong`     | `ERROR` / `DONE` | 否（需缩短）             |
-| `E_NO_MODEL`     | 409       | 无可用默认模型或 `modelOverride` 不可用                                            | `error.noModel`     | `ERROR` / `DONE` | 否（配置后重开卡片）     |
+| `E_NO_MODEL`     | 409       | 无可用默认模型                                                                     | `error.noModel`     | `ERROR` / `DONE` | 否（配置后重开卡片）     |
 | `E_MODEL_FAILED` | 502       | 模型调用异常、流中断、上游超时                                                     | `error.modelFailed` | `ERROR` / `DONE` | 是                       |
 | `E_ABORTED`      | 499       | 客户端主动 `abort()`                                                               | —（不展示）         | `READY` / `DONE` | —（非错误）              |
 | `E_INTERNAL`     | 500       | 插件内部未预期异常（兜底）                                                         | `error.internal`    | `ERROR` / `DONE` | 是                       |
@@ -193,14 +192,13 @@ data: <json>
 
 ## 7. 与服务端的数据契约
 
-| 字段            | 来源                                                                        | 说明                                                           |
-| --------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `prompt`        | 新建组：`snapshot.text`；继续优化：当前显示版本 `text`（含编辑）            | 新建组使用打开卡片时的草稿原文；继续优化使用选中版本的当前文本 |
-| `mode`          | 新建组：`CardState.mode`；继续优化：`iterate`                               | `user` / `system` / `iterate`                                  |
-| `templateId`    | 新建组：`CardState.templateId`；继续优化：`iterate-general`（本轮仅此一项） | 必须存在于模板库；主下拉不含 `iterate`                         |
-| `direction`     | 仅继续优化：设置界面的方向输入                                              | 新建组**不发送**；`mode=iterate` 时必填（1–500 字符）          |
-| `modelOverride` | 配置项                                                                      | 可空，空则用会话默认模型                                       |
-| `stream`        | 请求体字段（客户端按配置项填入）                                            | 是否使用 SSE；服务端只读请求体，缺省 `true`                    |
+| 字段         | 来源                                                                        | 说明                                                           |
+| ------------ | --------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `prompt`     | 新建组：`snapshot.text`；继续优化：当前显示版本 `text`（含编辑）            | 新建组使用打开卡片时的草稿原文；继续优化使用选中版本的当前文本 |
+| `mode`       | 新建组：`CardState.mode`；继续优化：`iterate`                               | `user` / `system` / `iterate`                                  |
+| `templateId` | 新建组：`CardState.templateId`；继续优化：`iterate-general`（本轮仅此一项） | 必须存在于模板库；主下拉不含 `iterate`                         |
+| `direction`  | 仅继续优化：设置界面的方向输入                                              | 新建组**不发送**；`mode=iterate` 时必填（1–500 字符）          |
+| `stream`     | 请求体字段（客户端按配置项填入）                                            | 是否使用 SSE；服务端只读请求体，缺省 `true`                    |
 
 响应侧只使用 §4 的 SSE 帧与 §5 的错误码，不额外定义字段。
 

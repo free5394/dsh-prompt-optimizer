@@ -107,20 +107,15 @@ try {
     evidence.rangeCount = await section.locator('input[type="range"]').count()
     // 数字字段一个数字输入框，数字框数量应是 1（§11 控件形态）。
     evidence.numberInputCount = await section.locator('input[type="number"]').count()
+    evidence.configFieldCount = await section.locator('[data-dsh-po-config-field]').count()
+    evidence.configFieldLabels = await section
+      .locator('[data-dsh-po-config-field] > label')
+      .allInnerTexts()
+      .catch(() => [])
+    evidence.modelFieldCount = await section.locator('#dsh-po-config-modelOverride').count()
     await page.screenshot({ path: resolve(outDir, 'plugin-config.png'), fullPage: true })
 
     evidence.numberFields = await collectNumberFields(section)
-
-    const model = section.locator('#dsh-po-config-modelOverride')
-    await model.fill('bad-model')
-    await page.waitForTimeout(100)
-    await section.locator('[data-dsh-po-config-save]').click()
-    await page.waitForTimeout(300)
-    evidence.invalidModelMessage = await section.locator('[role="status"]').allInnerTexts()
-    await model.fill('')
-    await page.waitForTimeout(100)
-    await section.locator('[data-dsh-po-config-save]').click()
-    await page.waitForTimeout(300)
 
     const maxInput = section.locator('#dsh-po-config-maxInputChars')
     if ((await maxInput.count()) === 0) {
