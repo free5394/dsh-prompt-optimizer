@@ -14,7 +14,7 @@
 
 | 项   | 要求                                                             |
 | ---- | ---------------------------------------------------------------- |
-| Node | ≥ 24.9.0（见 `package.json` 的 `engines`）                       |
+| Node | `^24.22.3 \|\| >=26.13.1`（见 `package.json` 的 `engines`）      |
 | pnpm | `12.26.0`（见 `packageManager`，建议用 corepack 对齐）           |
 | 系统 | Windows 需 Git for Windows 提供的 `sh.exe`（husky 钩子靠它执行） |
 

@@ -311,7 +311,7 @@ X-Accel-Buffering: no
     "./icon": "./icon/icon.png"
   },
   "files": ["dist", "locale", "icon", "cordis.patch.yml"],
-  "engines": { "node": ">=24.9.0" },
+  "engines": { "node": "^24.22.3 || >=26.13.1" },
   "peerDependencies": {
     "@deepseek-ai/dsh": ">=0.3.0-rc.1 <0.4.0-0",
     "@deepseek-ai/cordis": ">=4.1.0 <5",
