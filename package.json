@@ -62,11 +62,12 @@
     "format:md:check": "node scripts/format-md.mjs --check",
     "format:all": "pnpm run format && pnpm run format:md",
     "format:all:check": "pnpm run format:check && pnpm run format:md:check",
-    "verify": "pnpm run format:all:check && pnpm run lint && pnpm run typecheck && pnpm run test:dot && pnpm run build",
+    "verify": "pnpm run format:all:check && pnpm run lint && pnpm run typecheck && pnpm run test:dot && pnpm run peers:check && pnpm run build",
     "verify:ui": "pnpm run build && node --import tsx scripts/verify-ui.ts",
     "verify:ui:host": "node scripts/verify-ui-host.mjs",
     "verify:full": "pnpm run verify && pnpm run probe:quality",
     "probe:quality": "node scripts/quality-probe.mjs",
+    "peers:check": "node scripts/check-peers.mjs",
     "mutate": "node scripts/mutate.mjs",
     "prepare": "husky",
     "prepack": "pnpm run build"

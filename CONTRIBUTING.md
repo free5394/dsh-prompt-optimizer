@@ -1,6 +1,6 @@
 # 贡献指南
 
-<!-- gate-counts: gates=19 probes=114 steps=5 -->
+<!-- gate-counts: gates=19 probes=116 steps=6 -->
 
 面向人类开发者的入口。规格写在 `docs/specs/`，实施计划写在 `docs/plans/`，工程规范由 `AGENTS.md` 统一约束。
 
@@ -276,6 +276,7 @@ node scripts/ui-config-probe.mjs http://127.0.0.1:3080 .scratch/ui-probe
 
 - 用 `pnpm add` / `pnpm add -D`，锁定文件一并提交；不要手改 `pnpm-lock.yaml`。
 - 运行时依赖要能进 `peerDependencies` 才算合理（本包发布产物只有 `dist/`）；纯工具链的包放 `devDependencies`。
+- `verify` 会跑 `pnpm run peers:check`（解析 `pnpm peers check --json`），`bad`、`missing`、`conflicts` 任一非空即失败；安装时出现 peer 警告不要只当日志看。
 - 新增依赖在 PR 里说明理由与体积影响。
 
 ## 目录结构

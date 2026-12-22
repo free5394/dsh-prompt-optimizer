@@ -71,6 +71,7 @@ const bins = {
   specPathsGate: join(repoRoot, 'scripts', 'check-spec-paths.mjs'),
   specConfigGate: join(repoRoot, 'scripts', 'check-spec-config.mjs'),
   specHostDepsGate: join(repoRoot, 'scripts', 'check-spec-host-deps.mjs'),
+  peersGate: join(repoRoot, 'scripts', 'check-peers.mjs'),
   specCardStateGate: join(repoRoot, 'scripts', 'check-spec-card-state.mjs'),
   specErrorsGate: join(repoRoot, 'scripts', 'check-spec-errors.mjs'),
   specTablesGate: join(repoRoot, 'scripts', 'check-spec-tables.mjs'),
@@ -894,6 +895,33 @@ function main() {
   )
 
   gate(bins.specHostDepsGate, [], '规格版本矩阵检查放行真实仓库', (result) => result.status === 0)
+
+  // peer 依赖解析结果：bad / missing / conflicts 任一非空都必须拦下
+  const peersDrift = join(workDir, 'peers-drift.json')
+  writeFileSync(
+    peersDrift,
+    JSON.stringify({
+      '.': {
+        bad: { '@deepseek-ai/dsh': { wanted: '>=0.3.0-rc.1 <0.4.0-0', found: '0.2.2-rc.5' } },
+        missing: { '@deepseek-ai/dsh-tools': { wanted: '>=0.3.0-rc.1 <0.4.0-0' } },
+        conflicts: [{ peer: '@deepseek-ai/cordis', wanted: '>=4.1.0 <5' }],
+        intersections: {},
+      },
+    }),
+    'utf8',
+  )
+  gate(
+    bins.peersGate,
+    ['--input', peersDrift],
+    'peer 依赖检查拦下 bad / missing / conflicts',
+    (result) =>
+      result.status !== 0 &&
+      /dsh-tools/.test(result.output) &&
+      /版本不符/.test(result.output) &&
+      /冲突/.test(result.output),
+  )
+
+  gate(bins.peersGate, [], 'peer 依赖检查放行真实仓库', (result) => result.status === 0)
 
   // 21–22. at-rule 块内跳过，块外继续检查：一行 @media 不能关掉整份文件的缩进检查
   const stylesMedia = fixture(
