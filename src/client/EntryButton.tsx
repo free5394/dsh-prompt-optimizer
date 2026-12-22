@@ -223,7 +223,6 @@ function EntryButtonView({
             initialTemplateId={runtime.defaultTemplateId}
             maxInputChars={runtime.maxInputChars}
             streaming={runtime.stream}
-            modelLabel={runtime.modelOverride ?? undefined}
             onClose={() => setSnapshot(null)}
           />
         </ErrorBoundary>

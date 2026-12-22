@@ -855,7 +855,9 @@ test('运行态底部只有停止，没有【关闭】', async () => {
 })
 
 test('DONE 底部只有优化，没有【关闭】', async () => {
-  await mountDone('把这句话改得更礼貌')
+  const footerT: Translate = (key, params) =>
+    key === 'footer.defaultModel' ? '默认模型' : t(key, params)
+  await mountDone('把这句话改得更礼貌', { t: footerT })
   assert.deepEqual(footerLabels(), ['action.optimize'], 'DONE 底部按钮')
   assertNoFooterClose('DONE')
   const footer = document.querySelector('.dsh-po-card__footer')
@@ -865,7 +867,7 @@ test('DONE 底部只有优化，没有【关闭】', async () => {
     ['dsh-po-foot-model', 'dsh-po-runbar'],
     'DONE 底部应为单行：模型名 + 运行栏同一 flex 行（不换行）',
   )
-  assert.ok((children[0]?.textContent ?? '').trim() !== '', 'DONE 底部应显示模型名')
+  assert.equal((children[0]?.textContent ?? '').trim(), '默认模型', 'DONE 底部固定显示默认模型')
   const runbar = footer?.querySelector('[data-dsh-po-runbar]')
   const optimize = findAction('optimize')
   assert.ok(optimize !== undefined, '应有优化按钮')

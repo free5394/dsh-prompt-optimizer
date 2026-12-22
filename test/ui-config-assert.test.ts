@@ -14,16 +14,15 @@ function passEvidence(): ConfigEvidence {
   return {
     detailVisible: 1,
     configSection: 1,
-    sectionText: '配置\n默认模板\n用户模板目录\n输入上限\n流式输出\n指定模型',
+    sectionText: '配置\n默认模板\n用户模板目录\n输入上限\n流式输出',
+    configFieldCount: 4,
+    modelFieldCount: 0,
     templateTag: 'SELECT',
     templateOptions: ['user-plan', 'user-basic', 'system-basic'],
     templateGroups: ['用户提示词', '系统提示词'],
     rangeCount: 0,
     numberInputCount: 1,
     numberFields: [{ key: 'maxInputChars', present: true, type: 'number' }],
-    invalidModelMessage: [
-      '指定模型必须是 provider/model 形式，例如 deepseek-official/deepseek-chat。',
-    ],
     invalidMessage: ['输入上限 必须是 1000–200000 的整数。'],
     minAcceptedMessage: [],
     minAcceptedValue: '1000',
@@ -126,10 +125,6 @@ test('输入上限越界仍能保存 → 失败', () => {
   expectFail({ ...passEvidence(), invalidMessage: [] }, '1000–200000')
 })
 
-test('指定模型格式非法仍能保存 → 失败', () => {
-  expectFail({ ...passEvidence(), invalidModelMessage: [] }, 'provider/model')
-})
-
 test('保存后没有回写输入上限 → 失败', () => {
   expectFail({ ...passEvidence(), maxInputAfterSave: '20000' }, '未回写')
 })
@@ -142,17 +137,35 @@ test('设置页缺少字段标签 → 失败', () => {
   expectFail(
     {
       ...passEvidence(),
-      sectionText: '配置\n默认模板\n用户模板目录\n输入上限\n流式输出',
+      sectionText: '配置\n默认模板\n用户模板目录\n输入上限',
+    },
+    '流式输出',
+  )
+})
+
+test('设置页仍显示指定模型 → 失败', () => {
+  expectFail(
+    {
+      ...passEvidence(),
+      sectionText: '配置\n默认模板\n用户模板目录\n输入上限\n流式输出\n指定模型',
     },
     '指定模型',
   )
+})
+
+test('设置页字段数不是 4 → 失败', () => {
+  expectFail({ ...passEvidence(), configFieldCount: 5 }, '配置字段数')
+})
+
+test('设置页仍存在 #dsh-po-config-modelOverride → 失败', () => {
+  expectFail({ ...passEvidence(), modelFieldCount: 1 }, '#dsh-po-config-modelOverride')
 })
 
 test('设置页残留倒计时字段 → 失败', () => {
   expectFail(
     {
       ...passEvidence(),
-      sectionText: '配置\n默认模板\n用户模板目录\n输入上限\n倒计时秒数\n流式输出\n指定模型',
+      sectionText: '配置\n默认模板\n用户模板目录\n输入上限\n倒计时秒数\n流式输出',
     },
     '倒计时秒数',
   )
@@ -170,7 +183,7 @@ test('清单不可用时降级文本输入且降级说明可见 → PASS', () =>
     templateOptions: [],
     templateGroups: [],
     sectionText:
-      '配置\n默认模板\n用户模板目录\n输入上限\n流式输出\n指定模型\n模板清单不可用，直接填写模板 id。',
+      '配置\n默认模板\n用户模板目录\n输入上限\n流式输出\n模板清单不可用，直接填写模板 id。',
   })
   assert.deepEqual(result, { ok: true, failures: [] })
 })

@@ -21,6 +21,8 @@ export interface ConfigEvidence {
   detailVisible?: number
   configSection?: number
   sectionText?: string
+  configFieldCount?: number
+  modelFieldCount?: number
   templateTag?: string | null
   templateOptions?: string[]
   templateGroups?: (string | null)[]
@@ -30,7 +32,6 @@ export interface ConfigEvidence {
   degradeSection?: number
   degradeTag?: string | null
   degradeText?: string
-  invalidModelMessage?: string[]
   invalidMessage?: string[]
   minAcceptedMessage?: string[]
   minAcceptedValue?: string
@@ -44,17 +45,14 @@ const NUMBER_FIELD_KEYS = ['maxInputChars'] as const
 /** 默认模板下拉的两个分组，顺序与卡片下拉一致（06-ui §11）。 */
 const TEMPLATE_GROUPS = ['用户提示词', '系统提示词'] as const
 
-/** 设置页应渲染的 5 个字段标签（06-ui §11，countdownSeconds 已移除）。 */
-const CONFIG_FIELD_LABELS = [
-  '默认模板',
-  '用户模板目录',
-  '输入上限',
-  '流式输出',
-  '指定模型',
-] as const
+/** 设置页应渲染的 4 个字段标签（06-ui §11，countdownSeconds 与指定模型已移除）。 */
+const CONFIG_FIELD_LABELS = ['默认模板', '用户模板目录', '输入上限', '流式输出'] as const
 
 /** 已移除的倒计时字段标签，不得再出现在设置页（issue #94）。 */
 const REMOVED_COUNTDOWN_LABEL = '倒计时秒数'
+
+/** 已移除的指定模型字段标签，不得再出现在设置页。 */
+const REMOVED_MODEL_LABEL = '指定模型'
 
 /** 本期不进下拉的模板前缀：迭代模板只在「继续优化」界面出现（06-ui §14）。 */
 const EXCLUDED_PREFIX = 'iterate'
@@ -96,7 +94,22 @@ export function evaluateConfigEvidence(evidence: ConfigEvidence): AssertionResul
   const sectionText = evidence.sectionText ?? ''
   const missingLabels = CONFIG_FIELD_LABELS.filter((label) => !sectionText.includes(label))
   if (missingLabels.length > 0) {
-    failures.push(`设置页缺少字段标签：${missingLabels.join('、')}（§11 五项配置）`)
+    failures.push(`设置页缺少字段标签：${missingLabels.join('、')}（§11 四项配置）`)
+  }
+  if (evidence.configFieldCount !== CONFIG_FIELD_LABELS.length) {
+    failures.push(
+      `设置页配置字段数不对：期望 ${CONFIG_FIELD_LABELS.length} 个 .dsh-po-config__field，` +
+        `实际 ${String(evidence.configFieldCount ?? '未记录')}（§11 四项配置）`,
+    )
+  }
+  if (evidence.modelFieldCount !== 0) {
+    failures.push(
+      `设置页仍残留已移除的「${REMOVED_MODEL_LABEL}」控件：期望 0 个 ` +
+        `#dsh-po-config-modelOverride，实际 ${String(evidence.modelFieldCount ?? '未记录')}`,
+    )
+  }
+  if (sectionText.includes(REMOVED_MODEL_LABEL)) {
+    failures.push(`设置页仍残留已移除的「${REMOVED_MODEL_LABEL}」文案（FR-24 移除指定模型）`)
   }
   if (sectionText.includes(REMOVED_COUNTDOWN_LABEL)) {
     failures.push(`设置页仍残留已移除的「${REMOVED_COUNTDOWN_LABEL}」字段（#94 移除倒计时）`)
@@ -197,13 +210,6 @@ export function evaluateConfigEvidence(evidence: ConfigEvidence): AssertionResul
   }
   if (!(evidence.degradeText ?? '').includes(FALLBACK_HINT)) {
     failures.push(`模板清单为空时降级说明里没有「${FALLBACK_HINT}」提示（§11 降级可见）`)
-  }
-
-  const invalidModel = evidence.invalidModelMessage ?? []
-  if (!invalidModel.some((one) => one.includes('provider/model'))) {
-    failures.push(
-      `指定模型格式非法时没有拒绝保存：期望提示含 provider/model，实际 ${invalidModel.join('、') || '空'}`,
-    )
   }
 
   const invalid = evidence.invalidMessage ?? []

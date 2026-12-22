@@ -6,7 +6,7 @@
  * 避免默认值在设置页与探针之间漂移。
  */
 
-/** 五项配置的 TypeScript 形状。 */
+/** 四项配置的 TypeScript 形状。 */
 export interface PromptOptimizerConfig {
   /** 新建优化组时预选的模板 id。 */
   readonly defaultTemplateId: string
@@ -16,8 +16,6 @@ export interface PromptOptimizerConfig {
   readonly maxInputChars: number
   /** 是否默认使用 SSE 流式返回。 */
   readonly stream: boolean
-  /** 固定模型选择；null 表示跟随 `agentDefaultModel`。 */
-  readonly modelOverride: string | null
 }
 
 /** 规范默认值；与规格 03-data-model.md 的默认值表一致。 */
@@ -26,7 +24,6 @@ export const CONFIG_DEFAULTS: PromptOptimizerConfig = {
   templateDir: '~/.dsh/prompt-optimizer/templates',
   maxInputChars: 20000,
   stream: true,
-  modelOverride: null,
 }
 
 /** 配置项顺序；设置页按此顺序渲染，探针证据也按此顺序输出。 */
@@ -35,5 +32,4 @@ export const CONFIG_KEYS: readonly (keyof PromptOptimizerConfig)[] = [
   'templateDir',
   'maxInputChars',
   'stream',
-  'modelOverride',
 ]

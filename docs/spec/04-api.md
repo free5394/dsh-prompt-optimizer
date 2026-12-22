@@ -167,7 +167,7 @@ X-Accel-Buffering: no
 3. 读取并解析 JSON；请求体超过 256 KiB → `E_BAD_REQUEST`；非法 JSON → `E_BAD_REQUEST`。
 4. 校验字段类型、枚举、长度；`prompt` 按 `trim()` 后的**码点数**超过 `maxInputChars` → `E_TOO_LONG`；`direction` 按 `trim()` 后的**码点数**超过 500 → `E_BAD_REQUEST`。
 5. 解析模板并渲染消息（内置 → 用户目录）：找不到或 `mode` 不匹配 → `E_BAD_REQUEST`；默认模板不匹配 → 按 §4.1 回退。渲染后消息总字节超过 128 KiB → `E_TOO_LONG`。
-6. 解析模型：`modelOverride` 非空则按 `provider/model` 解析，否则用 `ctx.agentDefaultModel.currentSelection()`；`E_NO_MODEL` 有三种触发：「宿主没有可用的 llm 服务」（`ctx.llm` 缺失）、「未配置可用模型」（解析不出模型路由）、「配置的模型不可用」（`modelOverride` 指向的模型校验抛错——**仅当宿主暴露 `llm.resolveModelInfo` 时才做这项校验**，否则跳过）。
+6. 解析模型：始终使用 `ctx.agentDefaultModel.currentSelection()`；`E_NO_MODEL` 有两种触发：「宿主没有可用的 llm 服务」（`ctx.llm` 缺失）、「未配置可用模型」（取不到模型路由）。
 7. 写入 SSE 头，发 `start`。
 8. `ctx.llm.stream(...)` 逐段发 `delta`；累计文本。
 9. 结束发 `done`；异常按 §6 映射后发 `error`。
@@ -209,7 +209,7 @@ X-Accel-Buffering: no
 | ---------------- | ----- | ------------------------------------------------------------------------------------------------------------- | --------------------------- | --------------------- |
 | `E_BAD_REQUEST`  | `400` | JSON 非法、字段缺失/类型错误、枚举越界、模板不存在                                                            | 否                          | `error.badRequest`    |
 | `E_AUTH`         | `403` | 宿主 WebServer 的 `auth: 'required'` 准入判定会话无效（返回宿主 401/403，不带统一错误体；客户端按状态码映射） | 否（刷新页面）              | `error.auth`          |
-| `E_NO_MODEL`     | `409` | 无可用模型，或 `modelOverride` 指向不可用模型                                                                 | 否（去设置）                | `error.noModel`       |
+| `E_NO_MODEL`     | `409` | 无可用默认模型                                                                                                | 否（去设置）                | `error.noModel`       |
 | `E_TOO_LONG`     | `413` | `prompt` 按 `trim()` 后的码点数超过 `maxInputChars`，或渲染后消息总字节超过 128 KiB                           | 否                          | `error.tooLong`       |
 | `E_ABORTED`      | `499` | 客户端主动停止或断开                                                                                          | —（非错误，用户可重新开始） | —（静默丢弃，不展示） |
 | `E_MODEL_FAILED` | `502` | 模型调用失败、流中断、上游 4xx/5xx                                                                            | 是（原样重发）              | `error.modelFailed`   |
@@ -292,7 +292,6 @@ X-Accel-Buffering: no
 | `templateDir`       | 用户模板扫描根目录                         |
 | `maxInputChars`     | 请求校验上限                               |
 | `stream`            | 客户端默认流式开关（请求体 `stream` 优先） |
-| `modelOverride`     | 模型解析覆盖项                             |
 
 ## 9. 包清单契约
 

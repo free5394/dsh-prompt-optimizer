@@ -1572,7 +1572,7 @@ function main() {
 
   const anchorSelector = probeSelectorRoot(
     'probe-selector-anchor',
-    "await page.locator('[data-dsh-po-actions] button').click()\ndocument.querySelector('#dsh-po-config-modelOverride')\n",
+    "await page.locator('[data-dsh-po-actions] button').click()\ndocument.querySelector('#dsh-po-config-maxInputChars')\n",
   )
   check('探针选择器检查放行锚点与 id', accepts(anchorSelector))
 

@@ -61,14 +61,14 @@ interface FieldShellProps {
   readonly children: ReactNode
 }
 
-/** 字段外框：标签 + 控件 + 说明文案；五类字段共用同一套 DOM 结构。 */
+/** 字段外框：标签 + 控件 + 说明文案；四类字段共用同一套 DOM 结构。 */
 function FieldShell({ field, id, label, hintId, hint, toggle, children }: FieldShellProps) {
   const className = toggle
     ? 'dsh-po-config__field dsh-po-config__field--toggle'
     : 'dsh-po-config__field'
   const labelNode = <label htmlFor={id}>{label}</label>
   return (
-    <div className={className} key={field}>
+    <div className={className} data-dsh-po-config-field="" key={field}>
       {toggle !== true && labelNode}
       {children}
       {toggle === true && labelNode}
@@ -199,8 +199,6 @@ export function ConfigForm({ form, t, templates }: ConfigFormProps) {
         return translate(issue.key, { field })
       case 'config.invalidNumber':
         return translate(issue.key, { field, min: issue.min, max: issue.max })
-      default:
-        return translate(issue.key)
     }
   }
 

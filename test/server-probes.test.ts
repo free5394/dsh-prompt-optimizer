@@ -127,12 +127,20 @@ describe('configEvidence', () => {
   it('按固定键序输出一行 JSON', () => {
     assert.equal(
       configEvidence(CONFIG_DEFAULTS),
-      '{"defaultTemplateId":"user-basic","templateDir":"~/.dsh/prompt-optimizer/templates","maxInputChars":20000,"stream":true,"modelOverride":null}',
+      '{"defaultTemplateId":"user-basic","templateDir":"~/.dsh/prompt-optimizer/templates","maxInputChars":20000,"stream":true}',
     )
   })
 
-  it('modelOverride 缺省时补成 null', () => {
-    const { modelOverride: _ignored, ...rest } = CONFIG_DEFAULTS
-    assert.match(configEvidence(rest as typeof CONFIG_DEFAULTS), /"modelOverride":null/)
+  it('旧对象多带 modelOverride 时证据不包含该键', () => {
+    const legacy = {
+      ...CONFIG_DEFAULTS,
+      modelOverride: 'deepseek-official/deepseek-chat',
+    } as unknown as typeof CONFIG_DEFAULTS
+    const evidence = configEvidence(legacy)
+    assert.equal(
+      evidence,
+      '{"defaultTemplateId":"user-basic","templateDir":"~/.dsh/prompt-optimizer/templates","maxInputChars":20000,"stream":true}',
+    )
+    assert.equal(evidence.includes('modelOverride'), false)
   })
 })
