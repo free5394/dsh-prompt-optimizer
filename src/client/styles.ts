@@ -135,6 +135,7 @@ export const STYLES = `
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  scrollbar-gutter: stable;
   padding: 0 14px 12px;
 }
 .dsh-po-modal__panel > .dsh-po-card__section + .dsh-po-card__section {
