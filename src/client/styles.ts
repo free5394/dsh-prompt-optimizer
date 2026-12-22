@@ -135,6 +135,7 @@ export const STYLES = `
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  scrollbar-gutter: stable;
   padding: 0 14px 12px;
 }
 .dsh-po-modal__panel > .dsh-po-card__section + .dsh-po-card__section {
@@ -565,7 +566,7 @@ export const STYLES = `
   gap: 8px;
   margin-top: 16px;
 }
-/* ===== v3 定稿布局：底部模型名 / 优化区域 / 分段胶囊 / 结果文档视觉 / 版本行 ===== */
+/* ===== v3 定稿布局：底部模型名 / 优化区域 / 结果编辑框视觉 / 版本行 ===== */
 .dsh-po-foot-model {
   display: flex;
   align-items: center;
@@ -628,45 +629,12 @@ export const STYLES = `
   font-weight: 600;
   color: var(--dsw-alias-label-secondary);
 }
-.dsh-po-segrow {
-  display: flex;
-  margin: 0 0 8px;
-}
-.dsh-po-segs {
-  display: inline-flex;
-  padding: 2px;
-  border-radius: 7px;
-  background: var(--dsw-alias-interactive-bg-hover);
-}
-.dsh-po-seg {
-  border: none;
-  background: transparent;
-  color: var(--dsw-alias-label-secondary);
-  font: inherit;
-  font-size: 12px;
-  line-height: 18px;
-  padding: 3px 10px;
-  border-radius: 5px;
-  cursor: pointer;
-}
-.dsh-po-seg--on {
-  background: var(--dsw-alias-bg-layer-1);
-  color: var(--dsw-alias-label-primary);
-  font-weight: 600;
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--dsw-alias-bg-mask-1) 30%, transparent);
-}
-.dsh-po-seg:focus-visible,
 .dsh-po-src-edit:focus-visible {
   outline: 2px solid var(--dsw-alias-state-business-primary);
   outline-offset: 1px;
 }
-/* 结果只读框沿用 .dsh-po-textbox 几何，只额外多一条最小高度（06 §4/§12）；原始区与历史区正文不设最小高。 */
-.dsh-po-doc-md {
-  min-height: 160px;
-}
 .dsh-po-src-edit {
   margin: 6px 0 0;
-  min-height: 160px;
   box-sizing: border-box;
   width: 100%;
   padding: 11px 12px;

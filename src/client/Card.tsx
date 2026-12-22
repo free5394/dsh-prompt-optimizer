@@ -94,7 +94,6 @@ export function Card(props: CardProps) {
   const [historySelection, setHistorySelection] = useState<Record<string, string>>({})
   const [clock, setClock] = useState(() => Date.now())
   const [language] = useState<'zh' | 'en'>(uiLanguage)
-  const [resultView, setResultView] = useState<'original' | 'result'>('result')
   // 原始提示词 / 历史优化两区的折叠态（本地 UI 状态）：默认折叠；换相位与再次优化都不
   // 重置，重开卡片回到默认；运行期由 regionsLocked 锁定可交互性，不改写任何开合态。
   const [originalExpanded, setOriginalExpanded] = useState(false)
@@ -109,7 +108,7 @@ export function Card(props: CardProps) {
   const headerRef = useRef<HTMLDivElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
   const footerRef = useRef<HTMLDivElement>(null)
-  const resultRef = useRef<HTMLPreElement>(null)
+  const resultRef = useRef<HTMLTextAreaElement>(null)
   const iterateDirectionRef = useRef<HTMLTextAreaElement>(null)
   const iterateOpenRef = useRef(false)
   // 模态关闭后焦点归还到「继续优化」触发按钮（规格 06 §14 / 无障碍）。
@@ -509,8 +508,8 @@ export function Card(props: CardProps) {
     .join(' ')
 
   /**
-   * 优化工作区：运行期与 DONE 共用一套外壳与三行（跨相位同构，06 §4）。
-   * locked 只影响可交互性与 aria-disabled，不改变任何 open、不增删任何行。
+   * 优化工作区：运行期与 DONE 共用一套外壳与结果编辑框（跨相位同构，06 §4）。
+   * locked 只影响可交互性与 aria-disabled，不改变任何 open、不增删任何节点。
    */
   const isError = state.phase === 'error'
   return createPortal(
@@ -610,8 +609,6 @@ export function Card(props: CardProps) {
                   view={view}
                   locked={regionsLocked}
                   maxInputChars={maxInputChars}
-                  resultView={resultView}
-                  setResultView={setResultView}
                   onSelectVersion={(versionId) => {
                     dispatch({ type: 'version', versionId })
                   }}
