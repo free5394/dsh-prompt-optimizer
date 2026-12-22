@@ -292,28 +292,50 @@ export const STYLES = `
   font-size: 12px;
   line-height: 18px;
 }
+.dsh-po-config__card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0 16px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md, 12px);
+  background: var(--dsw-alias-bg-layer-2);
+}
 .dsh-po-config__grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 16px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 .dsh-po-config__field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
   min-width: 0;
+  padding: 12px 0;
+}
+.dsh-po-config__field + .dsh-po-config__field {
+  border-top: 0.5px solid var(--dsw-alias-border-l3);
+}
+.dsh-po-config__field > label {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--dsw-alias-label-primary);
 }
 .dsh-po-config__field input[type='text'],
 .dsh-po-config__field input[type='number'],
 .dsh-po-config__field select {
   box-sizing: border-box;
   width: 100%;
-  padding: 5px 8px;
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 6px;
-  background: var(--dsw-alias-bg-layer-1);
+  height: 34px;
+  padding: 0 12px;
+  border: 0.5px solid var(--dsw-alias-border-l4);
+  border-radius: var(--dsw-radius-md, 12px);
+  background: var(--dsw-alias-bg-layer-3);
   color: var(--dsw-alias-label-primary);
   font: inherit;
+  font-size: 13px;
+  line-height: 20px;
 }
 .dsh-po-config__field :is(input, select):focus-visible {
   outline: 2px solid var(--dsw-alias-state-business-primary);
@@ -322,16 +344,27 @@ export const STYLES = `
 .dsh-po-config__actions {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
   min-width: 0;
   gap: 10px;
+  padding: 12px 0;
+  border-top: 0.5px solid var(--dsw-alias-border-l3);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
 }
 .dsh-po-config__save {
-  padding: 5px 14px;
+  box-sizing: border-box;
+  height: 36px;
+  padding: 0 14px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--dsw-radius-md, 12px);
   background: var(--dsw-alias-button-primary-fill);
   color: var(--dsw-alias-label-primary-foreground);
   font: inherit;
+  font-size: 14px;
+  line-height: 22px;
   cursor: pointer;
 }
 .dsh-po-config__error {

@@ -257,117 +257,121 @@ export function ConfigForm({ form, t, templates }: ConfigFormProps) {
           {translate('config.conflict')}
         </p>
       )}
-      <div className="dsh-po-config__grid">
-        {FIELDS.map((field) => {
-          const id = `dsh-po-config-${field.key}`
-          const hintId = `${id}-hint`
-          const label = translate(`config.field.${field.key}`)
-          const hint = translate(`config.hint.${field.key}`)
-          const shell = { field: field.key, id, label, hintId }
-          if (field.kind === 'text') {
-            return (
-              <FieldShell key={field.key} {...shell} hint={hint}>
-                <input
-                  id={id}
-                  type="text"
-                  value={String(draft[field.key] ?? '')}
-                  disabled={disabled}
-                  aria-describedby={hintId}
-                  onChange={(event) => update(field.key, event.target.value)}
-                />
-              </FieldShell>
-            )
-          }
-          if (field.kind === 'template') {
-            const current = String(draft[field.key] ?? '')
-            // 当前值不在清单里（模板被删或清单降级后残留）时补一个同值临时项，
-            // 否则下拉会把已保存的值显示成第一项。
-            const missing =
-              templateSelectable &&
-              current !== '' &&
-              !templateGroups.some((group) => group.items.some((item) => item.id === current))
-            if (templateSelectable) {
+      <div className="dsh-po-config__card" data-dsh-po-config-card="">
+        <div className="dsh-po-config__grid" data-dsh-po-config-grid="">
+          {FIELDS.map((field) => {
+            const id = `dsh-po-config-${field.key}`
+            const hintId = `${id}-hint`
+            const label = translate(`config.field.${field.key}`)
+            const hint = translate(`config.hint.${field.key}`)
+            const shell = { field: field.key, id, label, hintId }
+            if (field.kind === 'text') {
               return (
                 <FieldShell key={field.key} {...shell} hint={hint}>
-                  <select
-                    className="dsh-po-select"
+                  <input
                     id={id}
+                    type="text"
+                    value={String(draft[field.key] ?? '')}
+                    disabled={disabled}
+                    aria-describedby={hintId}
+                    onChange={(event) => update(field.key, event.target.value)}
+                  />
+                </FieldShell>
+              )
+            }
+            if (field.kind === 'template') {
+              const current = String(draft[field.key] ?? '')
+              // 当前值不在清单里（模板被删或清单降级后残留）时补一个同值临时项，
+              // 否则下拉会把已保存的值显示成第一项。
+              const missing =
+                templateSelectable &&
+                current !== '' &&
+                !templateGroups.some((group) => group.items.some((item) => item.id === current))
+              if (templateSelectable) {
+                return (
+                  <FieldShell key={field.key} {...shell} hint={hint}>
+                    <select
+                      className="dsh-po-select"
+                      id={id}
+                      value={current}
+                      disabled={disabled}
+                      aria-describedby={hintId}
+                      onChange={(event) => update(field.key, event.target.value)}
+                    >
+                      {missing && <option value={current}>{current}</option>}
+                      {templateGroups.map((group) => (
+                        <optgroup key={group.labelKey} label={translate(group.labelKey)}>
+                          {group.items.map((item) => (
+                            <option key={item.id} value={item.id}>
+                              {templateName(item, language)}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ))}
+                    </select>
+                  </FieldShell>
+                )
+              }
+              // 降级：清单加载中/失败/为空时退回文本输入，降级状态在字段说明里可见。
+              const unavailableHint = translate(
+                templateState === 'loading'
+                  ? 'config.templateLoading'
+                  : 'config.templateUnavailable',
+              )
+              return (
+                <FieldShell key={field.key} {...shell} hint={unavailableHint}>
+                  <input
+                    id={id}
+                    type="text"
                     value={current}
                     disabled={disabled}
                     aria-describedby={hintId}
                     onChange={(event) => update(field.key, event.target.value)}
-                  >
-                    {missing && <option value={current}>{current}</option>}
-                    {templateGroups.map((group) => (
-                      <optgroup key={group.labelKey} label={translate(group.labelKey)}>
-                        {group.items.map((item) => (
-                          <option key={item.id} value={item.id}>
-                            {templateName(item, language)}
-                          </option>
-                        ))}
-                      </optgroup>
-                    ))}
-                  </select>
+                  />
                 </FieldShell>
               )
             }
-            // 降级：清单加载中/失败/为空时退回文本输入，降级状态在字段说明里可见。
-            const unavailableHint = translate(
-              templateState === 'loading' ? 'config.templateLoading' : 'config.templateUnavailable',
-            )
-            return (
-              <FieldShell key={field.key} {...shell} hint={unavailableHint}>
-                <input
-                  id={id}
-                  type="text"
-                  value={current}
-                  disabled={disabled}
-                  aria-describedby={hintId}
-                  onChange={(event) => update(field.key, event.target.value)}
-                />
-              </FieldShell>
-            )
-          }
-          if (field.kind === 'number') {
-            const min = field.min ?? 0
-            const max = field.max ?? 0
-            const raw = String(draft[field.key] ?? '')
-            return (
-              <FieldShell key={field.key} {...shell} hint={hint}>
-                <input
-                  id={id}
-                  className="dsh-po-config__number-input"
-                  type="number"
-                  value={raw}
-                  min={min}
-                  max={max}
-                  step={1}
-                  disabled={disabled}
-                  aria-describedby={hintId}
-                  onChange={(event) => update(field.key, event.target.value)}
-                />
-              </FieldShell>
-            )
-          }
-        })}
-      </div>
-      <div className="dsh-po-config__actions">
-        <button
-          className="dsh-po-config__save"
-          data-dsh-po-config-save=""
-          type="button"
-          disabled={disabled}
-          onClick={() => void save()}
-        >
-          {translate(status === 'saving' ? 'config.saving' : 'config.save')}
-        </button>
-        {status === 'saved' && <span role="status">{translate('config.saved')}</span>}
-        {status === 'failed' && <span role="status">{translate('config.failed')}</span>}
-        {error !== undefined && (
-          <span role="status" className="dsh-po-config__error">
-            {error}
-          </span>
-        )}
+            if (field.kind === 'number') {
+              const min = field.min ?? 0
+              const max = field.max ?? 0
+              const raw = String(draft[field.key] ?? '')
+              return (
+                <FieldShell key={field.key} {...shell} hint={hint}>
+                  <input
+                    id={id}
+                    className="dsh-po-config__number-input"
+                    type="number"
+                    value={raw}
+                    min={min}
+                    max={max}
+                    step={1}
+                    disabled={disabled}
+                    aria-describedby={hintId}
+                    onChange={(event) => update(field.key, event.target.value)}
+                  />
+                </FieldShell>
+              )
+            }
+          })}
+        </div>
+        <div className="dsh-po-config__actions">
+          <button
+            className="dsh-po-config__save"
+            data-dsh-po-config-save=""
+            type="button"
+            disabled={disabled}
+            onClick={() => void save()}
+          >
+            {translate(status === 'saving' ? 'config.saving' : 'config.save')}
+          </button>
+          {status === 'saved' && <span role="status">{translate('config.saved')}</span>}
+          {status === 'failed' && <span role="status">{translate('config.failed')}</span>}
+          {error !== undefined && (
+            <span role="alert" className="dsh-po-config__error">
+              {error}
+            </span>
+          )}
+        </div>
       </div>
     </section>
   )

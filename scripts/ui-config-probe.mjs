@@ -116,6 +116,41 @@ try {
     evidence.streamFieldCount = await section.locator('#dsh-po-config-stream').count()
     evidence.toggleFieldCount = await section.locator('input[type="checkbox"]').count()
     await page.screenshot({ path: resolve(outDir, 'plugin-config.png'), fullPage: true })
+    // 设置卡视觉：单列排布、控件 34px 高、0.5px 边框、圆角 12px（§11 / DESIGN.md）。
+    const firstField = section.locator('[data-dsh-po-config-field]').first()
+    const card = section.locator('[data-dsh-po-config-card]').first()
+    evidence.configCard = await card.count()
+    evidence.configColumns = await section
+      .locator('[data-dsh-po-config-grid]')
+      .evaluate((el) => getComputedStyle(el).gridTemplateColumns)
+      .catch(() => '')
+    evidence.configFieldHeights = await firstField
+      .locator('input, select')
+      .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)))
+      .catch(() => [])
+    evidence.configControlStyle = await firstField
+      .locator('input, select')
+      .evaluateAll((els) => {
+        const style = getComputedStyle(els[0])
+        return { borderTopWidth: style.borderTopWidth, borderRadius: style.borderRadius }
+      })
+      .catch(() => null)
+    await firstField.locator('input, select').first().focus()
+    evidence.configFocusRing = await firstField
+      .locator('input, select')
+      .first()
+      .evaluate((el) => {
+        const style = getComputedStyle(el)
+        return { width: style.outlineWidth, style: style.outlineStyle }
+      })
+      .catch(() => null)
+    await page.keyboard.press('Escape')
+    await section
+      .locator('[data-dsh-po-config-field]')
+      .first()
+      .locator('input, select')
+      .first()
+      .blur()
 
     evidence.numberFields = await collectNumberFields(section)
 
@@ -126,7 +161,9 @@ try {
       await maxInput.fill('200001')
       await section.locator('[data-dsh-po-config-save]').click()
       await page.waitForTimeout(400)
-      evidence.invalidMessage = await section.locator('[role="status"]').allInnerTexts()
+      evidence.invalidMessage = await section
+        .locator('[role="alert"], [role="status"]')
+        .allInnerTexts()
 
       await maxInput.fill('1000')
       await section.locator('[data-dsh-po-config-save]').click()
