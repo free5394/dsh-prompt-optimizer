@@ -67,7 +67,7 @@ function regionBody(region: string): RegionBodyStyle {
     paddingLeft: '12px',
     marginTop: '6px',
     whiteSpace: 'pre-wrap',
-    overflowWrap: editable ? 'break-word' : 'anywhere',
+    overflowWrap: 'anywhere',
     minHeight: editable ? 'auto' : '0px',
   }
 }
@@ -121,6 +121,8 @@ function passEvidence(): OptimizeEvidence {
     footerButtons: ['优化'],
     primaryButtons: ['继续优化'],
     donePrimaryButtons: ['继续优化'],
+    readyPrimaryButtons: ['开始优化'],
+    errorPrimaryButtons: ['开始优化'],
     originalCollapsed: true,
     originalReadonly: true,
     doneEditable: true,
@@ -532,6 +534,41 @@ test('三区正文换行策略均为 anywhere → 通过（06 §8：只读与编
     }),
   )
   assert.deepEqual(result, { ok: true, failures: [] })
+})
+
+test('READY 相位主按钮不是「开始优化」→ 失败', () => {
+  expectFail({ ...passEvidence(), readyPrimaryButtons: ['优化'] }, 'READY 卡片内应只有一个主按钮')
+})
+
+test('READY 相位出现两个主按钮 → 失败', () => {
+  expectFail(
+    { ...passEvidence(), readyPrimaryButtons: ['开始优化', '优化'] },
+    'READY 卡片内应只有一个主按钮',
+  )
+})
+
+test('ERROR 相位主按钮不是「开始优化」→ 失败', () => {
+  expectFail({ ...passEvidence(), errorPrimaryButtons: ['重试'] }, 'ERROR 卡片内应只有一个主按钮')
+})
+
+test('编辑框 overflow-wrap 单独退成 break-word → 失败（绝对值断言）', () => {
+  expectFail(
+    withRegionLayout({
+      bodies: mapBodies((body) =>
+        body.region === 'optimize' ? { ...body, overflowWrap: 'break-word' } : body,
+      ),
+    }),
+    'optimize 正文 overflow-wrap 应为 anywhere',
+  )
+})
+
+test('三区一起退成 break-word → 失败（互等挡不住，绝对值挡住）', () => {
+  expectFail(
+    withRegionLayout({
+      bodies: mapBodies((body) => ({ ...body, overflowWrap: 'break-word' })),
+    }),
+    '正文 overflow-wrap 应为 anywhere',
+  )
 })
 
 test('原始提示词未默认折叠 → 失败', () => {

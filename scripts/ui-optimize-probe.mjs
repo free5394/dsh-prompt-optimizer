@@ -554,6 +554,7 @@ try {
   await entry.first().waitFor({ timeout: 15_000 })
   await entry.first().click()
   await page.waitForSelector('[data-dsh-po-card]', { timeout: 15_000 })
+  evidence.readyPrimaryButtons = await readPrimaryButtons()
   evidence.readyText = await page.locator('[data-dsh-po-card]').innerText()
   evidence.templateOptions = await page
     .locator('[data-dsh-po-card] [data-dsh-po-template] option')
@@ -1001,6 +1002,7 @@ try {
   await entry.first().click()
   await page.waitForSelector('[data-dsh-po-error]', { timeout: 20_000 })
   evidence.errorFooterButtons = await page.locator('[data-dsh-po-footer] button').allTextContents()
+  evidence.errorPrimaryButtons = await readPrimaryButtons()
   evidence.errorTemplateDisabled = await page.locator('[data-dsh-po-template]').isDisabled()
   evidence.errorBlockInOptRegion = await page.evaluate(
     () => document.querySelector('[data-dsh-po-opt-region] [data-dsh-po-error]') !== null,

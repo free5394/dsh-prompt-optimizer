@@ -41,8 +41,9 @@ export interface ConfigEvidence {
   savedMessage?: string[]
   maxInputAfterSave?: string
   configCard?: number
-  configColumns?: string
   configFieldHeights?: number[]
+  /** 各设置字段的几何（left / width）：单列时逐项相等，两列时不等。 */
+  configFieldRects?: { readonly left: number; readonly width: number }[]
   configControlStyle?: {
     borderTopWidth?: string
     declaredBorder?: string
@@ -91,9 +92,6 @@ const MIN_ACCEPTED_VALUE = '1000'
  * 这里只认这个公共片段，改文案不至于把合法降级判红。
  */
 const FALLBACK_HINT = '模板清单'
-
-/** 设置卡单列排布：网格容器的 grid-template-columns 不应出现多列（§11 / DESIGN.md）。 */
-const SINGLE_COLUMN_GRID = /^(none|)$/
 
 /** 设置页控件统一高度（px，§11 / DESIGN.md：34px 控件、36px 保存按钮）。 */
 const CONTROL_HEIGHT = '34px'
@@ -309,12 +307,14 @@ export function evaluateConfigEvidence(evidence: ConfigEvidence): AssertionResul
       )}`,
     )
   }
-  if (!SINGLE_COLUMN_GRID.test(evidence.configColumns ?? '')) {
-    failures.push(
-      `设置页应为单列排布：grid-template-columns 应为 none，实际 ${String(
-        evidence.configColumns ?? '未记录',
-      )}`,
-    )
+  const fieldRects = evidence.configFieldRects ?? []
+  const [firstRect] = fieldRects
+  const singleColumn =
+    firstRect !== undefined &&
+    fieldRects.every((rect) => rect.left === firstRect.left && rect.width === firstRect.width)
+  if (!singleColumn) {
+    const seen = fieldRects.map((rect) => `left=${rect.left}, width=${rect.width}`).join('；')
+    failures.push(`设置页应为单列排布：各字段 left/width 应一致，实际 ${seen || '未记录'}`)
   }
   const heights = evidence.configFieldHeights ?? []
   if (heights.length === 0 || heights.some((height) => height !== px(CONTROL_HEIGHT))) {

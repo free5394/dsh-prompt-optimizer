@@ -35,7 +35,11 @@ function passEvidence(): ConfigEvidence {
     degradeTag: 'INPUT',
     degradeText: '配置\n默认模板\n模板清单不可用，直接填写模板 id。',
     configCard: 1,
-    configColumns: 'none',
+    configFieldRects: [
+      { left: 24, width: 560 },
+      { left: 24, width: 560 },
+      { left: 24, width: 560 },
+    ],
     configFieldHeights: [34, 34, 34],
     configControlStyle: { borderTopWidth: '0.5px', borderRadius: '12px' },
     configFocusRing: { width: '2px', style: 'solid' },
@@ -254,8 +258,36 @@ test('设置卡缺容器 → 失败', () => {
   expectFail({ ...passEvidence(), configCard: 0 }, '设置卡容器')
 })
 
-test('设置页排成两列 → 失败', () => {
-  expectFail({ ...passEvidence(), configColumns: '120px 120px' }, '单列排布')
+test('设置页排成两列（字段几何不同）→ 失败', () => {
+  expectFail(
+    {
+      ...passEvidence(),
+      configFieldRects: [
+        { left: 24, width: 260 },
+        { left: 320, width: 260 },
+        { left: 24, width: 560 },
+      ],
+    },
+    '单列排布',
+  )
+})
+
+test('字段几何宽度不一致 → 失败（只判 left 会被同左缘不等宽放过）', () => {
+  expectFail(
+    {
+      ...passEvidence(),
+      configFieldRects: [
+        { left: 24, width: 260 },
+        { left: 24, width: 560 },
+        { left: 24, width: 560 },
+      ],
+    },
+    '单列排布',
+  )
+})
+
+test('缺少字段几何证据 → 失败', () => {
+  expectFail({ ...passEvidence(), configFieldRects: undefined }, '单列排布')
 })
 
 test('控件高度不是 34px → 失败', () => {

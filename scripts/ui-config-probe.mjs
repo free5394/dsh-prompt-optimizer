@@ -120,13 +120,19 @@ try {
     const firstField = section.locator('[data-dsh-po-config-field]').first()
     const card = section.locator('[data-dsh-po-config-card]').first()
     evidence.configCard = await card.count()
-    evidence.configColumns = await section
-      .locator('[data-dsh-po-config-grid]')
-      .evaluate((el) => getComputedStyle(el).gridTemplateColumns)
-      .catch(() => '')
     evidence.configFieldHeights = await firstField
       .locator('input, select')
       .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)))
+      .catch(() => [])
+    // 单列判定走几何：每个字段的 left / width 全相等（flex 容器的 gridTemplateColumns 恒为 none，判不出）。
+    evidence.configFieldRects = await section
+      .locator('[data-dsh-po-config-field]')
+      .evaluateAll((els) =>
+        els.map((el) => {
+          const rect = el.getBoundingClientRect()
+          return { left: Math.round(rect.left), width: Math.round(rect.width) }
+        }),
+      )
       .catch(() => [])
     // Chromium 把 0.5px 发丝描边的计算值报为 1px；要区分「0.5px 代码」与「真 1px 代码」，
     // 只能回看样式表规则本身声明的宽度（06-ui §8 / DESIGN.md）。这段必须写在 evaluate 回调内部，

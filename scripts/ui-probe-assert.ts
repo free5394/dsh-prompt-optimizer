@@ -130,6 +130,10 @@ export interface OptimizeEvidence {
   primaryButtons?: string[]
   /** DONE 稳定态重采的主按钮文案（与 primaryButtons 互证）。 */
   donePrimaryButtons?: string[]
+  /** READY 相位（打开卡片、自动开始前）看似主按钮的按钮文案：只允许「开始优化」。 */
+  readyPrimaryButtons?: string[]
+  /** ERROR 相位看似主按钮的按钮文案：只允许「开始优化」。 */
+  errorPrimaryButtons?: string[]
   originalCollapsed?: boolean
   originalReadonly?: boolean
   doneEditable?: boolean
@@ -483,6 +487,15 @@ function assertBodiesEqual(
       }
     }
   }
+  // 绝对值断言（06 §8）：三区只读正文与结果编辑框的 overflow-wrap 都必须是 anywhere。
+  // 只判互等挡不住「三区一起退成 break-word / normal」；edit 框曾单独回退时也看不出来。
+  for (const body of bodies) {
+    if (body.overflowWrap !== 'anywhere') {
+      failures.push(
+        `${body.region} 正文 overflow-wrap 应为 anywhere（06 §8）：实际 ${String(body.overflowWrap ?? '未测')}`,
+      )
+    }
+  }
   if (editable !== undefined && readonlyBase !== undefined) {
     if (tokens !== undefined && tokens !== null) {
       if (editable.borderTopColor === tokens.borderL1) {
@@ -580,6 +593,23 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
     if (list.length !== 1 || list[0] !== CONTINUE_OPTIMIZE) {
       failures.push(
         `DONE 卡片内应只有一个主按钮「${CONTINUE_OPTIMIZE}」：实际 ${list.join('、') || '空'}`,
+      )
+    }
+  }
+  // 全相位主按钮计数（06 §6）：READY / ERROR 的唯一主按钮是「开始优化」，RUNNING / STOPPING 无主按钮。
+  if (evidence.readyPrimaryButtons !== undefined) {
+    const list = evidence.readyPrimaryButtons
+    if (list.length !== 1 || list[0] !== START_BUTTON) {
+      failures.push(
+        `READY 卡片内应只有一个主按钮「${START_BUTTON}」：实际 ${list.join('、') || '空'}`,
+      )
+    }
+  }
+  if (evidence.errorPrimaryButtons !== undefined) {
+    const list = evidence.errorPrimaryButtons
+    if (list.length !== 1 || list[0] !== START_BUTTON) {
+      failures.push(
+        `ERROR 卡片内应只有一个主按钮「${START_BUTTON}」：实际 ${list.join('、') || '空'}`,
       )
     }
   }
