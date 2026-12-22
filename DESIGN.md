@@ -26,6 +26,7 @@
 4. **层次**：浅色主题用 `--dsw-alias-bg-module-platform` 做下沉面；卡片本体 `--dsw-alias-bg-layer-2` + `--dsw-elevation-prominent`，不再自己叠 border。
 5. **主色**：主按钮走墨色反相 token；business 色只留给 focus-visible 环、运行点、链接、业务状态，不做正文框常驻边与版本 chip 选中底。
 6. **层级语义**：每相位只有一个主按钮（READY/ERROR 是「开始优化」，DONE 是「继续优化」，RUNNING/STOPPING 没有）；不可折叠的区域不画箭头；可折叠区用 16px 线性 chevron 取代字符 `▸`；三区标题字号、字重、左缘一致，meta 只做辅助。
+7. **字号实际落位**：11 / 12 / 13 / 14 / 16 五档用于计数与状态、meta、控件与短行、区标题、模态标题；三区正文与结果编辑框沿用既有口径 `12.5px` / `line-height: 1.7`（06-ui §8），未并入 13px，属本次计划未列明具体替换规则的遗留项。
 
 ## 3. 与计划原文的偏差说明
 
