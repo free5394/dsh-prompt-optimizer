@@ -1,5 +1,5 @@
 /**
- * 真实宿主验收：打开卡片 → 开始优化 → 校验 SSE 结果 → 关闭中止。
+ * 真实宿主验收：打开卡片 → 优化 → 校验 SSE 结果 → 关闭中止。
  *
  * 用法：node scripts/ui-optimize-probe.mjs <baseUrl> [outDir] [--text=<键>=<值>]
  * 环境：EDGE_PATH 覆盖浏览器路径；UI_PROBE_REAL_MODEL=1 走真实模型。
@@ -29,7 +29,7 @@ const TEXT = readTextTable({
   continue: '继续',
   workspace: '选择工作区',
   pluginTitle: 'dsh-prompt-optimizer',
-  start: '开始优化',
+  start: '优化',
   optimize: '优化',
   close: '关闭',
   done: '已完成',
@@ -553,7 +553,7 @@ try {
   const entry = page.locator('[data-dsh-po-entry]')
   await entry.first().waitFor({ timeout: 15_000 })
   // READY 相位只在模板清单未就绪的窗口内可见（清单就绪后立即自动开始）：把首次 templates
-  // 延迟 1.5 秒，保证在真实宿主采到 READY 的主按钮（「开始优化」）与就绪态文案。
+  // 延迟 1.5 秒，保证在真实宿主采到 READY 的主按钮（「优化」）与就绪态文案。
   let templatesDelayed = false
   await page.route('**/dsh-prompt-optimizer/templates', async (route) => {
     if (!templatesDelayed) {
@@ -1001,7 +1001,7 @@ try {
   await page.waitForTimeout(600)
   evidence.cardAfterAbort = await page.locator('[data-dsh-po-card]').count()
 
-  // 错误态（D8/D9）：关掉 fetch mock（让请求回到 page.route），拦下 optimize 返回 400，底部只有「开始优化」，模板仍可改选。
+  // 错误态（D8/D9）：关掉 fetch mock（让请求回到 page.route），拦下 optimize 返回 400，底部只有「优化」，模板仍可改选。
   await page.evaluate(() => {
     if (window.__DSH_PO_PROBE_MOCK__) window.__DSH_PO_PROBE_MOCK__.active = false
   })
