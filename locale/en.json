@@ -58,7 +58,6 @@
   "history.empty": "No history yet",
   "history.restore": "Restore",
   "history.readonly": "Restore to edit",
-  "action.start": "Start",
   "action.optimize": "Optimize",
   "action.stop": "Stop",
   "action.copy": "Copy",

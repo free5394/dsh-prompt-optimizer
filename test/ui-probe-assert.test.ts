@@ -121,8 +121,8 @@ function passEvidence(): OptimizeEvidence {
     footerButtons: ['优化'],
     primaryButtons: ['继续优化'],
     donePrimaryButtons: ['继续优化'],
-    readyPrimaryButtons: ['开始优化'],
-    errorPrimaryButtons: ['开始优化'],
+    readyPrimaryButtons: ['优化'],
+    errorPrimaryButtons: ['优化'],
     originalCollapsed: true,
     originalReadonly: true,
     doneEditable: true,
@@ -154,7 +154,7 @@ function passEvidence(): OptimizeEvidence {
     iterateFooterButtons: ['提交'],
     iterateClosedStaysDone: true,
     resultStillEdited: true,
-    errorFooterButtons: ['开始优化'],
+    errorFooterButtons: ['优化'],
     errorTemplateDisabled: false,
     errorBlockInOptRegion: true,
     errorBannerInOptRegion: true,
@@ -293,7 +293,7 @@ test('全部成立的证据判 PASS', () => {
 })
 
 test('首次打开没有自动开始 → 失败', () => {
-  expectFail({ ...passEvidence(), autoStarted: false }, '自动开始优化')
+  expectFail({ ...passEvidence(), autoStarted: false }, '自动优化')
 })
 
 test('首次打开自动开始超过一次 → 失败', () => {
@@ -315,7 +315,7 @@ test('首段到达前渲染了结果 textarea → 失败', () => {
 })
 
 test('DONE 底部出现「关闭」→ 失败', () => {
-  expectFail({ ...passEvidence(), footerButtons: ['开始优化', '关闭'] }, '底部不应出现')
+  expectFail({ ...passEvidence(), footerButtons: ['优化', '关闭'] }, '底部不应出现')
 })
 
 test('首次 DONE 缺少历史区证据 → 失败', () => {
@@ -536,18 +536,21 @@ test('三区正文换行策略均为 anywhere → 通过（06 §8：只读与编
   assert.deepEqual(result, { ok: true, failures: [] })
 })
 
-test('READY 相位主按钮不是「开始优化」→ 失败', () => {
-  expectFail({ ...passEvidence(), readyPrimaryButtons: ['优化'] }, 'READY 卡片内应只有一个主按钮')
-})
-
-test('READY 相位出现两个主按钮 → 失败', () => {
+test('READY 相位主按钮不是「优化」→ 失败', () => {
   expectFail(
-    { ...passEvidence(), readyPrimaryButtons: ['开始优化', '优化'] },
+    { ...passEvidence(), readyPrimaryButtons: ['开始优化'] },
     'READY 卡片内应只有一个主按钮',
   )
 })
 
-test('ERROR 相位主按钮不是「开始优化」→ 失败', () => {
+test('READY 相位出现两个主按钮 → 失败', () => {
+  expectFail(
+    { ...passEvidence(), readyPrimaryButtons: ['优化', '优化'] },
+    'READY 卡片内应只有一个主按钮',
+  )
+})
+
+test('ERROR 相位主按钮不是「优化」→ 失败', () => {
   expectFail({ ...passEvidence(), errorPrimaryButtons: ['重试'] }, 'ERROR 卡片内应只有一个主按钮')
 })
 
@@ -635,7 +638,7 @@ test('关闭继续优化界面后离开 DONE 或丢掉编辑 → 失败', () => 
   )
 })
 
-test('错误态底部不是唯一「开始优化」或模板被锁 → 失败', () => {
+test('错误态底部不是唯一「优化」或模板被锁 → 失败', () => {
   expectFail(
     { ...passEvidence(), errorFooterButtons: ['重试'], errorTemplateDisabled: true },
     '错误态底部应只有',
@@ -699,7 +702,7 @@ test('没有 optimize 的 200 响应 → 失败', () => {
 })
 
 test('DONE 底部多出按钮 → 失败', () => {
-  expectFail({ ...passEvidence(), footerButtons: ['开始优化', '关闭'] }, 'DONE 底部应只有')
+  expectFail({ ...passEvidence(), footerButtons: ['优化', '关闭'] }, 'DONE 底部应只有')
 })
 
 test('继续优化界面底部多出按钮 → 失败', () => {

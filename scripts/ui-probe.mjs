@@ -19,7 +19,7 @@ const TEXT = readTextTable({
   continue: '继续',
   workspace: '选择工作区',
   pluginTitle: 'dsh-prompt-optimizer',
-  start: '开始优化',
+  start: '优化',
   close: '关闭',
   continueOptimize: '继续优化',
   iterateConfirm: '提交',
@@ -39,7 +39,7 @@ const { browser, page, logs } = await openProbePage({
 const evidence = {}
 
 /**
- * 卡片模板清单就绪后会自动开始：只有「开始优化」按钮存在且可用时才点，
+ * 卡片模板清单就绪后会自动开始：只有「优化」按钮存在且可用时才点，
  * 否则视为已经在跑，直接等待完成。避免了「刚打开就开始、按钮已变停止」导致的点击超时。
  */
 async function maybeStart() {
@@ -285,7 +285,7 @@ try {
       .catch(() => null)
 
   // 1) 首次优化产出 v1（单版本不显示版本条）。卡片打开时会自动跑一次并已到 DONE，
-  //    所以这里只按一次「开始优化」新建一组，用组标题与版本条数量核对。
+  //    所以这里只按一次「优化」新建一组，用组标题与版本条数量核对。
   await page.getByRole('button', { name: TEXT.start, exact: true }).last().click()
   await waitLeaveDone()
   await waitDone()
@@ -353,7 +353,7 @@ try {
   evidence.versionCountAfterStop = await page.locator('[data-dsh-po-versions] button').count()
   await page.screenshot({ path: resolve(outDir, 'card-stopped.png'), fullPage: true })
 
-  // 5) 新建第二组：历史区出现，组号变 2。停止后回到 DONE 态，需先点底部「开始优化」。
+  // 5) 新建第二组：历史区出现，组号变 2。停止后回到 DONE 态，需先点底部「优化」。
   await page.route(OPTIMIZE_PATH, successRoute)
   await page.getByRole('button', { name: TEXT.start, exact: true }).last().click()
   await waitLeaveDone()

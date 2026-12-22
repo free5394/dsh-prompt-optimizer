@@ -221,7 +221,7 @@ export function useCardRun(options: CardRunOptions): CardRun {
 
   /**
    * 首次打开时的自动开始：模板清单就绪后立即发起一次优化。
-   * `armedRef` 保证只触发一次；手动停止回到 READY 或 DONE 后点【开始优化】不再经过这里。
+   * `armedRef` 保证只触发一次；手动停止回到 READY 或 DONE 后点【优化】不再经过这里。
    */
   useEffect(() => {
     if (!templatesSettled) return

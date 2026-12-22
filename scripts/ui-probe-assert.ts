@@ -130,9 +130,9 @@ export interface OptimizeEvidence {
   primaryButtons?: string[]
   /** DONE 稳定态重采的主按钮文案（与 primaryButtons 互证）。 */
   donePrimaryButtons?: string[]
-  /** READY 相位（打开卡片、自动开始前）看似主按钮的按钮文案：只允许「开始优化」。 */
+  /** READY 相位（打开卡片、自动开始前）看似主按钮的按钮文案：只允许「优化」。 */
   readyPrimaryButtons?: string[]
-  /** ERROR 相位看似主按钮的按钮文案：只允许「开始优化」。 */
+  /** ERROR 相位看似主按钮的按钮文案：只允许「优化」。 */
   errorPrimaryButtons?: string[]
   originalCollapsed?: boolean
   originalReadonly?: boolean
@@ -348,9 +348,9 @@ const CROSS_PHASE_STYLE_FIELDS = [
   'lineHeight',
 ] as const
 
-/** 可开始优化与错误态复用的主按钮文案（06-ui.md §7）。 */
-const START_BUTTON = '开始优化'
-/** DONE 态底部主按钮文案（R-04：对齐原型 primary lg，由「开始优化」改为「优化」）。 */
+/** 可优化与错误态复用的主按钮文案（06-ui.md §7）。 */
+const START_BUTTON = '优化'
+/** DONE 态底部主按钮文案（R-04：对齐原型 primary lg，由「优化」改为「优化」）。 */
 const DONE_MAIN_BUTTON = '优化'
 const CONTINUE_OPTIMIZE = '继续优化'
 
@@ -524,7 +524,7 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
   const failures: string[] = []
 
   if (evidence.autoStarted !== true) {
-    failures.push('首次打开应自动开始优化：未观察到 RUNNING')
+    failures.push('首次打开应自动优化：未观察到 RUNNING')
   }
   if (evidence.beforeFirstDelta === undefined || evidence.beforeFirstDelta === null) {
     failures.push('缺少首段前等待期证据 evidence.beforeFirstDelta：首段前不渲染结果框未被验证')
@@ -596,7 +596,7 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
       )
     }
   }
-  // 全相位主按钮计数（06 §6）：READY / ERROR 的唯一主按钮是「开始优化」，RUNNING / STOPPING 无主按钮。
+  // 全相位主按钮计数（06 §6）：READY / ERROR 的唯一主按钮是「优化」，RUNNING / STOPPING 无主按钮。
   if (evidence.readyPrimaryButtons !== undefined) {
     const list = evidence.readyPrimaryButtons
     if (list.length !== 1 || list[0] !== START_BUTTON) {

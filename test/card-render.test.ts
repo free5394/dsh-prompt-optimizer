@@ -314,7 +314,7 @@ async function waitDone(translate: Translate = t, label = '完成') {
  *
  * 内部会重装 fetch 桩（`stubFetch(...)`），调用前设好的自定义桩一律被覆盖——要验证失败或
  * 错误分支，自己 `stubFetch(...)` 再 `mount()`，别用这个函数。`waitDone()` 只认 DONE 的
- * 「继续优化」按钮，ERROR 态渲染的是 `action.start`，拿它等错误分支会超时。
+ * 「继续优化」按钮，ERROR 态渲染的是 `action.optimize`，拿它等错误分支会超时。
  */
 async function mountDone(draft: string, extra: MountOptions = {}, result = '优化后的提示词') {
   stubFetch(() =>
@@ -341,7 +341,7 @@ async function openDraftView(): Promise<HTMLTextAreaElement> {
   return area
 }
 
-test('首次打开自动开始一次，运行期只有停止，停止后回到开始优化且不自动重开', async () => {
+test('首次打开自动开始一次，运行期只有停止，停止后回到优化且不自动重开', async () => {
   const requests: string[] = []
   stubFetch((init) => {
     requests.push('optimize')
@@ -352,10 +352,10 @@ test('首次打开自动开始一次，运行期只有停止，停止后回到�
   await mount('把这句话改得更礼貌')
   await waitFor(() => findAction('stop') !== undefined, '自动开始运行')
   assert.equal(requests.length, 1, '首次打开只自动开始一次')
-  assert.equal(findAction('start'), undefined, '运行中不应出现开始优化')
+  assert.equal(findAction('start'), undefined, '运行中不应出现优化')
   assert.equal(findAction('startNow'), undefined, '不应再有立即开始')
   await clickAction('stop')
-  await waitFor(() => findAction('start') !== undefined, '停止后出现开始优化')
+  await waitFor(() => findAction('start') !== undefined, '停止后出现优化')
   assert.ok(document.body.textContent?.includes('state.ready') === true, '应回到就绪提示')
   assert.equal(requests.length, 1, '手动停止后不自动重开')
 })
@@ -467,7 +467,7 @@ test('流式继续优化：等待时保留上一版，首段到达立即出现 v
   )
 })
 
-test('手动停止回到 READY 后，再点开始优化才重新请求', async () => {
+test('手动停止回到 READY 后，再点优化才重新请求', async () => {
   const requests: string[] = []
   stubFetch((init) => {
     requests.push('optimize')
@@ -486,7 +486,7 @@ test('手动停止回到 READY 后，再点开始优化才重新请求', async (
   await mount('把这句话改得更礼貌')
   await waitFor(() => findAction('stop') !== undefined, '自动开始运行')
   await clickAction('stop')
-  await waitFor(() => findAction('start') !== undefined, '停止后出现开始优化')
+  await waitFor(() => findAction('start') !== undefined, '停止后出现优化')
   await clickAction('start')
   await waitFor(() => requests.length === 2, '再次点击后重新请求')
 })
@@ -506,7 +506,7 @@ test('生成中标题带组号，来自真实中文文案', async () => {
   const statuses = document.querySelectorAll('[data-dsh-po-status="running"]')
   assert.equal(statuses.length, 1, '运行期状态位只有一处')
   assert.equal(statuses[0]?.textContent?.trim(), tZh('state.waiting'), '尚无内容时显示等待响应')
-  assert.equal(hasAction('start'), false, '运行中不应出现开始优化')
+  assert.equal(hasAction('start'), false, '运行中不应出现优化')
   assert.ok(hasAction('stop'), '运行中应只有停止')
   // 运行期三区（06 §3/§4）：优化区有区域头「优化工作区」，始终展开且不可折叠。
   const optRegion = document.querySelector('[data-dsh-po-opt-region]')
@@ -613,7 +613,7 @@ test('生成中标题带组号，来自真实中文文案', async () => {
   )
 })
 
-test('请求失败后渲染错误文案与开始优化按钮', async () => {
+test('请求失败后渲染错误文案与优化按钮', async () => {
   stubFetch(() => Promise.reject(new Error('网络断了')))
   await mount('把这句话改得更礼貌')
   await waitFor(() => document.querySelector('.dsh-po-empty[role="alert"]') !== null, '错误块')
@@ -629,7 +629,7 @@ test('请求失败后渲染错误文案与开始优化按钮', async () => {
     '错误横幅不应渲染在 compare 顶部（原始区之前）',
   )
   assert.ok(document.querySelector('.dsh-po-error-text') !== null, '应渲染错误文案')
-  assert.ok(hasAction('start'), '应有开始优化按钮')
+  assert.ok(hasAction('start'), '应有优化按钮')
   assert.equal(hasAction('retry'), false, '不再有重试按钮')
 })
 
@@ -843,7 +843,7 @@ test('DONE 信息层级：原始折叠在前、结果在后，无组标题与元
   assert.equal(metaText.includes('Selected version'), false, '不应有英文「Selected version」标签')
 })
 
-test('DONE 顶部模板条常显模板下拉，只服务下一次开始优化', async () => {
+test('DONE 顶部模板条常显模板下拉，只服务下一次优化', async () => {
   await mountDone('把这句话改得更礼貌')
   const templateBar = document.querySelector('[data-dsh-po-template-bar]')
   assert.ok(templateBar !== null, '应有顶部模板条锚点')
@@ -927,7 +927,7 @@ test('运行态与就绪态底部只有停止/开始，没有【关闭】', asyn
   assertNoFooterClose('运行态')
   await clickAction('stop')
   await waitFor(() => findAction('start') !== undefined, '停止后回到就绪')
-  assert.deepEqual(footerLabels(), ['action.start'], '就绪底部只有开始优化')
+  assert.deepEqual(footerLabels(), ['action.optimize'], '就绪底部只有优化')
   assertNoFooterClose('就绪')
 })
 
@@ -959,11 +959,11 @@ test('DONE 底部只有优化，没有【关闭】', async () => {
   assert.ok(runbar?.contains(optimize) === true, 'DONE 主按钮应在运行栏内（与模型名同一行）')
 })
 
-test('ERROR 底部只有开始优化，没有【关闭】', async () => {
+test('ERROR 底部只有优化，没有【关闭】', async () => {
   stubFetch(() => Promise.reject(new Error('网络断了')))
   await mount('把这句话改得更礼貌')
   await waitFor(() => document.querySelector('.dsh-po-empty[role="alert"]') !== null, '错误块')
-  assert.deepEqual(footerLabels(), ['action.start'], 'ERROR 底部只有开始优化')
+  assert.deepEqual(footerLabels(), ['action.optimize'], 'ERROR 底部只有优化')
   assert.ok(document.querySelector('#dsh-po-history') !== null, '首次失败也显示历史区')
   assertNoFooterClose('ERROR')
 })
@@ -1351,7 +1351,7 @@ test('停止新组后回到空结果态，旧组留在历史且无回滚横幅',
   await clickAction('optimize')
   await waitFor(() => hasAction('stop'), '运行中出现停止按钮')
   await clickAction('stop')
-  await waitFor(() => hasAction('start'), '停止后回到可开始优化态')
+  await waitFor(() => hasAction('start'), '停止后回到可优化态')
   assert.equal(document.querySelector('.dsh-po-banner'), null, '不应出现回滚横幅')
   assert.ok(document.body.textContent?.includes('state.ready') === true, '应为空结果态')
 
@@ -1449,7 +1449,7 @@ test('运行期历史区显示但锁定：条目可见、chips 与恢复禁用�
   assert.equal(details.open, false, '锁定态点击历史摘要不展开')
 })
 
-test('新组失败后历史区仍可展开，底部为开始优化', async () => {
+test('新组失败后历史区仍可展开，底部为优化', async () => {
   let call = 0
   stubFetch(() => {
     call += 1
@@ -1461,7 +1461,7 @@ test('新组失败后历史区仍可展开，底部为开始优化', async () =>
   await waitDone()
   await clickAction('optimize')
   await waitFor(() => document.querySelector('.dsh-po-empty[role="alert"]') !== null, '错误块')
-  assert.deepEqual(footerLabels(), ['action.start'], '失败后底部开始优化')
+  assert.deepEqual(footerLabels(), ['action.optimize'], '失败后底部优化')
 
   const details = document.querySelector<HTMLDetailsElement>('#dsh-po-history')
   assert.ok(details !== null, '历史区不应被错误态吞掉')

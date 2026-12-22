@@ -73,7 +73,7 @@
 
 ### M5 客户端
 
-> 实现落位说明：状态机（含优化组、版本链、继续优化、历史恢复）并入 `src/shared/card.ts`；自动开始与卡片界面（模板选择、原始提示词折叠、结果编辑、上下对照、版本条、继续优化设置界面、历史优化区、三区固定布局）并入 `src/client/Card.tsx`；组件级错误边界在 `src/client/ErrorBoundary.tsx`；i18n 在 `src/client/locale.ts`；SSE 解析在 `src/shared/sse.ts`。T-28/T-43/T-44 的产出未单独拆文件、内联在 `src/client/Card.tsx`；T-34 的 ErrorBoundary 已建，非流式回退在 `src/client/api.ts` 按 content-type 判断，自动重试未做（失败只标 `retryable`，界面没有「重试」按钮，由用户自行再次点「开始优化」）。
+> 实现落位说明：状态机（含优化组、版本链、继续优化、历史恢复）并入 `src/shared/card.ts`；自动开始与卡片界面（模板选择、原始提示词折叠、结果编辑、上下对照、版本条、继续优化设置界面、历史优化区、三区固定布局）并入 `src/client/Card.tsx`；组件级错误边界在 `src/client/ErrorBoundary.tsx`；i18n 在 `src/client/locale.ts`；SSE 解析在 `src/shared/sse.ts`。T-28/T-43/T-44 的产出未单独拆文件、内联在 `src/client/Card.tsx`；T-34 的 ErrorBoundary 已建，非流式回退在 `src/client/api.ts` 按 content-type 判断，自动重试未做（失败只标 `retryable`，界面没有「重试」按钮，由用户自行再次点「优化」）。
 
 | 编号 | 任务                                                                                                                              | 依赖                 | 产出                                                                       | 预估 |
 | ---- | --------------------------------------------------------------------------------------------------------------------------------- | -------------------- | -------------------------------------------------------------------------- | ---- |

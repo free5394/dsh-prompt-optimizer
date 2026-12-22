@@ -422,7 +422,7 @@ export function Card(props: CardProps) {
         disabled={!canStart(state)}
         onClick={() => void start()}
       >
-        {t('action.start')}
+        {t('action.optimize')}
       </button>
     )
   }
@@ -538,7 +538,7 @@ export function Card(props: CardProps) {
           </button>
         </div>
         <div ref={bodyRef} className="dsh-po-card__body">
-          {/* 顶部模板条（R1）移入 body 首行并全出血；下拉只服务下一次「开始优化」新建的组。 */}
+          {/* 顶部模板条（R1）移入 body 首行并全出血；下拉只服务下一次「优化」新建的组。 */}
           <div className="dsh-po-template-bar" data-dsh-po-template-bar="">
             <div className="dsh-po-template-bar__field">
               <label
