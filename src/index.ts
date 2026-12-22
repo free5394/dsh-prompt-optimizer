@@ -2,7 +2,7 @@
  * 服务端插件入口。
  *
  * 承担五件事：
- * 1. 提供 4 项配置的 schemastery 描述，让宿主设置页能渲染并持久化默认值；
+ * 1. 提供 3 项配置的 schemastery 描述，让宿主设置页能渲染并持久化默认值；
  * 2. 注册 `GET /templates`、`POST /reload`、`POST /optimize` 三条业务路由；
  * 3. 保留 issue #1 的两条只读契约探针路由；
  * 4. 注册模型工具 `optimize_prompt`，与 `/optimize` 共用一条优化管线；

@@ -49,7 +49,6 @@ export interface LocalizedSlotProps extends SessionSlotProps {
 export interface RuntimeConfig {
   readonly maxInputChars: number
   readonly defaultTemplateId: string
-  readonly stream: boolean
 }
 
 /** 槽位注册选项；只声明本插件用到的字段。 */

@@ -55,7 +55,6 @@ export interface CardProps {
   readonly initialRev: number
   readonly initialTemplateId: string
   readonly maxInputChars: number
-  readonly streaming: boolean
   readonly onClose: () => void
 }
 
@@ -69,7 +68,6 @@ export function Card(props: CardProps) {
     initialRev,
     initialTemplateId,
     maxInputChars,
-    streaming,
     onClose,
   } = props
   const draft = props.useInput((state) => state.draft)
@@ -124,8 +122,8 @@ export function Card(props: CardProps) {
   // 写回自身引起的 draftRev 递增被当成「用户改过草稿」再弹一次确认。
   const baselineRef = useRef<DraftBaseline>({ text: initialDraft, rev: initialRev })
   const requestBase = useMemo(
-    () => ({ mode: state.mode, templateId: state.templateId, stream: streaming }),
-    [state.mode, state.templateId, streaming],
+    () => ({ mode: state.mode, templateId: state.templateId, stream: true }),
+    [state.mode, state.templateId],
   )
 
   const dispatch = useCallback((event: Parameters<typeof reduceCard>[1]) => {

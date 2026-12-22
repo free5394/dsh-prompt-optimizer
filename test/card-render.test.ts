@@ -296,7 +296,6 @@ async function mount(draft: string, extra: MountOptions = {}) {
     initialRev: 1,
     initialTemplateId: 'user-basic',
     maxInputChars: 20_000,
-    streaming: true,
     onClose: extra.onClose ?? (() => undefined),
   }
   if (extra.legacyModelLabel !== undefined) props.modelLabel = extra.legacyModelLabel

@@ -185,17 +185,20 @@ test('加载中显示加载提示', async () => {
   assert.equal(container.textContent, fallbackTranslate('config.loading'))
 })
 
-test('就绪时渲染全部 4 个字段并带当前值', async () => {
+test('就绪时渲染全部 3 个字段并带当前值', async () => {
   const form = new FakeForm({
     value: { ...BASE, maxInputChars: 25_000 },
   })
   const container = await mount(form)
-  const keys = ['defaultTemplateId', 'templateDir', 'maxInputChars', 'stream']
+  const keys = ['defaultTemplateId', 'templateDir', 'maxInputChars']
   for (const key of keys) {
     assert.ok(container.querySelector(`#dsh-po-config-${key}`) !== null, `缺少字段 ${key}`)
   }
   assert.equal(container.querySelector('#dsh-po-config-modelOverride'), null, '指定模型控件已移除')
   assert.equal(container.textContent?.includes('指定模型'), false, '设置页不应出现指定模型文案')
+  assert.equal(container.querySelector('#dsh-po-config-stream'), null, '流式输出控件已移除')
+  assert.equal(container.textContent?.includes('流式输出'), false, '设置页不应出现流式输出文案')
+  assert.equal(container.querySelector('input[type="checkbox"]'), null, '设置页不再有开关控件')
   assert.equal(
     container.querySelector('#dsh-po-config-countdownSeconds'),
     null,
@@ -203,8 +206,8 @@ test('就绪时渲染全部 4 个字段并带当前值', async () => {
   )
   assert.equal(
     container.querySelectorAll('.dsh-po-config__field').length,
-    4,
-    '设置页只渲染 4 个字段',
+    3,
+    '设置页只渲染 3 个字段',
   )
   assert.equal(input(container, 'maxInputChars').value, '25000')
   assert.equal(input(container, 'maxInputChars').getAttribute('min'), '1000')
@@ -319,15 +322,18 @@ test('数字清空时按必填拒绝', async () => {
   assert.ok(message.includes(fallbackTranslate('config.field.maxInputChars')))
 })
 
-test('宿主快照带旧 modelOverride 时只渲染四项，保存其他字段不发旧键写操作', async () => {
+test('宿主快照带旧 modelOverride 与 stream 时只渲染三项，保存其他字段不发旧键写操作', async () => {
   const legacy = {
     ...BASE,
     modelOverride: 'deepseek-official/deepseek-chat',
+    stream: false,
   } as unknown as PromptOptimizerConfig
   const form = new FakeForm({ value: legacy })
   const container = await mount(form)
-  assert.equal(container.querySelectorAll('.dsh-po-config__field').length, 4)
+  assert.equal(container.querySelectorAll('.dsh-po-config__field').length, 3)
   assert.equal(container.querySelector('#dsh-po-config-modelOverride'), null)
+  assert.equal(container.querySelector('#dsh-po-config-stream'), null)
+  assert.equal(container.textContent?.includes('流式输出'), false)
   await act(async () => setInputValue(input(container, 'maxInputChars'), '12000'))
   await click(saveButton(container))
   assert.equal(form.calls.length, 1)
@@ -364,7 +370,7 @@ test('mutate 返回 false 时提示保存失败', async () => {
   const form = new FakeForm()
   form.result = false
   const container = await mount(form)
-  await act(async () => input(container, 'stream').click())
+  await act(async () => setInputValue(input(container, 'maxInputChars'), '12000'))
   await click(saveButton(container))
   assert.equal(form.calls.length, 1)
   assert.ok(container.textContent?.includes(fallbackTranslate('config.failed')) === true)
@@ -375,7 +381,7 @@ test('mutate 抛异常时同样提示失败', async () => {
   const form = new FakeForm()
   form.result = new Error('宿主断了')
   const container = await mount(form)
-  await act(async () => input(container, 'stream').click())
+  await act(async () => setInputValue(input(container, 'maxInputChars'), '12000'))
   await click(saveButton(container))
   assert.ok(container.textContent?.includes(fallbackTranslate('config.failed')) === true)
 })

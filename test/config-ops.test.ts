@@ -19,36 +19,31 @@ function config(overrides: Partial<PromptOptimizerConfig> = {}): PromptOptimizer
 }
 
 describe('draftFromConfig', () => {
-  it('只投影四个表单字段，旧 modelOverride 不进入草稿', () => {
+  it('只投影三个表单字段，旧 modelOverride 与 stream 不进入草稿', () => {
     const legacy = {
       ...config(),
       modelOverride: 'deepseek-official/deepseek-chat',
+      stream: false,
     } as unknown as PromptOptimizerConfig
     const draft = draftFromConfig(legacy)
     assert.deepEqual(Object.keys(draft).sort(), FIELDS.map((field) => field.key).sort())
     assert.deepEqual(Object.keys(draft).sort(), [
       'defaultTemplateId',
       'maxInputChars',
-      'stream',
       'templateDir',
     ])
     assert.equal('modelOverride' in draft, false)
-    assert.equal(draft.stream, true)
+    assert.equal('stream' in draft, false)
     assert.equal(draft.maxInputChars, '20000')
-  })
-
-  it('开关字段存布尔，其余存字符串', () => {
-    const draft = draftFromConfig(config({ stream: true }))
-    assert.equal(draft.stream, true)
-    assert.equal(typeof draft.defaultTemplateId, 'string')
   })
 })
 
 describe('configFromValues', () => {
-  it('只输出四个配置字段，旧 modelOverride 不进入归一化结果', () => {
+  it('只输出三个配置字段，旧 stream 与 modelOverride 不进入归一化结果', () => {
     const legacy = {
       ...config(),
       modelOverride: 'deepseek-official/deepseek-chat',
+      stream: false,
     } as unknown as PromptOptimizerConfig
     const normalized = configFromValues(legacy, {
       defaultTemplateId: 'user-pro',
@@ -61,9 +56,9 @@ describe('configFromValues', () => {
       defaultTemplateId: 'user-pro',
       templateDir: '~/.dsh/prompt-optimizer/templates',
       maxInputChars: 31_000,
-      stream: false,
     })
     assert.equal('modelOverride' in normalized, false)
+    assert.equal('stream' in normalized, false)
   })
 })
 
@@ -109,6 +104,15 @@ describe('parseDraft', () => {
     if (result.ok) assert.equal('modelOverride' in result.value, false)
   })
 
+  it('草稿里多带的旧 stream 不进入解析结果', () => {
+    const result = parseDraft({
+      ...draftFromConfig(config()),
+      stream: false,
+    } as unknown as Parameters<typeof parseDraft>[0])
+    assert.equal(result.ok, true)
+    if (result.ok) assert.equal('stream' in result.value, false)
+  })
+
   it('数字输入清空报 required，不再静默变成 0', () => {
     const result = parseDraft({ ...draftFromConfig(config()), maxInputChars: '' })
     assert.equal(result.ok, false)
@@ -129,13 +133,17 @@ describe('parseDraft', () => {
 describe('buildConfigOps', () => {
   it('只提交有差异的字段', () => {
     const current = config()
-    const next = { ...current, stream: false }
+    const next = { ...current, maxInputChars: 21_000 }
     const ops = buildConfigOps(current, next)
-    assert.deepEqual(ops, [{ op: 'set', path: ['stream'], value: false }])
+    assert.deepEqual(ops, [{ op: 'set', path: ['maxInputChars'], value: 21_000 }])
   })
 
-  it('旧 modelOverride 不产生 set 或 unset', () => {
-    const current = { ...config(), modelOverride: 'deepseek-official/deepseek-chat' }
+  it('旧 modelOverride 与 stream 不产生 set 或 unset', () => {
+    const current = {
+      ...config(),
+      modelOverride: 'deepseek-official/deepseek-chat',
+      stream: false,
+    }
     assert.deepEqual(buildConfigOps(current, { ...config(), modelOverride: null }), [])
     const parsed = parseDraft(draftFromConfig(config()))
     assert.equal(parsed.ok, true)
@@ -152,7 +160,7 @@ describe('draftsEqual / isDraftDirty', () => {
   it('相同草稿判等，改动一个字段即不等', () => {
     const draft = draftFromConfig(config())
     assert.equal(draftsEqual(draft, { ...draft }), true)
-    assert.equal(draftsEqual(draft, { ...draft, stream: false }), false)
+    assert.equal(draftsEqual(draft, { ...draft, templateDir: '~/other' }), false)
   })
 
   it('任一侧缺失时只有同为缺失才算等价', () => {
@@ -172,12 +180,12 @@ describe('draftsEqual / isDraftDirty', () => {
 describe('planConfigSave', () => {
   it('合法草稿只返回差异字段对应的写操作', () => {
     const current = config()
-    const draft = { ...draftFromConfig(current), stream: false }
+    const draft = { ...draftFromConfig(current), maxInputChars: '30000' }
     const plan = planConfigSave(draft, current)
     assert.equal(plan.ok, true)
     if (!plan.ok) return
-    assert.deepEqual(plan.ops, [{ op: 'set', path: ['stream'], value: false }])
-    assert.equal(plan.value.stream, false)
+    assert.deepEqual(plan.ops, [{ op: 'set', path: ['maxInputChars'], value: 30_000 }])
+    assert.equal(plan.value.maxInputChars, 30_000)
   })
 
   it('草稿与宿主一致时 ops 为空', () => {
@@ -218,6 +226,22 @@ describe('planConfigSave', () => {
     assert.equal('modelOverride' in plan.value, false)
   })
 
+  it('旧 stream 留在宿主值或草稿中都不影响保存计划', () => {
+    const legacy = { ...config(), stream: false } as unknown as PromptOptimizerConfig
+    const plan = planConfigSave(
+      {
+        ...draftFromConfig(legacy),
+        stream: false,
+        maxInputChars: '30000',
+      } as unknown as Parameters<typeof planConfigSave>[0],
+      legacy,
+    )
+    assert.equal(plan.ok, true)
+    if (!plan.ok) return
+    assert.deepEqual(plan.ops, [{ op: 'set', path: ['maxInputChars'], value: 30_000 }])
+    assert.equal('stream' in plan.value, false)
+  })
+
   it('清空长度上限时不产生写操作，不会被保存成 0', () => {
     const plan = planConfigSave({ ...draftFromConfig(config()), maxInputChars: '' }, config())
     assert.equal(plan.ok, false)
@@ -237,16 +261,19 @@ describe('decideSync', () => {
 
   it('本地无改动时同步到宿主值', () => {
     const previous = config()
-    assert.deepEqual(decideSync(previous, draftFromConfig(previous), config({ stream: false })), {
-      action: 'sync',
-      reason: 'draft-untouched',
-    })
+    assert.deepEqual(
+      decideSync(previous, draftFromConfig(previous), config({ templateDir: '~/other' })),
+      {
+        action: 'sync',
+        reason: 'draft-untouched',
+      },
+    )
   })
 
   it('本地有改动且宿主另写他值时保留草稿', () => {
     const previous = config()
     const draft = { ...draftFromConfig(previous), maxInputChars: '30000' }
-    assert.deepEqual(decideSync(previous, draft, config({ stream: false })), {
+    assert.deepEqual(decideSync(previous, draft, config({ templateDir: '~/other' })), {
       action: 'keep',
       reason: 'local-edits',
     })
@@ -277,7 +304,7 @@ describe('decideSync', () => {
   it('连续两次宿主变更时仍按本地编辑保留草稿', () => {
     const previous = config()
     const draft = { ...draftFromConfig(previous), maxInputChars: '30000' }
-    assert.deepEqual(decideSync(previous, draft, config({ stream: false })), {
+    assert.deepEqual(decideSync(previous, draft, config({ templateDir: '~/other' })), {
       action: 'keep',
       reason: 'local-edits',
     })

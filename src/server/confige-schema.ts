@@ -1,7 +1,7 @@
 /**
  * 插件配置的 schemastery 描述与读取。
  *
- * 四项配置的形状与默认值来自 `shared/config.ts`；宿主按 `Config` 导出渲染设置页并
+ * 三项配置的形状与默认值来自 `shared/config.ts`；宿主按 `Config` 导出渲染设置页并
  * 持久化。`volatile()` 字段在 Cordis 中是带 `get()` 的实时包装，读取时逐层拆到标量。
  */
 
@@ -17,7 +17,7 @@ function describe<T>(schema: Schemastery<any, T, any>, defaultValue: T, descript
   return schema.default(defaultValue).description(description).volatile()
 }
 
-/** 四项配置的 schemastery 描述；默认值来自共享常量。 */
+/** 三项配置的 schemastery 描述；默认值来自共享常量。 */
 export const Config = z.object({
   defaultTemplateId: describe(
     z.string(),
@@ -30,14 +30,13 @@ export const Config = z.object({
     CONFIG_DEFAULTS.maxInputChars,
     '单次优化的草稿长度上限（字符）',
   ),
-  stream: describe(z.boolean(), CONFIG_DEFAULTS.stream, '是否默认使用 SSE 流式返回'),
 })
 
 /**
  * 解开 Cordis 的 volatile 包装。
  *
  * 不同版本的宿主可能把配置值包成带 `get()` 的包装、带 `value` 的对象，或
- * 两者嵌套；四项配置都是标量，这里逐层拆到标量为止。
+ * 两者嵌套；三项配置都是标量，这里逐层拆到标量为止。
  */
 function unwrapConfigValue(value: unknown): unknown {
   let current = value
