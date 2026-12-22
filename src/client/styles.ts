@@ -28,10 +28,17 @@ export const STYLES = `
   cursor: pointer;
   transition: background 120ms ease, color 120ms ease;
 }
-.dsh-po-entry:hover:not(:disabled),
-.dsh-po-card__close:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+.dsh-po-entry:active:not(:disabled),
+.dsh-po-card__close:active {
+  background: var(--dsw-alias-interactive-bg-active);
   color: var(--dsw-alias-label-primary);
+}
+@media (hover: hover) {
+  .dsh-po-entry:hover:not(:disabled),
+  .dsh-po-card__close:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
 }
 .dsh-po-entry:focus-visible:not(:disabled),
 .dsh-po-card__close:focus-visible {
@@ -250,9 +257,15 @@ export const STYLES = `
   line-height: 18px;
   cursor: pointer;
 }
-.dsh-po-btn:hover:not(:disabled),
-.dsh-po-version:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+.dsh-po-btn:active:not(:disabled),
+.dsh-po-version:active:not([aria-pressed='true']) {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+@media (hover: hover) {
+  .dsh-po-btn:hover:not(:disabled),
+  .dsh-po-version:hover:not([aria-pressed='true']) {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
 }
 .dsh-po-btn:focus-visible:not(:disabled),
 .dsh-po-version:focus-visible {
@@ -264,9 +277,15 @@ export const STYLES = `
   background: var(--dsw-alias-button-primary-fill);
   color: var(--dsw-alias-label-primary-foreground);
 }
-.dsh-po-btn--primary:hover:not(:disabled),
-.dsh-po-config__save:hover:not(:disabled) {
+.dsh-po-btn--primary:active:not(:disabled),
+.dsh-po-config__save:active:not(:disabled) {
   background: var(--dsw-alias-button-primary-hover);
+}
+@media (hover: hover) {
+  .dsh-po-btn--primary:hover:not(:disabled),
+  .dsh-po-config__save:hover:not(:disabled) {
+    background: var(--dsw-alias-button-primary-hover);
+  }
 }
 .dsh-po-btn--lg {
   padding: 7px 20px;
@@ -695,8 +714,10 @@ export const STYLES = `
   outline: 2px solid var(--dsw-alias-state-business-primary);
   outline-offset: 2px;
 }
-.dsh-po-src-edit:not(:read-only):hover {
-  border-color: var(--dsw-alias-border-l3);
+@media (hover: hover) {
+  .dsh-po-src-edit:not(:read-only):hover {
+    border-color: var(--dsw-alias-border-l3);
+  }
 }
 .dsh-po-src-edit {
   margin: 6px 0 0;
@@ -714,5 +735,62 @@ export const STYLES = `
   resize: none;
   field-sizing: content;
   outline: none;
+}
+
+/* ===== 响应式与指针细节（06-ui §12） ===== */
+@media (max-width: 420px) {
+  .dsh-po-template-bar {
+    flex-wrap: wrap;
+  }
+  .dsh-po-template-bar__field {
+    flex-wrap: wrap;
+  }
+  .dsh-po-template-bar__hint {
+    flex: 1 0 100%;
+    white-space: normal;
+  }
+}
+@media (max-width: 360px) {
+  .dsh-po-card__header {
+    padding-right: 16px;
+    padding-left: 16px;
+  }
+  .dsh-po-card__body {
+    padding-right: 16px;
+    padding-left: 16px;
+    overflow-x: hidden;
+  }
+  .dsh-po-card__footer {
+    padding-right: 16px;
+    padding-left: 16px;
+  }
+  .dsh-po-modal__panel {
+    padding: 20px;
+  }
+}
+@media (pointer: coarse) {
+  .dsh-po-btn {
+    min-height: 44px;
+  }
+  .dsh-po-version {
+    min-width: 44px;
+    height: 44px;
+    justify-content: center;
+  }
+  .dsh-po-config__save {
+    height: 44px;
+  }
+  .dsh-po-entry {
+    width: 44px;
+    height: 44px;
+  }
+  .dsh-po-card__close {
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
+  }
+  .dsh-po-input {
+    min-height: 44px;
+  }
 }
 `

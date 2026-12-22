@@ -4,7 +4,7 @@
  * 之外的模块无法 require）。
  */
 
-import { useLayoutEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 /** Tooltip 属性。 */
@@ -19,26 +19,61 @@ export interface TooltipProps {
   readonly id?: string
 }
 
-/** 锚点上方 6px 的浮层。 */
+/** 浮层与视口边缘的最小留白（px）。 */
+const VIEWPORT_MARGIN = 8
+/** 浮层与锚点之间的竖直间隔（px）。 */
+const ANCHOR_GAP = 6
+
+/**
+ * 锚点上方 6px 的浮层；左右按浮层自身宽度夹进视口，锚点滚动或视口缩放时重算。
+ * 浮层比视口还宽时不夹取（保持左缘对齐视口留白），避免出现负偏移。
+ */
 export function Tooltip({ label, anchor, visible, id }: TooltipProps) {
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
+  const bubbleRef = useRef<HTMLDivElement | null>(null)
 
   useLayoutEffect(() => {
     if (!visible || anchor === null) {
       setPosition(null)
       return
     }
-    const rect = anchor.getBoundingClientRect()
-    setPosition({
-      left: Math.max(8, Math.min(rect.left, window.innerWidth - 24)),
-      top: rect.top - 6,
-    })
+    const update = (): void => {
+      const rect = anchor.getBoundingClientRect()
+      setPosition({ left: Math.round(rect.left), top: Math.round(rect.top - ANCHOR_GAP) })
+    }
+    update()
+    window.addEventListener('resize', update)
+    window.addEventListener('scroll', update, true)
+    return () => {
+      window.removeEventListener('resize', update)
+      window.removeEventListener('scroll', update, true)
+    }
   }, [anchor, visible])
+
+  // 浮层渲染后按自身宽度把左缘夹进视口；宽度变化（换行/字号）时也重算。
+  useEffect(() => {
+    const bubble = bubbleRef.current
+    if (bubble === null || position === null) return
+    const clamp = (): void => {
+      const maxLeft = Math.max(
+        VIEWPORT_MARGIN,
+        window.innerWidth - VIEWPORT_MARGIN - bubble.offsetWidth,
+      )
+      const clamped = Math.round(Math.max(VIEWPORT_MARGIN, Math.min(position.left, maxLeft)))
+      if (clamped !== position.left) setPosition({ left: clamped, top: position.top })
+    }
+    clamp()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(clamp)
+    observer.observe(bubble)
+    return () => observer.disconnect()
+  }, [position])
 
   if (!visible || position === null) return null
 
   return createPortal(
     <div
+      ref={bubbleRef}
       className="dsh-po-tooltip"
       id={id}
       role="tooltip"
