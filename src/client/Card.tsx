@@ -399,13 +399,13 @@ export function Card(props: CardProps) {
       )
     }
     if (state.phase === 'stopping' || state.phase === 'done') {
-      // 复制/替换/继续优化已移入结果区右下角（FR-19、06 §4）；底部只留主按钮「优化」，
-      // 对齐原型 v3 的 primary lg，点击仍走 start（新建组），行为不变。
+      // 复制/替换/继续优化已移入结果区右下角（FR-19、06 §4）；底部「优化」只做新建组，
+      // 不再带主按钮层级——DONE 相位唯一主按钮是结果区右下角的「继续优化」。
       const done = state.phase === 'done'
       return (
         <button
           type="button"
-          className={done ? 'dsh-po-btn dsh-po-btn--primary dsh-po-btn--lg' : 'dsh-po-btn'}
+          className="dsh-po-btn"
           data-dsh-po-action={done ? 'optimize' : 'stopping'}
           disabled={!done}
           onClick={done ? () => void start() : undefined}
@@ -439,7 +439,6 @@ export function Card(props: CardProps) {
       isFlashing: (id) => flash.showing.has(id),
       writeBack: replace,
       canReplace: canSetDraft,
-      copyVariant: canSetDraft ? 'secondary' : 'primary',
       copiedLabel: t('action.copied'),
       copyLabel: t('action.copy'),
       replacedLabel: t('action.replaced'),
@@ -453,7 +452,7 @@ export function Card(props: CardProps) {
         setIterateOpen(true)
       },
       buttonRef: continueButtonRef,
-      variant: 'secondary',
+      variant: 'primary',
     },
   ]
 

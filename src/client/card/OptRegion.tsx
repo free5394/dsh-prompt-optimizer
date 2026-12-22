@@ -59,7 +59,7 @@ export function OptRegion(props: OptRegionProps): ReactNode {
 
   return (
     <div className="dsh-po-compare__result dsh-po-opt-region" data-dsh-po-opt-region="">
-      {/* 区域头复用三区共用的 RegionHead：优化区不可折叠，open 恒置、不给 headProps。 */}
+      {/* 区域头复用三区共用的 RegionHead：优化区不可折叠，传 disclosure={false} 不放箭头。 */}
       <RegionHead
         title={t('result.optimizeRegion')}
         meta={
@@ -70,6 +70,7 @@ export function OptRegion(props: OptRegionProps): ReactNode {
           />
         }
         open
+        disclosure={false}
       />
       {isReady ? (
         <div className="dsh-po-ready" data-dsh-po-empty="">

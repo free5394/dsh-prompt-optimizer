@@ -133,7 +133,6 @@ export function HistoryRegion(props: HistoryRegionProps): ReactNode {
                         isFlashing,
                         writeBack,
                         canReplace: canSetDraft,
-                        copyVariant: canSetDraft ? 'secondary' : 'primary',
                         copiedLabel: t('action.copied'),
                         copyLabel: t('action.copy'),
                         replacedLabel: t('action.replaced'),

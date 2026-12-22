@@ -522,9 +522,11 @@ test('生成中标题带组号，来自真实中文文案', async () => {
   assert.equal(optHead.getAttribute('aria-disabled'), null, '优化区区域头不带 aria-disabled')
   assert.equal(optHead.getAttribute('tabindex'), null, '优化区区域头不可聚焦')
   assert.equal(optHead.tagName, 'DIV', '优化区区域头不是 summary')
-  const optArrow = optHead.querySelector<HTMLElement>('[data-dsh-po-region-arrow]')
-  assert.ok(optArrow !== null, '优化区应有静态展开箭头')
-  assert.equal(optArrow.getAttribute('aria-hidden'), 'true', '静态箭头对读屏隐藏')
+  assert.equal(
+    optHead.querySelector('[data-dsh-po-region-arrow]'),
+    null,
+    '优化区恒展开、不可折叠，区域头不显示箭头',
+  )
   assert.equal(
     optHead.querySelector('[data-dsh-po-region-title]')?.textContent?.trim(),
     tZh('result.optimizeRegion'),
@@ -886,7 +888,7 @@ test('DONE 结果区只有单一可编辑 textarea：无切换控件，文本即
   )
 })
 
-test('DONE 的复制/替换/继续优化在优化区右下角，替换为主按钮', async () => {
+test('DONE 的复制/替换/继续优化在优化区右下角，只有继续优化是主按钮', async () => {
   await mountDone('把这句话改得更礼貌')
   const resultRow = document.querySelector('[data-dsh-po-opt-region] [data-dsh-po-actions]')
   assert.ok(resultRow !== null, '结果区应有右下角动作行')
@@ -902,8 +904,15 @@ test('DONE 的复制/替换/继续优化在优化区右下角，替换为主按�
   const footer = document.querySelector('.dsh-po-card__footer')
   assert.equal(footer?.contains(copy), false, '复制不应在底部按钮区')
   assert.equal(footer?.contains(replace), false, '替换不应在底部按钮区')
-  assert.ok(replace?.classList.contains('dsh-po-btn--primary') === true, '替换应为主按钮')
+  assert.ok(cont?.classList.contains('dsh-po-btn--primary') === true, '继续优化应为唯一主按钮')
   assert.ok(copy?.classList.contains('dsh-po-btn--primary') === false, '复制应为次按钮')
+  assert.ok(replace?.classList.contains('dsh-po-btn--primary') === false, '替换应为次按钮')
+  const footerDone = findAction('optimize')
+  assert.ok(footerDone !== undefined, '底部应有优化按钮')
+  assert.ok(
+    footerDone?.classList.contains('dsh-po-btn--primary') === false,
+    '底部优化与「继续优化」同义，不再做主按钮',
+  )
 })
 
 test('运行态与就绪态底部只有停止/开始，没有【关闭】', async () => {
@@ -1603,9 +1612,9 @@ test('t31 优化工作区结构与静态展开：标题、行1组号+版本、�
   assert.equal(optHead.getAttribute('aria-disabled'), null, '优化区区域头不带 aria-disabled')
   assert.equal(optHead.getAttribute('tabindex'), null, '优化区区域头不可聚焦')
   assert.equal(
-    optHead.querySelector('[data-dsh-po-region-arrow]')?.getAttribute('aria-hidden'),
-    'true',
-    '静态展开箭头对读屏隐藏',
+    optHead.querySelector('[data-dsh-po-region-arrow]'),
+    null,
+    '恒展开的优化区区域头不显示箭头',
   )
   assert.equal(
     optHead.querySelector('[data-dsh-po-region-title]')?.textContent?.trim(),
@@ -1761,9 +1770,10 @@ test('跨相位同构：DONE 与运行期共用 compare 容器、底部信息行
   const runningRegion = document.querySelector<HTMLElement>('[data-dsh-po-opt-region]')
   assert.ok(runningRegion !== null, '运行期应有优化区')
   assert.equal(runningRegion.querySelector('details'), null, '运行期优化区没有 details')
-  assert.ok(
-    runningRegion.querySelector('[data-dsh-po-region-arrow]') !== null,
-    '运行期优化区保留静态箭头',
+  assert.equal(
+    runningRegion.querySelector('[data-dsh-po-region-arrow]'),
+    null,
+    '运行期优化区区域头同样不显示箭头',
   )
 
   await act(async () => {
@@ -2417,7 +2427,7 @@ function regionHeadCells(head: Element): string[] {
   })
 }
 
-test('三区区域头结构一致：都是 [箭头][标题][meta]，箭头都是真实元素', async () => {
+test('三区区域头结构一致：标题与 meta 同格，只有可折叠区带真实箭头元素', async () => {
   stubSequentialResults()
   await mountWithHistoryGroup()
   const heads = ['[data-dsh-po-original]', '[data-dsh-po-opt-region]', '#dsh-po-history'].map(
@@ -2425,14 +2435,20 @@ test('三区区域头结构一致：都是 [箭头][标题][meta]，箭头都是
   )
   for (const head of heads) {
     assert.ok(head !== null, '三区都应有区域头')
+    const foldable = head.closest('summary') !== null
     assert.deepEqual(
       regionHeadCells(head),
-      ['arrow', 'title', 'meta'],
-      '区域头应为「箭头 + 标题 + meta」三格',
+      foldable ? ['arrow', 'title', 'meta'] : ['title', 'meta'],
+      foldable ? '可折叠区区域头为「箭头 + 标题 + meta」三格' : '恒展开区区域头为「标题 + meta」',
     )
     const arrow = head.querySelector('[data-dsh-po-region-arrow]')
+    if (!foldable) {
+      assert.equal(arrow, null, '恒展开区不带箭头')
+      continue
+    }
     assert.ok(arrow !== null, '箭头应是真实元素，不再是 summary::before 伪元素')
     assert.equal(arrow.getAttribute('aria-hidden'), 'true', '箭头对读屏隐藏')
+    assert.ok(arrow.querySelector('svg') !== null, '箭头是内联 svg 图标（随字号缩放）')
   }
   // 伪元素那条规则已经没了，箭头只有一个来源。
   assert.doesNotMatch(
