@@ -367,7 +367,9 @@ function main() {
 
   // 引用扫描：词典里的键必须在源码或夹具里被逐字引用过，否则就是删了调用点没删文案。
   // RETIRED_KEYS 里的键反过来——豁免死键，但不得再被引用。
-  const sources = scanned.map((path) => readFileSync(join(repoRoot, path), 'utf8'))
+  // 读取一律用 resolve：夹具在 os.tmpdir() 时可能与仓库跨盘，relative() 会原样返回带盘符的
+  // 绝对路径，join(repoRoot, 绝对路径) 会拼出 `D:\repo\C:\...` 这种非法路径（Windows 实测）。
+  const sources = scanned.map((path) => readFileSync(resolve(repoRoot, path), 'utf8'))
   const deadKeys = []
   let referencedCount = 0
   for (const key of zhKeys) {
@@ -388,7 +390,7 @@ function main() {
   // 不算引用点。夹具模式（--src）下扫描根就是夹具目录，整体当作源码看。
   const retiredSources = scanned
     .filter((path) => srcFlag !== '' || path.startsWith('src/') || path.startsWith('test/'))
-    .map((path) => readFileSync(join(repoRoot, path), 'utf8'))
+    .map((path) => readFileSync(resolve(repoRoot, path), 'utf8'))
   for (const key of RETIRED_KEYS) {
     if (zhKeys.has(key) && retiredSources.some((source) => referencesKey(source, key))) {
       problems.push(
@@ -405,7 +407,7 @@ function main() {
   const orphanScan = srcFlag === '' ? scanned.filter((path) => path.startsWith('src/')) : scanned
   const calledKeys = new Set()
   for (const path of orphanScan) {
-    for (const key of collectCalledKeys(readFileSync(join(repoRoot, path), 'utf8')))
+    for (const key of collectCalledKeys(readFileSync(resolve(repoRoot, path), 'utf8')))
       calledKeys.add(key)
   }
   for (const key of calledKeys) {
