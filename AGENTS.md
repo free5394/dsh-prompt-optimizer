@@ -13,13 +13,13 @@
 
 ## 质量门
 
-- 一次跑全：`pnpm run verify:full`（`verify` + 门禁自检），与 CI 完整序列一致；步骤内容与顺序以 `package.json` 的 `verify` 为准。worktree 首次开工先装依赖、门禁命令与 `npx` 陷阱见 `CONTRIBUTING.md`「在 worktree 里开工前先装依赖」「常用命令」。
+- 一次跑全：`pnpm run verify:full`（`verify` + 门禁自检），与 CI 完整序列一致；步骤内容与顺序以 `package.json` 的 `verify` 为准。worktree 首次开工先装依赖、门禁命令与 `npx` 陷阱见 `CONTRIBUTING.md`「在 worktree 里开工前先装依赖」「常用命令」。改完一批文件、跑全量门禁前先执行 `pnpm run format:all`（约 2s），避免 `verify:full` 首跑在格式化上失败。
 - 提交粒度：一个 commit 只做一类事——行为修复、测试补强、文档/规格分开提交；不要把互不相关的改动压进同一个提交。
 - `pre-commit` 只处理暂存文件；`pre-push` 先跑 `check-repo-sanity` 再跑 `verify:full`；CI 的 `quality` job 先跑 `check-repo-sanity` 与 `verify`，再跑门禁自检，并用钩子环境（`GIT_DIR`/`GIT_WORK_TREE`）复跑一遍 `probe:quality`。
 - 脚本里的 git 子进程必须经 `scripts/check-lib.mjs` 的 `gitEnv`/`gitAt`/`gitResult`/`gitOutput`/`gitQuiet` 起（默认剥掉 `GIT_*` 定位变量，`gitRepoEnv` 额外保留 `GIT_INDEX_FILE`），不得直接 `spawnSync('git')` 继承环境；夹具必须放系统临时目录、git 失败必须抛错、`init` 后必须断言 `--show-toplevel` 等于夹具目录（2026-12-21 夹具泄漏事故）。
 - 每个自检脚本各管什么、漏了会怎样：见 `CONTRIBUTING.md` 的「门禁脚本」表。改门禁、改配置、改规格前先读那张表；改 `docs/**` 前先读 `CONTRIBUTING.md` §格式边界（Markdown 只由 `format:md` 管，`prettier` 忽略文档）。
 - 门禁自检：`pnpm run probe:quality` 造违规夹具逐层验证「拦得住」，CI 在 `verify` 之后跑它。
-- 改过 `src/client/**` 的推送由 `pre-push` 强制 `verify:ui`（未给 `DSH_UI_URL` 时自动跑 `pnpm run verify:ui:host`，或 `DSH_UI_SKIP=1` 显式跳过并在 PR 写明）；`pnpm run verify:ui:host -- --profile po-<worktree 后缀> --port 3099` 一条命令完成起宿主、取 token、`build` 与探针，细节见 `CONTRIBUTING.md`「宿主界面探针」，运行时证据记录在 `docs/spikes/host-contract-probes.md`。`scripts/ui-*-probe.mjs` 是验证前端行为的唯一入口，单测与 JSDOM 不覆盖宿主集成。
+- 改过 `src/client/**` 的推送由 `pre-push` 强制 `verify:ui`（未给 `DSH_UI_URL` 时自动跑 `pnpm run verify:ui:host`，或 `DSH_UI_SKIP=1` 显式跳过并在 PR 写明）；`pnpm run verify:ui:host -- --profile po-<worktree 后缀> --port 3099` 一条命令完成起宿主、取 token、`build` 与探针，细节见 `CONTRIBUTING.md`「宿主界面探针」，运行时证据记录在 `docs/spikes/host-contract-probes.md`。`scripts/ui-*-probe.mjs` 是验证前端行为的唯一入口，单测与 JSDOM 不覆盖宿主集成。写或改这类探针前先按 `CONTRIBUTING.md`「门禁脚本」表的 `check-probe-selectors.mjs` 行核对选择器写法：定位只用 `data-dsh-po-*` 或 `#dsh-po-config-*`，不得用 `.dsh-po-*` 类名。
 - 只跑单个测试文件用 `pnpm run test:one <文件>`（如 `pnpm run test:one test/card-render.test.ts`），省去全量 `test:dot`；改完一个模块先跑它再走全量门禁。
 
 ## 代码地图
@@ -33,6 +33,7 @@
 ## 文档落位
 
 - 任务规格 `docs/specs/`、执行计划 `docs/plans/`、评审与勘察记录 `docs/reviews/`、`docs/analysis/`、`docs/spikes/`；文件名 `[yyyyMMdd-HHmmss-SSS]-{spec|plan|review|analysis}-<中文短名>.md`（`docs/analysis/` 也收不带时间戳的背景文档）。
+- 复盘记录 `docs/retros/`，文件名 `[yyyyMMdd-HHmmss-SSS]-retro-<中文短名>.md`。
 - 写 `docs/plans/` 前先照 `docs/agents/plan-template.md` 的「高风险实现假设」格，用 5 分钟最小脚本探针验一遍工具可行性。
 - 产品规格与架构决定走编号体系 `docs/spec/`（`00`–`11`，ADR 在 `10-adr.md`），与 `docs/specs/` 的单次任务规格只差一个字母、用途完全不同；两者互相指向，不复制正文。
 - 读产品规格前先看 `docs/spec/README.md` 的「阅读顺序」，按目的选读，不要通读 12 份。
