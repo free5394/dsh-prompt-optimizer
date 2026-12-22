@@ -29,7 +29,7 @@ export interface IterateModalProps {
   readonly templateValue: string
   readonly direction: string
   readonly setDirection: (next: string) => void
-  readonly directionRef: RefObject<HTMLTextAreaElement>
+  readonly directionRef: RefObject<HTMLTextAreaElement | null>
   readonly canSubmit: boolean
   readonly onSubmit: () => void
   readonly onClose: () => void

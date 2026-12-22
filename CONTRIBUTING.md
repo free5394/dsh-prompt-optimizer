@@ -1,6 +1,6 @@
 # 贡献指南
 
-<!-- gate-counts: gates=18 probes=112 steps=5 -->
+<!-- gate-counts: gates=19 probes=116 steps=6 -->
 
 面向人类开发者的入口。规格写在 `docs/specs/`，实施计划写在 `docs/plans/`，工程规范由 `AGENTS.md` 统一约束。
 
@@ -14,7 +14,7 @@
 
 | 项   | 要求                                                             |
 | ---- | ---------------------------------------------------------------- |
-| Node | ≥ 24.9.0（见 `package.json` 的 `engines`）                       |
+| Node | `^24.22.3 \|\| >=26.13.1`（见 `package.json` 的 `engines`）      |
 | pnpm | `12.26.0`（见 `packageManager`，建议用 corepack 对齐）           |
 | 系统 | Windows 需 Git for Windows 提供的 `sh.exe`（husky 钩子靠它执行） |
 
@@ -147,6 +147,7 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 | `check-host-deps.mjs`             | `src/` 里**值导入**的 `@deepseek-ai/*` 必须同时是 peerDependency（非 optional）、devDependency 和 `scripts/build.mjs` 的 `SERVER_EXTERNALS` 成员                                                                                                                                                                                                                                          | 「缺包时悄悄跑起来」或「打包带进第二份宿主代码」。`import type` 与 `export type … from` 不计；内联 `import { type X }` 混写按值导入处理                                                                               | 01 §NFR-07、07 §9                        |
 | `check-spec-paths.mjs`            | `docs/spec/*.md` 里反引号包住的 `src/`、`test/`、`scripts/` 路径必须存在（含通配符的条目除外）                                                                                                                                                                                                                                                                                            | 规格是活文档，实现换了分层没回写就找不到文件。「（未创建）」只放过紧邻它的那一个路径，不放过同一行其它路径；标记过期会报错要求移除                                                                                    | docs/spec/** 全仓路径                    |
 | `check-spec-config.mjs`           | `03-data-model.md` §1、`01-requirements.md` FR-24、`06-ui.md` §11 的配置键集合 == `src/shared/config.ts` 的 `CONFIG_KEYS`                                                                                                                                                                                                                                                                 | 改配置项漏回写三处规格（#49 移除 `autoStart` 后的漂移靠人工才发现）                                                                                                                                                   | 03 §1、01 FR-24、06 §11                  |
+| `check-spec-host-deps.mjs`        | `package.json` 的 `engines.node` 与 `peerDependencies` == `00-overview.md` §2、`01-requirements.md` NFR-07、`08-acceptance.md` AC-37、`04-api.md` §9.1 的 manifest 示例                                                                                                                                                                                                                   | 版本范围只改 `package.json`，规格仍停在旧范围；NFR-07 / AC-37 曾只写 dsh 与 cordis，漏掉 dsh-tools / dsh-error；Node 下限也曾落后于宿主 engines                                                                       | 00 §2、01 §NFR-07、08 §AC-37             |
 | `check-spec-card-state.mjs`       | `03-data-model.md` §2 的 `CardState`/`PendingRun`/`DraftSnapshot` 字段集与 `CardPhase` 字面量 == `src/shared/card.ts`                                                                                                                                                                                                                                                                     | 状态模型字段漂移，规格读起来像另一套实现                                                                                                                                                                              | 03 §2                                    |
 | `check-spec-errors.mjs`           | `ERROR_CODES` 项数 == `03` §5、`04` §6 表行数，并与 `00` S-09 / `01` FR-27 / `09` T-19 的「N 个错误码」一致                                                                                                                                                                                                                                                                               | 三处口径互斥（曾有「六类/7 码」并存）                                                                                                                                                                                 | 03 §5、04 §6、00 S-09、01 FR-27、09 T-19 |
 | `check-spec-tables.mjs`           | `docs/spec/**/*.md` 里的表格没有只剩表头与分隔行的空表，也没有两块表之间只隔空行/表格标题（渲染成两张表）                                                                                                                                                                                                                                                                                 | 删表格行留下空行，整张表被 GFM 劈成两张；`check-locale-keys`、`check-docs-counts` 全绿，#79 靠人工评审才发现                                                                                                          | docs/spec/** 表格                        |
@@ -247,8 +248,8 @@ node scripts/ui-probe.mjs http://127.0.0.1:3080 .scratch/ui-probe
 node scripts/ui-config-probe.mjs http://127.0.0.1:3080 .scratch/ui-probe
 ```
 
-- 浏览器路径按 `EDGE_PATH` → 常见 Microsoft Edge 安装位置解析，找不到时脚本以退出码 2 列出候选路径；换 Chrome 时把 `EDGE_PATH` 指向其可执行文件。
-- **容器 / 无 Edge 的机器**上（例如本机只有 Playwright 自带的 Chromium）脚本会以退出码 2 报「找不到浏览器可执行文件」；把 `EDGE_PATH` 指到 Playwright 的 Chromium 即可，例如 `EDGE_PATH=/root/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome pnpm run verify:ui:host -- --profile po-<worktree 后缀> --port 3099`（2026-12-20 实测通过）。
+- 浏览器路径按 `EDGE_PATH` → 常见 Microsoft Edge 安装位置 → Playwright 默认缓存里的 Chromium（`PLAYWRIGHT_BROWSERS_PATH` 可覆盖缓存根）解析，找不到时脚本以退出码 2 列出候选路径；换 Chrome 或缓存不在默认位置时把 `EDGE_PATH` 指向其可执行文件。
+- **容器 / 无 Edge 的机器**上，只要 Playwright 缓存（如 `~/.cache/ms-playwright/chromium-*/chrome-linux64/chrome`）存在，脚本会自动发现；仍找不到时再用 `EDGE_PATH` 指定，例如 `EDGE_PATH=/root/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome pnpm run verify:ui:host -- --profile po-<worktree 后缀> --port 3099`。
 - 宿主文案集中在脚本顶部的 `TEXT` 表；宿主改文案后用 `--text=<键>=<值>` 覆盖，`--text=<值>` 单独覆盖「继续」。
 - 证据写到 `outDir` 下的 `evidence.json`（或 `config-evidence.json`、`host-smoke-evidence.json`）与截图，只读操作，不改宿主数据。
 - `ui-probe` 覆盖卡片五态、原始提示词展开、错误分支、焦点陷阱与卡片/输入区重叠；`ui-config-probe` 覆盖配置表单字段、越界拒绝与保存，其证据由 `ui-config-assert` 判定控件形态（06 §11）。
@@ -275,6 +276,7 @@ node scripts/ui-config-probe.mjs http://127.0.0.1:3080 .scratch/ui-probe
 
 - 用 `pnpm add` / `pnpm add -D`，锁定文件一并提交；不要手改 `pnpm-lock.yaml`。
 - 运行时依赖要能进 `peerDependencies` 才算合理（本包发布产物只有 `dist/`）；纯工具链的包放 `devDependencies`。
+- `verify` 会跑 `pnpm run peers:check`（解析 `pnpm peers check --json`），`bad`、`missing`、`conflicts` 任一非空即失败；安装时出现 peer 警告不要只当日志看。
 - 新增依赖在 PR 里说明理由与体积影响。
 
 ## 目录结构
