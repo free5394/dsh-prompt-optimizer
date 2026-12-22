@@ -83,11 +83,8 @@ export interface CrossPhaseFrame {
   readonly optRegion: CrossPhaseRect | null
   readonly regionHead: CrossPhaseRect | null
   readonly optHead: CrossPhaseRect | null
-  readonly segRow: CrossPhaseRect | null
   readonly result: CrossPhaseRect | null
   readonly resultStyle: CrossPhaseResultStyle | null
-  /** DONE「原文」可编辑 textarea 的 7 项 computed style（D4：应与结果框逐项相等）；运行期为 null。 */
-  readonly resultStyleEdit: CrossPhaseResultStyle | null
   readonly foot: CrossPhaseFoot | null
 }
 
@@ -125,9 +122,11 @@ export interface OptimizeEvidence {
   originalCollapsed?: boolean
   originalReadonly?: boolean
   doneEditable?: boolean
-  /** DONE 默认视图是否为只读结果（`.doc-md`，06 §4）。 */
-  doneDefaultView?: boolean
-  /** 「原文」视图输入框文本，应与结果同一 version.text（06 §4）。 */
+  /** 结果区切换控件（分段胶囊、旧 tab 与 tablist）的数量；应为 0，06 §4。 */
+  resultViewSwitchCount?: number
+  /** DONE 结果 textarea 数量；应为 1，06 §4。 */
+  doneResultTextareaCount?: number
+  /** 单一结果 textarea 的文本，应与结果同一 version.text（06 §4）。 */
   doneEditableText?: string
   /** 结果动作行是否位于优化区内（06 §4）。 */
   actionsInOptRegion?: boolean
@@ -259,7 +258,7 @@ export interface RegionHeadStyle {
   readonly metaColor?: string
 }
 
-/** 一个区域正文容器的关键计算样式；`minHeight` 是三区唯一允许不同的项（06 §4）。 */
+/** 一个区域正文容器的关键计算样式；三区 `minHeight` 都不得设（06 §4/§12）。 */
 export interface RegionBodyStyle {
   readonly region: string
   readonly present: boolean
@@ -296,7 +295,7 @@ const REGION_HEAD_SHARED_FIELDS = [
   'metaColor',
 ] as const
 
-/** 正文参与三区互等的字段；`minHeight` 单独判（结果框 160 px，另两区不设）。 */
+/** 三区正文共同互等的字段；`minHeight` 单独判（三区都不得设最小高）。 */
 const REGION_BODY_SHARED_FIELDS = [
   'fontFamily',
   'fontSize',
@@ -304,7 +303,6 @@ const REGION_BODY_SHARED_FIELDS = [
   'color',
   'backgroundColor',
   'borderTopWidth',
-  'borderTopColor',
   'borderRadius',
   'paddingTop',
   'paddingRight',
@@ -312,8 +310,13 @@ const REGION_BODY_SHARED_FIELDS = [
   'paddingLeft',
   'marginTop',
   'whiteSpace',
-  'overflowWrap',
 ] as const
+
+/**
+ * 两块只读正文（原始区 / 历史区）之间另须互等的字段。
+ * 优化区现在是可编辑 textarea：边框用强调色、`overflow-wrap` 为 `break-word`，属 06 §4 的合法差异。
+ */
+const READONLY_BODY_SHARED_FIELDS = ['borderTopColor', 'overflowWrap'] as const
 
 /** 结果框必须两态逐项相等的计算样式字段。 */
 const CROSS_PHASE_STYLE_FIELDS = [
@@ -410,9 +413,9 @@ function assertRegionTokens(
 }
 
 /**
- * 三区正文容器逐字段互等，并单独判 `min-height`：只有优化区结果框有 160 px
- * （06 §4/§12），原始区与历史区必须没设最小高（未设时计算值在 Chromium 是
- * `0px`、jsdom 是 `none`，两者都算没设）。
+ * 三区正文容器共同字段互等（可编辑 textarea 的边框强调色与 `overflowWrap` 属合法差异），
+ * 并单独判 `min-height`：三区都不得设最小高（未设时 pre 计算值是 `0px`、textarea 是 `auto`、
+ * jsdom 是 `none`，三者都算没设）。
  */
 function assertBodiesEqual(bodies: readonly RegionBodyStyle[], failures: string[]): void {
   if (bodies.length !== 3) {
@@ -428,14 +431,21 @@ function assertBodiesEqual(bodies: readonly RegionBodyStyle[], failures: string[
     return
   }
   assertRegionsEqual(bodies, REGION_BODY_SHARED_FIELDS, failures, '正文容器')
-  const result = bodies.find((body) => body.region === 'optimize')
-  if (result?.minHeight !== '160px') {
-    failures.push(`优化区结果框 min-height 应为 160px：实际 ${result?.minHeight ?? '未测'}`)
+  const [readonlyBase, readonlyOther] = bodies.filter((body) => body.region !== 'optimize')
+  if (readonlyBase !== undefined && readonlyOther !== undefined) {
+    for (const field of READONLY_BODY_SHARED_FIELDS) {
+      if (readonlyBase[field] !== readonlyOther[field]) {
+        failures.push(
+          `只读正文容器 ${field} 应相等：${readonlyBase.region} 为 ${String(readonlyBase[field] ?? '未测')}、` +
+            `${readonlyOther.region} 为 ${String(readonlyOther[field] ?? '未测')}`,
+        )
+      }
+    }
   }
   for (const body of bodies) {
-    const unset = body.minHeight === 'none' || body.minHeight === '0px'
-    if (body.region !== 'optimize' && !unset) {
-      failures.push(`${body.region} 正文不应设最小高（只有结果框 160 px）：实际 ${body.minHeight}`)
+    const unset = body.minHeight === 'none' || body.minHeight === '0px' || body.minHeight === 'auto'
+    if (!unset) {
+      failures.push(`${body.region} 正文不应设最小高：实际 ${body.minHeight}`)
     }
   }
 }
@@ -633,17 +643,24 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
     failures.push('原始提示词应只读：只渲染 pre，不提供可编辑控件')
   }
   if (evidence.doneEditable !== true) {
-    failures.push('DONE「原文」视图应为可编辑 textarea：就地编辑入口缺失')
+    failures.push('DONE 结果区应为可编辑 textarea：就地编辑入口缺失')
   }
-  if (evidence.doneDefaultView !== true) {
-    failures.push('DONE 默认视图应为只读结果（.dsh-po-doc-md）')
+  if (evidence.resultViewSwitchCount !== 0) {
+    failures.push(
+      `DONE 结果区不应再有结果视图切换控件：实际 ${String(evidence.resultViewSwitchCount ?? '未测')} 个`,
+    )
+  }
+  if (evidence.doneResultTextareaCount !== 1) {
+    failures.push(
+      `DONE 结果区应恰有 1 个结果 textarea：实际 ${String(evidence.doneResultTextareaCount ?? '未测')} 个`,
+    )
   }
   if (
     evidence.doneEditableText !== undefined &&
     typeof evidence.doneText === 'string' &&
     evidence.doneEditableText.trim() !== evidence.doneText.trim()
   ) {
-    failures.push('「原文」视图文本应与结果一致：切换不得改变 version.text')
+    failures.push('结果 textarea 文本应与结果一致：单一结果框不得改变 version.text')
   }
   if (evidence.actionsInOptRegion !== true) {
     failures.push('结果动作行应位于优化区内（06 §4）')
@@ -921,7 +938,6 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
         frame.optRegion !== null &&
         frame.regionHead !== null &&
         frame.optHead !== null &&
-        frame.segRow !== null &&
         frame.result !== null &&
         frame.resultStyle !== null &&
         frame.foot !== null
@@ -929,7 +945,7 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
       if (!isComplete(doneFrame)) incomplete.push('DONE')
       if (incomplete.length > 0) {
         failures.push(
-          `跨相位帧缺少节点矩形或样式：${incomplete.join('、')}（compare/original/optRegion/regionHead/optHead/segRow/result/resultStyle/foot 应齐全）`,
+          `跨相位帧缺少节点矩形或样式：${incomplete.join('、')}（compare/original/optRegion/regionHead/optHead/result/resultStyle/foot 应齐全）`,
         )
       } else {
         const rRegion = runningFrame.optRegion as CrossPhaseRect
@@ -952,7 +968,6 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
         > = [
           ['区域头', runningFrame.regionHead, doneFrame.regionHead],
           ['行1', runningFrame.optHead, doneFrame.optHead],
-          ['行2', runningFrame.segRow, doneFrame.segRow],
           ['行3', runningFrame.result, doneFrame.result],
         ]
         for (const [name, r, d] of topPairs) {
@@ -970,20 +985,6 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
             failures.push(
               `两态结果框 ${field} 应相等：运行期 ${rStyle[field]}、DONE ${dStyle[field]}`,
             )
-          }
-        }
-        const dEditStyle = doneFrame.resultStyleEdit
-        if (dEditStyle === null || dEditStyle === undefined) {
-          failures.push(
-            '缺少 DONE「原文」textarea 的计算样式 evidence.crossPhase.done.resultStyleEdit：D4 的 textarea 样式对齐未被验证',
-          )
-        } else {
-          for (const field of CROSS_PHASE_STYLE_FIELDS) {
-            if (dEditStyle[field] !== dStyle[field]) {
-              failures.push(
-                `DONE「原文」textarea ${field} 应与结果框相等：textarea ${dEditStyle[field]}、结果框 ${dStyle[field]}`,
-              )
-            }
           }
         }
         for (const [name, foot] of [

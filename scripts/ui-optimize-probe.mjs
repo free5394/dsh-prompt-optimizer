@@ -61,15 +61,11 @@ const { browser, page, logs } = await openProbePage({
   },
 })
 /**
- * 结果区在流式中是 `pre`、DONE 后是可编辑 `textarea`；`innerText` 读不到 React 写到
- * `value` 属性上的文本，会让「结果为空」伪装成「复制/替换不一致」。统一按可见文本读。
+ * 结果区始终是单一 `textarea`：`innerText` 读不到 React 写到 `value` 属性上的文本，
+ * 会让「结果为空」伪装成「复制/替换不一致」。统一按 textarea 的 value 读。
  */
 async function readResultText() {
-  return page
-    .locator('[data-dsh-po-result]')
-    .evaluate((node) =>
-      node instanceof HTMLTextAreaElement ? node.value : (node.textContent ?? ''),
-    )
+  return page.locator('[data-dsh-po-opt-region] textarea[data-dsh-po-result]').inputValue()
 }
 /**
  * 读取某个受控折叠区（details）的相位快照：是否展开、summary 是否锁定、折叠箭头
@@ -233,7 +229,7 @@ async function readRegionLayout() {
         return node.querySelector('[data-dsh-po-original-text]')
       }
       if (node.hasAttribute('data-dsh-po-opt-region')) {
-        return node.querySelector('pre[data-dsh-po-result]')
+        return node.querySelector('textarea[data-dsh-po-result]')
       }
       return node.querySelector('[data-dsh-po-history-group] pre[data-dsh-po-result]')
     })
@@ -299,10 +295,8 @@ async function readCrossPhaseFrame() {
       optRegion: rect('[data-dsh-po-opt-region]'),
       regionHead: rect('[data-dsh-po-region-head]'),
       optHead: rect('[data-dsh-po-opt-head]'),
-      segRow: rect('[data-dsh-po-segrow]'),
       result: rect('[data-dsh-po-opt-region] [data-dsh-po-result]'),
       resultStyle: style('[data-dsh-po-opt-region] [data-dsh-po-result]'),
-      resultStyleEdit: null,
       foot:
         footBox === null
           ? null
@@ -317,15 +311,7 @@ async function readCrossPhaseFrame() {
     // 两帧的纵向锚点会受页面滚动/容器偏移影响：统一折算成相对 compare 顶的偏移再比较。
     if (compare !== null) {
       const baseTop = compare.top
-      for (const key of [
-        'compare',
-        'original',
-        'optRegion',
-        'regionHead',
-        'optHead',
-        'segRow',
-        'result',
-      ]) {
+      for (const key of ['compare', 'original', 'optRegion', 'regionHead', 'optHead', 'result']) {
         const box = frame[key]
         if (box !== null) box.top -= baseTop
       }
@@ -335,8 +321,6 @@ async function readCrossPhaseFrame() {
   })
 }
 const evidence = {}
-/** DONE「原文」可编辑 textarea 的 computed style（切到原文视图时采，写回 DONE 帧）。 */
-let crossPhaseEditableStyle = null
 const responses = []
 
 if (process.env.UI_PROBE_REAL_MODEL !== '1') {
@@ -576,21 +560,31 @@ try {
       details.querySelector('[data-dsh-po-original-text]') !== null
     )
   })
-  // 默认视图「结果」：只读 .doc-md；切「原文」可编辑且共用同一 version.text，切回不重发。
-  evidence.doneDefaultView = await page.evaluate(() => {
-    const pre = document.querySelector('pre[data-dsh-po-result]')
-    return pre !== null && pre.classList.contains('dsh-po-doc-md')
+  // 结果区只有单一可编辑 textarea：无「结果 / 原文」切换控件，且只有一个结果 textarea。
+  evidence.resultViewSwitchCount = await page.evaluate(() => {
+    const card = document.querySelector('[data-dsh-po-card]')
+    if (card === null) return 0
+    return card.querySelectorAll(
+      '[data-dsh-po-segrow], #dsh-po-result-tab-result, #dsh-po-result-tab-edit, [role="tablist"]',
+    ).length
   })
-  await page.locator('#dsh-po-result-tab-edit').click()
-  await page.waitForSelector('textarea[data-dsh-po-result]', { timeout: 5_000 })
+  evidence.doneResultTextareaCount = await page
+    .locator('[data-dsh-po-opt-region] textarea[data-dsh-po-result]')
+    .count()
   evidence.doneEditable = await page.evaluate(() => {
-    const area = document.querySelector('textarea[data-dsh-po-result]')
-    return area instanceof HTMLTextAreaElement && area.classList.contains('dsh-po-src-edit')
+    const areas = document.querySelectorAll('[data-dsh-po-opt-region] textarea[data-dsh-po-result]')
+    const area = areas[0]
+    return (
+      areas.length === 1 &&
+      document.querySelector('[data-dsh-po-opt-region] pre[data-dsh-po-result]') === null &&
+      area instanceof HTMLTextAreaElement &&
+      area.classList.contains('dsh-po-src-edit') &&
+      !area.readOnly
+    )
   })
-  evidence.doneEditableText = await page.locator('textarea[data-dsh-po-result]').inputValue()
-  crossPhaseEditableStyle = (await readCrossPhaseFrame()).resultStyle
-  await page.locator('#dsh-po-result-tab-result').click()
-  await page.waitForSelector('pre[data-dsh-po-result]', { timeout: 5_000 })
+  evidence.doneEditableText = await page
+    .locator('[data-dsh-po-opt-region] textarea[data-dsh-po-result]')
+    .inputValue()
   // R-04：DONE 底部主按钮文案为「优化」（onClick 仍为 start，行为不变）。
   const optimizeInDone = page.getByRole('button', { name: TEXT.optimize, exact: true })
   evidence.startEnabled =
@@ -701,7 +695,7 @@ try {
   const doneCrossPhaseFrame = await readCrossPhaseFrame()
   evidence.crossPhase = {
     running: evidence.crossPhase?.running ?? null,
-    done: { ...doneCrossPhaseFrame, resultStyleEdit: crossPhaseEditableStyle },
+    done: doneCrossPhaseFrame,
   }
   await page.screenshot({ path: resolve(outDir, 'card-done.png'), fullPage: true })
 
@@ -755,10 +749,8 @@ try {
     .allTextContents()
   await page.screenshot({ path: resolve(outDir, 'card-after-replace.png'), fullPage: true })
 
-  // 结果就地编辑（FR-48、06-ui.md §10）：切「原文」视图编辑后复制应拿到编辑全文，且不重发。
-  await page.locator('#dsh-po-result-tab-edit').click()
-  await page.waitForSelector('textarea[data-dsh-po-result]', { timeout: 5_000 })
-  const editable = page.locator('textarea[data-dsh-po-result]')
+  // 结果就地编辑（FR-48、06-ui.md §10）：直接编辑单一时结果 textarea 后复制应拿到编辑全文，且不重发。
+  const editable = page.locator('[data-dsh-po-opt-region] textarea[data-dsh-po-result]')
   if ((await editable.count()) > 0) {
     const editMarker = '【界面探针编辑】'
     const editedText = `${evidence.doneText}\n${editMarker}`
@@ -844,15 +836,6 @@ try {
   const historyExpanded = await readRegion(historyDetails)
   // 三区样式互等取证（06 §5）：此刻原始区与历史区都已展开、历史组已有正文块，
   // 三区正文都能量到计算样式；采完再折叠回默认态，不影响后续轮次。
-  // 只有「结果」视图渲染只读 pre；上面的编辑步骤停在「原文」视图，先切回「结果」
-  // 再采，否则优化区的 [data-dsh-po-result] 会命中 textarea（几何与只读框不同）。
-  if ((await page.locator('[data-dsh-po-opt-region] pre[data-dsh-po-result]').count()) === 0) {
-    await page.locator('#dsh-po-result-tab-result').click()
-    await page.waitForSelector('[data-dsh-po-opt-region] pre[data-dsh-po-result]', {
-      timeout: 5_000,
-    })
-    await page.waitForTimeout(200)
-  }
   evidence.regionLayout = await readRegionLayout()
   // 采完恢复默认折叠态：原始区与历史区都折回，运行期快照读的才是默认态。
   await clickRegionSummary(originalDetails)

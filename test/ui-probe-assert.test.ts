@@ -47,11 +47,9 @@ function regionHead(region: string, title: string): RegionHeadStyle {
   }
 }
 
-/**
- * 三区正文基线：三区除 region 与 minHeight 外逐字段相同；`minHeight` 只有优化区
- * 结果框是 160px（06 §4/§12）。
- */
+/** 三区正文基线：共同字段相同、都不设最小高；可编辑 textarea 的边框色与换行策略与只读正文有别。 */
 function regionBody(region: string): RegionBodyStyle {
+  const editable = region === 'optimize'
   return {
     region,
     present: true,
@@ -61,7 +59,7 @@ function regionBody(region: string): RegionBodyStyle {
     color: 'rgb(31, 35, 41)',
     backgroundColor: 'rgb(255, 255, 255)',
     borderTopWidth: '0.5px',
-    borderTopColor: 'rgb(228, 231, 236)',
+    borderTopColor: editable ? 'rgb(65, 118, 230)' : 'rgb(228, 231, 236)',
     borderRadius: '8px',
     paddingTop: '11px',
     paddingRight: '12px',
@@ -69,8 +67,8 @@ function regionBody(region: string): RegionBodyStyle {
     paddingLeft: '12px',
     marginTop: '6px',
     whiteSpace: 'pre-wrap',
-    overflowWrap: 'anywhere',
-    minHeight: region === 'optimize' ? '160px' : '0px',
+    overflowWrap: editable ? 'break-word' : 'anywhere',
+    minHeight: editable ? 'auto' : '0px',
   }
 }
 
@@ -82,10 +80,8 @@ function crossPhaseFrame(overrides: Partial<CrossPhaseFrame> = {}): CrossPhaseFr
     optRegion: { top: 150, left: 32, width: 456, height: 240 },
     regionHead: { top: 162, left: 32, width: 456, height: 20 },
     optHead: { top: 188, left: 32, width: 456, height: 26 },
-    segRow: { top: 222, left: 32, width: 456, height: 28 },
     result: { top: 258, left: 32, width: 456, height: 160 },
     resultStyle: CROSS_PHASE_RESULT_STYLE,
-    resultStyleEdit: CROSS_PHASE_RESULT_STYLE,
     foot: { top: 426, left: 32, width: 456, height: 20, minHeight: 20 },
     ...overrides,
   }
@@ -119,7 +115,8 @@ function passEvidence(): OptimizeEvidence {
     originalCollapsed: true,
     originalReadonly: true,
     doneEditable: true,
-    doneDefaultView: true,
+    resultViewSwitchCount: 0,
+    doneResultTextareaCount: 1,
     doneEditableText: '改写后的提示词全文',
     actionsInOptRegion: true,
     actionsBeforeHistory: true,
@@ -432,11 +429,36 @@ test('三区正文容器的字体或内边距不等 → 失败（互等断言不
   )
 })
 
+test('原始区与历史区只读正文的边框色或换行策略不等 → 失败', () => {
+  expectFail(
+    withRegionLayout({
+      bodies: mapBodies((body) =>
+        body.region === 'history'
+          ? { ...body, borderTopColor: 'rgb(1, 2, 3)', overflowWrap: 'normal' }
+          : body,
+      ),
+    }),
+    '只读正文容器 borderTopColor 应相等',
+    '只读正文容器 overflowWrap 应相等',
+  )
+})
+
 test('原始区正文被塞进结果框的最小高 → 失败', () => {
   expectFail(
     withRegionLayout({
       bodies: mapBodies((body) =>
         body.region === 'original' ? { ...body, minHeight: '160px' } : body,
+      ),
+    }),
+    '不应设最小高',
+  )
+})
+
+test('优化区正文被塞进 160px 最小高 → 失败', () => {
+  expectFail(
+    withRegionLayout({
+      bodies: mapBodies((body) =>
+        body.region === 'optimize' ? { ...body, minHeight: '160px' } : body,
       ),
     }),
     '不应设最小高',
@@ -481,6 +503,14 @@ test('结果不可编辑或编辑未生效 → 失败', () => {
     '可编辑 textarea',
     '就地编辑未生效',
   )
+})
+
+test('DONE 结果区仍有视图切换控件 → 失败', () => {
+  expectFail({ ...passEvidence(), resultViewSwitchCount: 2 }, '不应再有结果视图切换控件')
+})
+
+test('DONE 结果 textarea 数量不为 1 → 失败', () => {
+  expectFail({ ...passEvidence(), doneResultTextareaCount: 2 }, '应恰有 1 个结果 textarea')
 })
 
 test('继续优化界面模板项数不为 1 或底部多出动作 → 失败', () => {
@@ -825,19 +855,6 @@ test('跨相位结果框字体族不同 → 失败', () => {
       done: { resultStyle: { ...CROSS_PHASE_RESULT_STYLE, fontFamily: 'monospace' } },
     }),
     'fontFamily',
-  )
-})
-
-test('跨相位 DONE「原文」textarea 样式缺失 → 失败', () => {
-  expectFail(withCrossPhase({ done: { resultStyleEdit: null } }), 'resultStyleEdit')
-})
-
-test('跨相位 DONE「原文」textarea 样式与结果框不同 → 失败', () => {
-  expectFail(
-    withCrossPhase({
-      done: { resultStyleEdit: { ...CROSS_PHASE_RESULT_STYLE, padding: '10px 12px' } },
-    }),
-    'textarea padding',
   )
 })
 
