@@ -342,6 +342,10 @@ test('缺少主卡片滚动条槽证据 → 失败', () => {
   expectFail(withRegionLayout({ scrollbarGutter: undefined }), 'scrollbar-gutter 应为 stable')
 })
 
+test('探针读不到滚动容器时记 null → 失败', () => {
+  expectFail(withRegionLayout({ scrollbarGutter: null }), 'scrollbar-gutter 应为 stable')
+})
+
 test('区域标题字号或字重不统一 → 失败', () => {
   expectFail(
     withRegionLayout({

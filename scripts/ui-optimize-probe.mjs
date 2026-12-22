@@ -257,10 +257,11 @@ async function readRegionLayout() {
         minHeight: box(body, 'min-height'),
       }
     })
-    const templateBar = card.querySelector('[data-dsh-po-template-bar]')
-    const scrollRoot = templateBar?.parentElement ?? null
+    // 滚动容器是卡片主体（06 §4）；模板条在它首行，沿「模板条 → 所属主体」走一步即到达，
+    // 不按类名定位（check-probe-selectors 拦 .dsh-po- 选择器），也不用 structureStyle 的读法。
+    const cardBody = card.querySelector('[data-dsh-po-template-bar]')?.parentElement ?? null
     const scrollbarGutter =
-      scrollRoot === null ? '' : window.getComputedStyle(scrollRoot).scrollbarGutter
+      cardBody === null ? null : window.getComputedStyle(cardBody).scrollbarGutter
     return { order: nodes.map(regionName), headers, bodies, tokens, scrollbarGutter }
   })
 }
