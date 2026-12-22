@@ -328,17 +328,10 @@ const REGION_BODY_SHARED_FIELDS = [
 ] as const
 
 /**
- * 两块只读正文（原始区 / 历史区）之间另须互等的字段。
- * 优化区现在是可编辑 textarea：边框用强调色、`overflow-wrap` 取浏览器默认（`break-word`），
- * 属 06 §4 唯一授权的「只读正文 vs 结果编辑框」差异。
+ * 两块只读正文（原始区 / 历史区）之间须互等的字段。两块都是只读正文，
+ * `border-top-color` 取同一边框 token、`overflow-wrap` 同为 `anywhere`（06 §8）。
  */
 const READONLY_BODY_SHARED_FIELDS = ['borderTopColor', 'overflowWrap'] as const
-
-/**
- * 结果编辑框相对只读正文的合法样式差异（06 §4：只读框用 `pre` 的强调色描边与 `overflow-wrap: anywhere`，
- * 结果编辑框是 textarea）。两边取值必须真的不同，否则下面「不得相等」的反向断言在正确代码上恒假、等于没测。
- */
-const EDITABLE_BODY_DIFFERENCES = [{ body: 'overflowWrap', readonly: 'anywhere' }] as const
 
 /** 结果框必须两态逐项相等的计算样式字段。 */
 const CROSS_PHASE_STYLE_FIELDS = [
@@ -455,8 +448,8 @@ function isUnsetMinHeight(value: string | undefined): boolean {
 }
 
 /**
- * 三区正文容器共同字段互等（可编辑 textarea 的边框强调色与 `overflowWrap` 属合法差异），
- * 只读两块之间仍须互等；结果编辑框则必须在这两处真的不同于只读框（否则反向断言等于没测）。
+ * 三区正文容器共同字段互等；两块只读正文之间另须互等 `borderTopColor` 与 `overflowWrap`，
+ * 结果编辑框的静止态边框色须不等于只读正文边框 token（06 §4 唯一授权的合法差异）。
  * 并单独判 `min-height`：三区都不得大于内容高度（未设时 pre 计算值是 `0px`、textarea 是 `auto`、
  * jsdom 是 `none`，三者都算没设；任何正像素值都会把内容撑成最小高，`160px` 必须被拦）。
  */
@@ -491,14 +484,6 @@ function assertBodiesEqual(
     }
   }
   if (editable !== undefined && readonlyBase !== undefined) {
-    for (const difference of EDITABLE_BODY_DIFFERENCES) {
-      if (editable[difference.body] === difference.readonly) {
-        failures.push(
-          `结果编辑框 ${difference.body} 不应与只读正文同为 ${difference.readonly}：` +
-            `实际 ${String(editable[difference.body] ?? '未测')}，参照值或断言已失效`,
-        )
-      }
-    }
     if (tokens !== undefined && tokens !== null) {
       if (editable.borderTopColor === tokens.borderL1) {
         failures.push(

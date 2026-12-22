@@ -262,7 +262,33 @@ test('控件高度不是 34px → 失败', () => {
   expectFail({ ...passEvidence(), configFieldHeights: [30, 34, 34] }, '控件高度')
 })
 
-test('控件边框不是 0.5px → 失败', () => {
+test('控件边框计算值报 1px 且声明值也为 1px → 失败（真 1px 代码拦得住）', () => {
+  expectFail(
+    {
+      ...passEvidence(),
+      configControlStyle: {
+        borderTopWidth: '1px',
+        declaredBorder: '1px',
+        borderRadius: '12px',
+      },
+    },
+    '控件边框',
+  )
+})
+
+test('Chromium 把 0.5px 报成 1px 但样式表声明 0.5px → 通过', () => {
+  const result = evaluateConfigEvidence({
+    ...passEvidence(),
+    configControlStyle: {
+      borderTopWidth: '1px',
+      declaredBorder: '0.5px',
+      borderRadius: '12px',
+    },
+  })
+  assert.deepEqual(result, { ok: true, failures: [] })
+})
+
+test('计算值 1px 却缺声明值 → 失败', () => {
   expectFail(
     {
       ...passEvidence(),

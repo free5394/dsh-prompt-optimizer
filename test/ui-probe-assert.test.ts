@@ -525,15 +525,13 @@ test('结果编辑框边框色与只读正文撞值 → 失败（反向断言不
   )
 })
 
-test('结果编辑框换行策略退化成只读正文的 anywhere → 失败', () => {
-  expectFail(
+test('三区正文换行策略均为 anywhere → 通过（06 §8：只读与编辑正文统一 overflow-wrap）', () => {
+  const result = evaluateOptimizeEvidence(
     withRegionLayout({
-      bodies: mapBodies((body) =>
-        body.region === 'optimize' ? { ...body, overflowWrap: 'anywhere' } : body,
-      ),
+      bodies: mapBodies((body) => ({ ...body, overflowWrap: 'anywhere' })),
     }),
-    '结果编辑框 overflowWrap 不应与只读正文同',
   )
+  assert.deepEqual(result, { ok: true, failures: [] })
 })
 
 test('原始提示词未默认折叠 → 失败', () => {

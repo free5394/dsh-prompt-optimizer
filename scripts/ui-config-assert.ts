@@ -43,7 +43,11 @@ export interface ConfigEvidence {
   configCard?: number
   configColumns?: string
   configFieldHeights?: number[]
-  configControlStyle?: { borderTopWidth?: string; borderRadius?: string } | null
+  configControlStyle?: {
+    borderTopWidth?: string
+    declaredBorder?: string
+    borderRadius?: string
+  } | null
   configFocusRing?: { width?: string; style?: string } | null
 }
 
@@ -96,6 +100,8 @@ const CONTROL_HEIGHT = '34px'
 
 /** 控件描边与圆角的期望（§11：0.5px border-l4、radius 12）。 */
 const CONTROL_BORDER_WIDTH = '0.5px'
+/** 计算值在 Chromium 里把 0.5px 发丝描边报成 1px；计算值命中这两者时，以样式表声明值为准。 */
+const CRISP_BORDER_COMPUTED = ['0.5px', '1px']
 const CONTROL_RADIUS = '12px'
 
 /** 焦点环宽度下限（px）：2px 业务色环，offset 2px。 */
@@ -315,12 +321,17 @@ export function evaluateConfigEvidence(evidence: ConfigEvidence): AssertionResul
     failures.push(`设置页控件高度应为 ${CONTROL_HEIGHT}：实际 ${heights.join('、') || '未记录'}`)
   }
   const controlStyle = evidence.configControlStyle
-  if (controlStyle?.borderTopWidth !== CONTROL_BORDER_WIDTH) {
-    failures.push(
-      `设置页控件边框应为 ${CONTROL_BORDER_WIDTH}：实际 ${String(
-        controlStyle?.borderTopWidth ?? '未记录',
-      )}`,
-    )
+  const computedBorder = controlStyle?.borderTopWidth ?? ''
+  const borderOk =
+    computedBorder === CONTROL_BORDER_WIDTH ||
+    (CRISP_BORDER_COMPUTED.includes(computedBorder) &&
+      controlStyle?.declaredBorder === CONTROL_BORDER_WIDTH)
+  if (!borderOk) {
+    const detail =
+      computedBorder === ''
+        ? '未记录'
+        : `${computedBorder}（声明值 ${controlStyle?.declaredBorder || '未记录'}）`
+    failures.push(`设置页控件边框应为 ${CONTROL_BORDER_WIDTH}：实际 ${detail}`)
   }
   if (controlStyle?.borderRadius !== CONTROL_RADIUS) {
     failures.push(
