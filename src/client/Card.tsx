@@ -508,8 +508,8 @@ export function Card(props: CardProps) {
     .join(' ')
 
   /**
-   * 优化工作区：运行期与 DONE 共用一套外壳与三行（跨相位同构，06 §4）。
-   * locked 只影响可交互性与 aria-disabled，不改变任何 open、不增删任何行。
+   * 优化工作区：运行期与 DONE 共用一套外壳与结果编辑框（跨相位同构，06 §4）。
+   * locked 只影响可交互性与 aria-disabled，不改变任何 open、不增删任何节点。
    */
   const isError = state.phase === 'error'
   return createPortal(
