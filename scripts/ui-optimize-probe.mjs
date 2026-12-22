@@ -20,6 +20,9 @@ const outDir = probeDir('.scratch/ui-optimize')
 
 /** 分块 mock SSE 在「首 delta」与「尾 delta」之间的可观测窗口（毫秒），可用 UI_PROBE_RUNNING_HOLD_MS 覆盖。 */
 const RUNNING_HOLD_MS = Number.parseInt(process.env.UI_PROBE_RUNNING_HOLD_MS ?? '', 10) || 1500
+/** 分块 mock SSE 在「start 帧」与「首 delta」之间的等待窗口（毫秒），用于采「首段前无结果框」证据。 */
+const FIRST_DELTA_HOLD_MS =
+  Number.parseInt(process.env.UI_PROBE_FIRST_DELTA_HOLD_MS ?? '', 10) || 800
 
 /** 宿主界面文案；宿主改文案时用 `--text=<键>=<值>` 覆盖。 */
 const TEXT = readTextTable({
@@ -333,61 +336,68 @@ if (process.env.UI_PROBE_REAL_MODEL !== '1') {
   // 尚未 done」的运行期帧。这里包一层 window.fetch 返回 ReadableStream：start → 首 delta
   // → 等 UI_PROBE_RUNNING_HOLD_MS（默认 1500ms）→ 尾 delta → done，由真实 SSE 解析器逐块消费。
   // 错误态用例前把 window.__DSH_PO_PROBE_MOCK__.active 置 false，让请求回到 page.route。
-  await page.addInitScript((holdMs) => {
-    const originalFetch = window.fetch.bind(window)
-    window.__DSH_PO_PROBE_MOCK__ = { active: true, hits: 0 }
-    window.fetch = async (input, init) => {
-      let url = ''
-      if (typeof input === 'string') url = input
-      else if (input instanceof URL) url = input.href
-      else url = input.url
-      const mock = window.__DSH_PO_PROBE_MOCK__
-      if (mock?.active !== true || !url.includes('/dsh-prompt-optimizer/optimize')) {
-        return originalFetch(input, init)
-      }
-      mock.hits += 1
-      let body = {}
-      try {
-        body = JSON.parse(String(init?.body ?? '{}'))
-      } catch {
-        body = {}
-      }
-      const text = `优化后的提示词（界面探针模拟）：${String(body.prompt ?? '').slice(0, 40)}`
-      const cut = Math.max(1, Math.floor(text.length / 3))
-      const encoder = new TextEncoder()
-      let timer = null
-      const signal = init?.signal
-      const stream = new ReadableStream({
-        start(controller) {
-          const send = (event, data) => {
-            controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`))
-          }
-          send('start', {
-            requestId: 'probe_1',
-            templateId: body.templateId,
-            mode: body.mode,
-            model: { provider: 'probe', model: 'mock' },
-          })
-          send('delta', { requestId: 'probe_1', text: text.slice(0, cut) })
-          timer = setTimeout(() => {
-            send('delta', { requestId: 'probe_1', text: text.slice(cut) })
-            send('done', { requestId: 'probe_1', text, durationMs: 1 })
-            controller.close()
-          }, holdMs)
-        },
-        cancel() {
+  await page.addInitScript(
+    ({ holdMs, firstDeltaHoldMs }) => {
+      const originalFetch = window.fetch.bind(window)
+      window.__DSH_PO_PROBE_MOCK__ = { active: true, hits: 0 }
+      window.fetch = async (input, init) => {
+        let url = ''
+        if (typeof input === 'string') url = input
+        else if (input instanceof URL) url = input.href
+        else url = input.url
+        const mock = window.__DSH_PO_PROBE_MOCK__
+        if (mock?.active !== true || !url.includes('/dsh-prompt-optimizer/optimize')) {
+          return originalFetch(input, init)
+        }
+        mock.hits += 1
+        let body = {}
+        try {
+          body = JSON.parse(String(init?.body ?? '{}'))
+        } catch {
+          body = {}
+        }
+        const text = `优化后的提示词（界面探针模拟）：${String(body.prompt ?? '').slice(0, 40)}`
+        const cut = Math.max(1, Math.floor(text.length / 3))
+        const encoder = new TextEncoder()
+        let timer = null
+        const signal = init?.signal
+        const stream = new ReadableStream({
+          start(controller) {
+            const send = (event, data) => {
+              controller.enqueue(
+                encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`),
+              )
+            }
+            send('start', {
+              requestId: 'probe_1',
+              templateId: body.templateId,
+              mode: body.mode,
+              model: { provider: 'probe', model: 'mock' },
+            })
+            timer = setTimeout(() => {
+              send('delta', { requestId: 'probe_1', text: text.slice(0, cut) })
+              timer = setTimeout(() => {
+                send('delta', { requestId: 'probe_1', text: text.slice(cut) })
+                send('done', { requestId: 'probe_1', text, durationMs: 1 })
+                controller.close()
+              }, holdMs)
+            }, firstDeltaHoldMs)
+          },
+          cancel() {
+            if (timer !== null) clearTimeout(timer)
+          },
+        })
+        signal?.addEventListener('abort', () => {
           if (timer !== null) clearTimeout(timer)
-        },
-      })
-      signal?.addEventListener('abort', () => {
-        if (timer !== null) clearTimeout(timer)
-      })
-      return new Response(stream, {
-        status: 200,
-        headers: { 'content-type': 'text/event-stream; charset=utf-8' },
-      })
-    }
-  }, RUNNING_HOLD_MS)
+        })
+        return new Response(stream, {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream; charset=utf-8' },
+        })
+      }
+    },
+    { holdMs: RUNNING_HOLD_MS, firstDeltaHoldMs: FIRST_DELTA_HOLD_MS },
+  )
 }
 page.on('response', async (response) => {
   const url = response.url()
@@ -520,6 +530,14 @@ try {
   // 首次打开：模板清单就绪后自动开始一次，不再有倒计时（06-ui.md §3/§4）。
   await page.waitForSelector('[data-dsh-po-status="running"]', { timeout: 30_000 })
   evidence.autoStarted = true
+  // 首段到达前必须没有结果框（06-ui.md §3 RUNNING）：mock 在 start 后先等 FIRST_DELTA_HOLD_MS。
+  evidence.beforeFirstDelta = await page.evaluate(() => ({
+    resultTextareaCount: document.querySelectorAll(
+      '[data-dsh-po-opt-region] textarea[data-dsh-po-result]',
+    ).length,
+    statusText:
+      document.querySelector('[data-dsh-po-status="running"]')?.textContent?.trim() ?? null,
+  }))
   // 等首 delta 到达（状态文案从「等待模型响应…」变为「仍在生成…」）再采运行期帧。
   await page.waitForFunction(
     (text) =>

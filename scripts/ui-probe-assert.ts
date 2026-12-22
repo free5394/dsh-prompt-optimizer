@@ -97,6 +97,11 @@ export interface CrossPhaseEvidence {
 export interface OptimizeEvidence {
   /** 首次打开是否自动进入 RUNNING。 */
   autoStarted?: boolean
+  /** 首段到达前（等待期）的结果框快照：此时不得渲染结果 textarea（06-ui.md §3 RUNNING）。 */
+  beforeFirstDelta?: {
+    readonly resultTextareaCount: number
+    readonly statusText: string | null
+  } | null
   /** 首次打开到 DONE 之间的 optimize 请求次数（应恰好 1 次）。 */
   firstRunHits?: number | null
   /** 首次 DONE 时历史区的常显/空态证据。 */
@@ -489,6 +494,20 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
 
   if (evidence.autoStarted !== true) {
     failures.push('首次打开应自动开始优化：未观察到 RUNNING')
+  }
+  if (evidence.beforeFirstDelta === undefined || evidence.beforeFirstDelta === null) {
+    failures.push('缺少首段前等待期证据 evidence.beforeFirstDelta：首段前不渲染结果框未被验证')
+  } else {
+    if (evidence.beforeFirstDelta.resultTextareaCount !== 0) {
+      failures.push(
+        `首段到达前不应渲染结果 textarea：实际 ${String(evidence.beforeFirstDelta.resultTextareaCount)} 个`,
+      )
+    }
+    if (!(evidence.beforeFirstDelta.statusText ?? '').includes('等待模型响应')) {
+      failures.push(
+        `首段到达前状态文案应为「等待模型响应…」：实际 ${evidence.beforeFirstDelta.statusText ?? '未测'}`,
+      )
+    }
   }
   if (
     evidence.firstRunHits !== undefined &&

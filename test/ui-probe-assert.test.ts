@@ -90,6 +90,7 @@ function crossPhaseFrame(overrides: Partial<CrossPhaseFrame> = {}): CrossPhaseFr
 function passEvidence(): OptimizeEvidence {
   return {
     autoStarted: true,
+    beforeFirstDelta: { resultTextareaCount: 0, statusText: '等待模型响应…' },
     firstRunHits: 1,
     historyEmpty: {
       present: true,
@@ -287,6 +288,20 @@ test('首次打开没有自动开始 → 失败', () => {
 
 test('首次打开自动开始超过一次 → 失败', () => {
   expectFail({ ...passEvidence(), firstRunHits: 2 }, '只自动发起一次')
+})
+
+test('缺少首段前等待期证据 → 失败', () => {
+  expectFail({ ...passEvidence(), beforeFirstDelta: null }, '缺少首段前等待期证据')
+})
+
+test('首段到达前渲染了结果 textarea → 失败', () => {
+  expectFail(
+    {
+      ...passEvidence(),
+      beforeFirstDelta: { resultTextareaCount: 1, statusText: '等待模型响应…' },
+    },
+    '首段到达前不应渲染结果 textarea',
+  )
 })
 
 test('DONE 底部出现「关闭」→ 失败', () => {
