@@ -16,6 +16,7 @@ function passEvidence(): ConfigEvidence {
     configSection: 1,
     sectionText: '配置\n默认模板\n用户模板目录\n输入上限\n流式输出',
     configFieldCount: 4,
+    configFieldLabels: ['默认模板', '用户模板目录', '输入上限', '流式输出'],
     modelFieldCount: 0,
     templateTag: 'SELECT',
     templateOptions: ['user-plan', 'user-basic', 'system-basic'],
@@ -155,6 +156,16 @@ test('设置页仍显示指定模型 → 失败', () => {
 
 test('设置页字段数不是 4 → 失败', () => {
   expectFail({ ...passEvidence(), configFieldCount: 5 }, '配置字段数')
+})
+
+test('设置页配置字段顺序不对 → 失败', () => {
+  expectFail(
+    {
+      ...passEvidence(),
+      configFieldLabels: ['用户模板目录', '默认模板', '输入上限', '流式输出'],
+    },
+    '顺序',
+  )
 })
 
 test('设置页仍存在 #dsh-po-config-modelOverride → 失败', () => {

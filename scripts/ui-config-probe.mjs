@@ -108,6 +108,10 @@ try {
     // 数字字段一个数字输入框，数字框数量应是 1（§11 控件形态）。
     evidence.numberInputCount = await section.locator('input[type="number"]').count()
     evidence.configFieldCount = await section.locator('[data-dsh-po-config-field]').count()
+    evidence.configFieldLabels = await section
+      .locator('[data-dsh-po-config-field] > label')
+      .allInnerTexts()
+      .catch(() => [])
     evidence.modelFieldCount = await section.locator('#dsh-po-config-modelOverride').count()
     await page.screenshot({ path: resolve(outDir, 'plugin-config.png'), fullPage: true })
 

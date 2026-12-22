@@ -22,6 +22,7 @@ export interface ConfigEvidence {
   configSection?: number
   sectionText?: string
   configFieldCount?: number
+  configFieldLabels?: string[]
   modelFieldCount?: number
   templateTag?: string | null
   templateOptions?: string[]
@@ -95,6 +96,16 @@ export function evaluateConfigEvidence(evidence: ConfigEvidence): AssertionResul
   const missingLabels = CONFIG_FIELD_LABELS.filter((label) => !sectionText.includes(label))
   if (missingLabels.length > 0) {
     failures.push(`设置页缺少字段标签：${missingLabels.join('、')}（§11 四项配置）`)
+  }
+  const fieldLabels = evidence.configFieldLabels ?? []
+  if (
+    fieldLabels.length !== CONFIG_FIELD_LABELS.length ||
+    CONFIG_FIELD_LABELS.some((label, index) => fieldLabels[index] !== label)
+  ) {
+    failures.push(
+      `设置页配置字段顺序不对：期望依次为 ${CONFIG_FIELD_LABELS.join('、')}，` +
+        `实际 ${fieldLabels.join('、') || '未记录'}（§11 四项配置）`,
+    )
   }
   if (evidence.configFieldCount !== CONFIG_FIELD_LABELS.length) {
     failures.push(
