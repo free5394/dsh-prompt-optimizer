@@ -91,8 +91,6 @@ export function configFromValues(
     return typeof raw === 'number' && Number.isFinite(raw) ? raw : fallback.maxInputChars
   }
   return {
-    // 没进表单的字段沿用宿主值或默认值，避免一次保存把它们悄悄重置成默认。
-    ...fallback,
     defaultTemplateId: text('defaultTemplateId'),
     templateDir: text('templateDir'),
     maxInputChars: count(),

@@ -193,7 +193,7 @@ export function ConfigForm({ form, t, templates }: ConfigFormProps) {
   const templateSelectable = templateState === 'ready' && templateGroups.length > 0
 
   const describeIssue = (issue: ValidationIssue): string => {
-    const field = 'field' in issue ? translate(`config.field.${issue.field}`) : ''
+    const field = translate(`config.field.${issue.field}`)
     switch (issue.key) {
       case 'config.required':
         return translate(issue.key, { field })

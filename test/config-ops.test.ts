@@ -3,6 +3,7 @@ import { describe, it } from 'node:test'
 
 import {
   buildConfigOps,
+  configFromValues,
   decideSync,
   draftFromConfig,
   draftsEqual,
@@ -40,6 +41,29 @@ describe('draftFromConfig', () => {
     const draft = draftFromConfig(config({ stream: true }))
     assert.equal(draft.stream, true)
     assert.equal(typeof draft.defaultTemplateId, 'string')
+  })
+})
+
+describe('configFromValues', () => {
+  it('只输出四个配置字段，旧 modelOverride 不进入归一化结果', () => {
+    const legacy = {
+      ...config(),
+      modelOverride: 'deepseek-official/deepseek-chat',
+    } as unknown as PromptOptimizerConfig
+    const normalized = configFromValues(legacy, {
+      defaultTemplateId: 'user-pro',
+      templateDir: '~/.dsh/prompt-optimizer/templates',
+      maxInputChars: 31_000,
+      stream: false,
+      modelOverride: 'deepseek-official/deepseek-chat',
+    })
+    assert.deepEqual(normalized, {
+      defaultTemplateId: 'user-pro',
+      templateDir: '~/.dsh/prompt-optimizer/templates',
+      maxInputChars: 31_000,
+      stream: false,
+    })
+    assert.equal('modelOverride' in normalized, false)
   })
 })
 

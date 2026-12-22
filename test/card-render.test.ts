@@ -260,6 +260,8 @@ interface MountOptions {
   readonly t?: Translate
   /** 关闭卡片时的回调；用于断言关闭路径被触发。 */
   readonly onClose?: () => void
+  /** 模拟旧宿主透传的模型名；当前 Card 必须忽略它。 */
+  readonly legacyModelLabel?: string
 }
 
 async function mount(draft: string, extra: MountOptions = {}) {
@@ -285,21 +287,21 @@ async function mount(draft: string, extra: MountOptions = {}) {
     setDraft: hasWriteback ? writeDraft : undefined,
     submit: () => undefined,
   }
+  const props: CardProps & { modelLabel?: string } = {
+    anchor,
+    useInput,
+    inputActions: inputActions as unknown as CardProps['inputActions'],
+    t: extra.t ?? t,
+    initialDraft: draft,
+    initialRev: 1,
+    initialTemplateId: 'user-basic',
+    maxInputChars: 20_000,
+    streaming: true,
+    onClose: extra.onClose ?? (() => undefined),
+  }
+  if (extra.legacyModelLabel !== undefined) props.modelLabel = extra.legacyModelLabel
   await act(async () => {
-    root.render(
-      createElement(Card, {
-        anchor,
-        useInput,
-        inputActions: inputActions as unknown as CardProps['inputActions'],
-        t: extra.t ?? t,
-        initialDraft: draft,
-        initialRev: 1,
-        initialTemplateId: 'user-basic',
-        maxInputChars: 20_000,
-        streaming: true,
-        onClose: extra.onClose ?? (() => undefined),
-      }),
-    )
+    root.render(createElement(Card, props))
   })
 }
 
@@ -857,7 +859,7 @@ test('运行态底部只有停止，没有【关闭】', async () => {
 test('DONE 底部只有优化，没有【关闭】', async () => {
   const footerT: Translate = (key, params) =>
     key === 'footer.defaultModel' ? '默认模型' : t(key, params)
-  await mountDone('把这句话改得更礼貌', { t: footerT })
+  await mountDone('把这句话改得更礼貌', { t: footerT, legacyModelLabel: 'legacy/model' })
   assert.deepEqual(footerLabels(), ['action.optimize'], 'DONE 底部按钮')
   assertNoFooterClose('DONE')
   const footer = document.querySelector('.dsh-po-card__footer')
