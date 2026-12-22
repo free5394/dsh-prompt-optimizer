@@ -226,23 +226,6 @@ describe('POST /optimize', () => {
     assert.equal((JSON.parse(res.body()) as { code: string }).code, 'E_NO_MODEL')
   })
 
-  it('配置覆盖的模型不可用时返回 E_NO_MODEL', async () => {
-    const llm = {
-      stream: () => streamOf([]),
-      resolveModelInfo: async () => {
-        throw new Error('model not found')
-      },
-    }
-    const res = await post(
-      optimizeHandler(
-        deps({ llm: () => llm, config: () => ({ ...CONFIG, modelOverride: 'foo/bar' }) }),
-      ),
-      { prompt: '你好', mode: 'user' },
-    )
-    assert.equal(res.statusCode, 409)
-    assert.equal((JSON.parse(res.body()) as { code: string }).code, 'E_NO_MODEL')
-  })
-
   it('流式返回 start/delta/done，done.text 为完整结果', async () => {
     const llm = {
       stream: () =>

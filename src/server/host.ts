@@ -30,8 +30,6 @@ export interface LlmStreamChunk {
 /** 宿主 `llm` 服务。 */
 export interface LlmLike {
   stream(options: LlmStreamOptions): AsyncIterable<LlmStreamChunk>
-  /** 解析模型元数据；不可用时抛错。用于校验配置覆盖指向的模型。 */
-  resolveModelInfo?(provider: string, model: string): Promise<unknown>
 }
 
 /** 宿主 `agentDefaultModel` 服务。 */

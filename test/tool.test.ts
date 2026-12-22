@@ -243,17 +243,6 @@ describe('optimize_prompt 失败路径', () => {
     await expectCode(runOptimizeTool(tool, { prompt: '写清楚', mode: 'user' }, LIVE), 'E_NO_MODEL')
   })
 
-  it('配置的模型不可用报 E_NO_MODEL', async () => {
-    const tool = deps({
-      config: { modelOverride: 'deepseek/ghost' },
-      llm: () => ({
-        stream: (options) => streamOf(options, ['ok']),
-        resolveModelInfo: () => Promise.reject(new Error('unknown model')),
-      }),
-    })
-    await expectCode(runOptimizeTool(tool, { prompt: '写清楚', mode: 'user' }, LIVE), 'E_NO_MODEL')
-  })
-
   it('模型流内失败报 E_MODEL_FAILED', async () => {
     const tool = deps({
       llm: () => ({
