@@ -83,7 +83,7 @@ interface PendingRun {
 interface CardState {
   phase: CardPhase;
   snapshot: DraftSnapshot;     // 打开时的草稿快照，全部优化组共用
-  templateId: string;          // 下一次「开始优化」的模板；DONE 态可改
+  templateId: string;          // 下一次「优化」的模板；DONE 态可改
   mode: OptimizeMode;          // 主下拉只会取 user/system；iterate 只在继续优化使用
   templates: TemplateSummary[];// 服务端返回的模板清单（含内置与用户模板）
   groups: OptimizationGroup[]; // 按创建顺序保存，含历史组；仅内存
@@ -109,7 +109,7 @@ interface CardState {
 - `groups` 内 `id` 唯一，`versions` 内 `id` 唯一；每个组的 `version` 从 1 开始连续递增，`baseVersionId` 必须指向同组前序版本。
 - `pendingRun.kind === 'new-group'` 时 `groupId` 与 `baseVersionId` 均为 `undefined`（未指定）；新组运行中旧当前组已进入历史，失败/停止都不回滚。
 - `pendingRun.kind === 'iterate'` 时 `groupId === activeGroupId`，`baseVersionId === selectedVersionId`（发起时固化）。
-- `errorCode` 在无完整组时表示 `ERROR` 相位，已有完整组时表示 `DONE` 之上的错误横幅（FR-47）；`ERROR` 态的「开始优化」按当时的 `templateId` / `mode` / 草稿重新拼装请求，不保留上一份请求体。
+- `errorCode` 在无完整组时表示 `ERROR` 相位，已有完整组时表示 `DONE` 之上的错误横幅（FR-47）；`ERROR` 态的「优化」按当时的 `templateId` / `mode` / 草稿重新拼装请求，不保留上一份请求体。
 - `templateId` / `mode` 是**下一次新建组**的参数，不是当前组参数；当前组参数以 `group.request` 为准。
 - 继续优化设置界面的迭代模板与方向输入是组件本地 UI 状态，不进入 `CardState`；提交时才生成 `PendingRun`。
 - `ResultVersion.text` 是该版本当前文本，`DONE` 态下本次优化可被就地编辑覆盖并置 `edited=true`；历史组不可编辑。编辑不改 `version`、不改 `phase`、不触发请求（ADR-010、FR-48）。
@@ -169,7 +169,7 @@ data: <json>
 | `E_ABORTED`      | 499       | 客户端主动 `abort()`                                                               | —（不展示）         | `READY` / `DONE` | —（非错误）              |
 | `E_INTERNAL`     | 500       | 插件内部未预期异常（兜底）                                                         | `error.internal`    | `ERROR` / `DONE` | 是                       |
 
-文案键的完整中英文见 `06-ui.md` §7；`{max}` 取配置 `maxInputChars`，由客户端插值。HTTP 状态与「可原样重发」语义以 `04-api.md` §6 为准；该列只描述服务端错误语义，不代表界面提供【重试】按钮（底部统一为【开始优化】）。表中 `ERROR` / `DONE` 表示：无完整优化组时进入 `ERROR`，已有完整组时留在 `DONE` 并以横幅展示同一错误码（FR-47）。
+文案键的完整中英文见 `06-ui.md` §7；`{max}` 取配置 `maxInputChars`，由客户端插值。HTTP 状态与「可原样重发」语义以 `04-api.md` §6 为准；该列只描述服务端错误语义，不代表界面提供【重试】按钮（底部统一为【优化】）。表中 `ERROR` / `DONE` 表示：无完整优化组时进入 `ERROR`，已有完整组时留在 `DONE` 并以横幅展示同一错误码（FR-47）。
 
 `E_INTERNAL` 是兜底码，不属六类用户错误；`E_ABORTED` 是内部信号（用户主动取消），不产出可展示文案。因此「错误码 7 个、可展示文案 6 类」。
 
