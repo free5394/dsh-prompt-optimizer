@@ -167,11 +167,6 @@ function saveButton(container: HTMLElement): HTMLButtonElement {
   return button
 }
 
-/** 用原生 value setter + input 事件驱动 React 19 的受控输入。 */
-function type(container: HTMLElement, key: string, value: string): void {
-  setInputValue(input(container, key), value)
-}
-
 async function click(element: HTMLElement): Promise<void> {
   await act(async () => {
     element.click()
@@ -261,7 +256,7 @@ test('清单请求失败时同样降级为文本输入且仍可保存', async ()
   })
   const element = input(container, 'defaultTemplateId')
   assert.equal(element.type, 'text')
-  await act(async () => type(container, 'defaultTemplateId', 'user-custom'))
+  await act(async () => setInputValue(input(container, 'defaultTemplateId'), 'user-custom'))
   await click(saveButton(container))
   assert.equal(form.calls.length, 1, '降级后仍能保存')
   assert.deepEqual(form.calls[0]?.ops, [
@@ -283,13 +278,13 @@ test('数字字段只渲染数字输入框（无滑块），键入更新草稿',
   )
   assert.equal(number.value, String(BASE.maxInputChars), '显示当前草稿值')
 
-  await act(async () => type(container, 'maxInputChars', '7000'))
+  await act(async () => setInputValue(input(container, 'maxInputChars'), '7000'))
   assert.equal(input(container, 'maxInputChars').value, '7000', '键入更新草稿')
 })
 
 test('草稿越界时数字框保留原输入，保存仍被拒', async () => {
   const { form, container } = await mountForm()
-  await act(async () => type(container, 'maxInputChars', '5'))
+  await act(async () => setInputValue(input(container, 'maxInputChars'), '5'))
   assert.equal(input(container, 'maxInputChars').value, '5', '草稿保留原输入')
   await click(saveButton(container))
   assert.equal(form.calls.length, 0, '越界不落库')
@@ -305,7 +300,7 @@ test('只读快照禁用全部输入与保存按钮', async () => {
 
 test('数字越界时拒绝保存且不调用 mutate', async () => {
   const { form, container } = await mountForm()
-  await act(async () => type(container, 'maxInputChars', '5'))
+  await act(async () => setInputValue(input(container, 'maxInputChars'), '5'))
   await click(saveButton(container))
   assert.equal(form.calls.length, 0, '非法输入不应发出写操作')
   const message = container.querySelector('.dsh-po-config__error')?.textContent ?? ''
@@ -315,7 +310,7 @@ test('数字越界时拒绝保存且不调用 mutate', async () => {
 
 test('数字清空时按必填拒绝', async () => {
   const { form, container } = await mountForm()
-  await act(async () => type(container, 'maxInputChars', ''))
+  await act(async () => setInputValue(input(container, 'maxInputChars'), ''))
   await click(saveButton(container))
   assert.equal(form.calls.length, 0)
   const message = container.querySelector('.dsh-po-config__error')?.textContent ?? ''
@@ -324,7 +319,7 @@ test('数字清空时按必填拒绝', async () => {
 
 test('模型写法不合法时拒绝保存', async () => {
   const { form, container } = await mountForm()
-  await act(async () => type(container, 'modelOverride', 'no-slash'))
+  await act(async () => setInputValue(input(container, 'modelOverride'), 'no-slash'))
   await click(saveButton(container))
   assert.equal(form.calls.length, 0)
   assert.equal(
@@ -342,7 +337,7 @@ test('没有改动时不发写操作但提示已保存', async () => {
 
 test('只提交有差异的字段，成功后就地更新草稿', async () => {
   const { form, container } = await mountForm()
-  await act(async () => type(container, 'maxInputChars', '12000'))
+  await act(async () => setInputValue(input(container, 'maxInputChars'), '12000'))
   await click(saveButton(container))
   assert.equal(form.calls.length, 1)
   assert.deepEqual(form.calls[0]?.ops, [{ op: 'set', path: ['maxInputChars'], value: 12_000 }])
@@ -381,7 +376,7 @@ test('mutate 抛异常时同样提示失败', async () => {
 
 test('本地有未保存编辑时宿主新值不覆盖草稿，改为提示冲突', async () => {
   const { form, container } = await mountForm()
-  await act(async () => type(container, 'maxInputChars', '12000'))
+  await act(async () => setInputValue(input(container, 'maxInputChars'), '12000'))
   await act(async () => {
     form.push({ revision: 2, value: { ...BASE, maxInputChars: 3000 } })
   })
