@@ -333,6 +333,38 @@ async function readCrossPhaseFrame() {
 const evidence = {}
 const responses = []
 
+/**
+ * 当前 DONE 卡片里处于主按钮外观的按钮文案（06-ui §6：同一相位只允许一个主按钮）。
+ * 只能按计算样式判：探针不得用 `.dsh-po-*` 类名选择器（check-probe-selectors）。
+ * 主按钮 = 背景等于宿主 primary 填充 token，且文字色等于前景 token。
+ */
+async function readPrimaryButtons() {
+  return page.evaluate(() => {
+    const card = document.querySelector('[data-dsh-po-card]')
+    if (card === null) return []
+    const probe = document.createElement('span')
+    probe.style.display = 'none'
+    card.appendChild(probe)
+    const resolve = (name, fallback) => {
+      probe.style.color = `var(${name})`
+      return getComputedStyle(probe).color || fallback
+    }
+    const fill = resolve('--dsw-alias-button-primary-fill', 'rgb(15, 17, 21)')
+    const ink = resolve('--dsw-alias-label-primary-foreground', 'rgb(255, 255, 255)')
+    probe.remove()
+    const out = []
+    for (const button of card.querySelectorAll('button')) {
+      const style = getComputedStyle(button)
+      if (style.display === 'none' || style.visibility === 'hidden') continue
+      if (button.disabled) continue
+      if (style.backgroundColor === fill && style.color === ink) {
+        out.push(button.textContent?.replace(/\s+/g, ' ').trim() ?? '')
+      }
+    }
+    return out
+  })
+}
+
 if (process.env.UI_PROBE_REAL_MODEL !== '1') {
   // 分块 mock SSE：Playwright 的 route.fulfill 只能一次性回包，拿不到「首 delta 已到、
   // 尚未 done」的运行期帧。这里包一层 window.fetch 返回 ReadableStream：start → 首 delta
@@ -561,6 +593,7 @@ try {
     : null
   evidence.actions = await page.locator('[data-dsh-po-actions] button').allTextContents()
   evidence.footerButtons = await page.locator('[data-dsh-po-footer] button').allTextContents()
+  evidence.primaryButtons = await readPrimaryButtons()
   evidence.firstRunHits = await page.evaluate(() => window.__DSH_PO_PROBE_MOCK__?.hits ?? null)
   // 历史区常显：首次 DONE 尚无历史组，区域头显示「历史优化（0）」，展开空态「暂无历史优化」。
   evidence.historyEmpty = await page.evaluate(() => {
@@ -875,6 +908,7 @@ try {
     historyCollapsed,
     historyCollapsedBeforeRun,
   }
+  evidence.donePrimaryButtons = await readPrimaryButtons()
   await page.screenshot({ path: resolve(outDir, 'card-done-history.png'), fullPage: true })
 
   // 第三轮：历史区折叠时点「优化」，运行期保持折叠且锁定；优化区始终展开、静态不可折叠。
@@ -894,6 +928,7 @@ try {
     optimize: await readOptimizeRegion(),
     history: await readRegion(historyDetails),
   }
+  evidence.running.primaryButtons = await readPrimaryButtons()
   // t10 取证：卡片默认被 max-height（≤680）夹住、body 内部滚动，运行期两个区头常不同帧。
   // 截图前放大视口并把滚动复位到卡片顶部；仅在截图瞬间注入一条样式覆盖解除 max-height
   // 与 body 裁切，改按卡片元素整棵截图，截完立即移除并恢复视口。

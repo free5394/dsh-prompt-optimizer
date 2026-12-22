@@ -126,6 +126,10 @@ export interface OptimizeEvidence {
   doneText?: string
   actions?: string[]
   footerButtons?: string[]
+  /** DONE 卡片内看起来是主按钮的按钮文案（06 §6：同一相位至多一个主按钮）。 */
+  primaryButtons?: string[]
+  /** DONE 稳定态重采的主按钮文案（与 primaryButtons 互证）。 */
+  donePrimaryButtons?: string[]
   originalCollapsed?: boolean
   originalReadonly?: boolean
   doneEditable?: boolean
@@ -191,6 +195,8 @@ export interface OptimizeEvidence {
     readonly original: RegionSnapshot | null
     readonly optimize: RegionSnapshot | null
     readonly history: RegionSnapshot | null
+    /** 运行期卡片内看似主按钮的按钮文案（只允许「停止」）。 */
+    readonly primaryButtons?: string[]
     /** 两个区头的矩形与是否同帧；探针在截图那一刻写入，缺了就算这项没验。 */
     readonly heads?: RegionHeads | null
   }
@@ -349,6 +355,7 @@ const CROSS_PHASE_STYLE_FIELDS = [
 const START_BUTTON = '开始优化'
 /** DONE 态底部主按钮文案（R-04：对齐原型 primary lg，由「开始优化」改为「优化」）。 */
 const DONE_MAIN_BUTTON = '优化'
+const CONTINUE_OPTIMIZE = '继续优化'
 
 /** 继续优化界面底部唯一动作（06-ui.md §14）。 */
 const ITERATE_SUBMIT = '提交'
@@ -366,10 +373,16 @@ function assertRegionsEqual<T extends { readonly region: string }>(
   label: string,
 ): boolean {
   if (list.length !== 3) return false
-  const [base, ...rest] = list
-  if (base === undefined) return false
-  for (const other of rest) {
-    for (const field of fields) {
+  for (const field of fields) {
+    // 折叠区才有箭头的字段（arrowFontSize/arrowColor/arrowGap）：优化区是普通容器、区域头
+    // 不带箭头，字段为空串；互等只在带箭头的区之间做（06 §5）。
+    const present = list.filter(
+      (item) => !field.startsWith('arrow') || String(item[field] ?? '') !== '',
+    )
+    if (present.length === 0) continue
+    const [base, ...rest] = present
+    if (base === undefined) continue
+    for (const other of rest) {
       if (base[field] !== other[field]) {
         failures.push(
           `三区${label} ${field} 应相等：${base.region} 为 ${String(base[field] ?? '未测')}、` +
@@ -380,7 +393,6 @@ function assertRegionsEqual<T extends { readonly region: string }>(
   }
   return true
 }
-
 /**
  * 三区颜色与宿主 token 绑定判等：标题用 primary、箭头与 meta 用 tertiary（06 §5）。
  *
@@ -408,10 +420,14 @@ function assertRegionTokens(
         `${header.region} 标题颜色应等于 primary token（${tokens.labelPrimary}）：实际 ${header.color ?? '未测'}`,
       )
     }
-    if (header.arrowColor !== tokens.labelTertiary) {
-      failures.push(
-        `${header.region} 箭头颜色应等于 tertiary token（${tokens.labelTertiary}）：实际 ${header.arrowColor ?? '未测'}`,
-      )
+    // 优化区是普通容器、区域头不带箭头（06 §4/§5）：无箭头时跳过这一项，由布局断言
+    // 的「三区标题与 meta 互等 + 折叠区箭头存在」兜底。
+    if (header.arrowColor !== undefined && header.arrowColor !== '') {
+      if (header.arrowColor !== tokens.labelTertiary) {
+        failures.push(
+          `${header.region} 箭头颜色应等于 tertiary token（${tokens.labelTertiary}）：实际 ${header.arrowColor ?? '未测'}`,
+        )
+      }
     }
     if (header.metaColor !== tokens.labelTertiary) {
       failures.push(
@@ -572,6 +588,21 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
       )
     }
   }
+  // 06 §6：同一相位只允许一个主按钮——DONE 的唯一主按钮是「继续优化」；底部「优化」、
+  // 「复制」「替换」都是次按钮。按计算样式判主按钮外观，不依赖类名。
+  if (evidence.primaryButtons !== undefined) {
+    const list = evidence.primaryButtons
+    if (list.length !== 1 || list[0] !== CONTINUE_OPTIMIZE) {
+      failures.push(
+        `DONE 卡片内应只有一个主按钮「${CONTINUE_OPTIMIZE}」：实际 ${list.join('、') || '空'}`,
+      )
+    }
+  }
+  if (evidence.donePrimaryButtons !== undefined && evidence.primaryButtons !== undefined) {
+    const a = evidence.primaryButtons.join('|')
+    const b = evidence.donePrimaryButtons.join('|')
+    if (a !== b) failures.push(`DONE 主按钮在两次采样间不一致：${a} vs ${b}`)
+  }
   if (evidence.originalCollapsed !== true) {
     failures.push('原始提示词应默认折叠：details 初始为关闭态')
   }
@@ -628,10 +659,20 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
           `${header.region} 区域标题应为 13px/600：实际 ${header.fontSize}/${header.fontWeight}`,
         )
       }
-      if (header.arrowFontSize !== '11px') {
+    }
+    // 折叠区（原始/历史）的箭头必须存在且 16px；优化区是普通容器，不渲染箭头（06 §5）。
+    const foldable = layout.headers.filter((header) => header.region !== 'optimize')
+    for (const header of foldable) {
+      if (header.arrowFontSize !== '16px') {
         failures.push(
-          `${header.region} 区域箭头字号应为 11px：实际 ${header.arrowFontSize || '未测'}`,
+          `${header.region} 折叠区箭头字号应为 16px：实际 ${header.arrowFontSize || '未测'}`,
         )
+      }
+    }
+    const optimizeHead = layout.headers.find((header) => header.region === 'optimize')
+    if (optimizeHead !== undefined) {
+      if (optimizeHead.arrowFontSize !== '') {
+        failures.push('优化区为普通容器、不可折叠：区域头不应渲染滚动箭头（06 §5）')
       }
     }
     // 三区互等（06 §5）：区域头与正文必须逐字段相等，任一项不等即判失败。
@@ -816,6 +857,13 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
     if (running.title !== '优化工作区') {
       failures.push(`运行期优化区应显示区域头「优化工作区」：实际 ${running.title ?? '未测'}`)
     }
+    // 运行期没有主按钮：「停止」是普通次按钮（06 §6）。
+    if (running.primaryButtons !== undefined) {
+      const list = running.primaryButtons
+      if (list.length !== 0) {
+        failures.push(`运行期不应有主按钮：实际 ${list.join('、')}`)
+      }
+    }
     if (running.optimize === null) {
       failures.push('运行期未找到优化工作区 [data-dsh-po-opt-region]')
     } else {
@@ -830,11 +878,9 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
       if (running.optimize.locked !== false) {
         failures.push('运行期优化工作区不应带 aria-disabled：它不是可折叠控件')
       }
-      if (running.optimize.arrowHidden !== true) {
-        failures.push('运行期优化区静态箭头应 aria-hidden="true"')
-      }
-      if (running.optimize.arrow === '' || running.optimize.arrow === 'none') {
-        failures.push('运行期优化区静态箭头应保持展开朝向（rotate(90deg)）')
+      // 优化区是普通容器：不渲染箭头（06 §4/§5），没有可旋转的箭头元素。
+      if (running.optimize.arrow !== '') {
+        failures.push('运行期优化区不应渲染折叠箭头：界面探针读到箭头样式（06 §5）')
       }
     }
     if (running.original === null) {
@@ -893,11 +939,8 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
       if (regions.optimizeExpanded.locked !== false) {
         failures.push('DONE 优化工作区不应带 aria-disabled：它不是可折叠控件')
       }
-      if (regions.optimizeExpanded.arrowHidden !== true) {
-        failures.push('DONE 优化区静态箭头应 aria-hidden="true"')
-      }
-      if (regions.optimizeExpanded.arrow === '' || regions.optimizeExpanded.arrow === 'none') {
-        failures.push('DONE 优化区静态箭头应保持展开朝向（rotate(90deg)）')
+      if (regions.optimizeExpanded.arrow !== '') {
+        failures.push('DONE 优化区不应渲染折叠箭头：界面探针读到箭头样式（06 §5）')
       }
     }
     if (regions.optimizeAfterClick === null) {
@@ -914,7 +957,7 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
         regions.optimizeExpanded !== null &&
         regions.optimizeExpanded.arrow !== regions.optimizeAfterClick.arrow
       ) {
-        failures.push('DONE 点击优化区区域头不应改变静态箭头朝向')
+        failures.push('DONE 点击优化区区域头不应改变箭头样式（该区本无箭头）')
       }
     }
     // 原始区：默认折叠（open=false，与 originalCollapsed 一致）、解锁，两态箭头不同。

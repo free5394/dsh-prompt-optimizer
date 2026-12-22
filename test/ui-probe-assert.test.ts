@@ -39,9 +39,9 @@ function regionHead(region: string, title: string): RegionHeadStyle {
     color: 'rgb(31, 35, 41)',
     headGap: '8px',
     headMarginBottom: '4px',
-    arrowFontSize: '11px',
-    arrowColor: 'rgb(132, 138, 148)',
-    arrowGap: '8px',
+    arrowFontSize: region === 'optimize' ? '' : '16px',
+    arrowColor: region === 'optimize' ? '' : 'rgb(132, 138, 148)',
+    arrowGap: region === 'optimize' ? '' : '8px',
     metaFontSize: '12px',
     metaColor: 'rgb(132, 138, 148)',
   }
@@ -119,6 +119,8 @@ function passEvidence(): OptimizeEvidence {
     doneText: '改写后的提示词全文',
     actions: ['复制', '替换', '继续优化'],
     footerButtons: ['优化'],
+    primaryButtons: ['继续优化'],
+    donePrimaryButtons: ['继续优化'],
     originalCollapsed: true,
     originalReadonly: true,
     doneEditable: true,
@@ -162,11 +164,12 @@ function passEvidence(): OptimizeEvidence {
     emptyToastText: '请在输入内容之后重试',
     running: {
       title: '优化工作区',
+      primaryButtons: [],
       original: { open: false, locked: true, arrow: 'none' },
       optimize: {
         open: true,
         locked: false,
-        arrow: 'matrix(0, 1, -1, 0, 0, 0)',
+        arrow: '',
         isDetails: false,
         arrowHidden: true,
         headerInteractive: false,
@@ -185,7 +188,7 @@ function passEvidence(): OptimizeEvidence {
       optimizeExpanded: {
         open: true,
         locked: false,
-        arrow: 'matrix(0, 1, -1, 0, 0, 0)',
+        arrow: '',
         isDetails: false,
         arrowHidden: true,
         headerInteractive: false,
@@ -193,7 +196,7 @@ function passEvidence(): OptimizeEvidence {
       optimizeAfterClick: {
         open: true,
         locked: false,
-        arrow: 'matrix(0, 1, -1, 0, 0, 0)',
+        arrow: '',
         isDetails: false,
         arrowHidden: true,
         headerInteractive: false,
@@ -379,15 +382,15 @@ test('区域标题字号或字重不统一 → 失败', () => {
   )
 })
 
-test('区域箭头字号不是 11px → 失败', () => {
+test('区域箭头尺寸不是 16px → 失败', () => {
   expectFail(
     withRegionLayout({
       headers: mapHeaders((header) => ({
         ...header,
-        arrowFontSize: header.region === 'original' ? '12px' : header.arrowFontSize,
+        arrowFontSize: header.region === 'original' ? '20px' : header.arrowFontSize,
       })),
     }),
-    '箭头字号应为 11px',
+    '折叠区箭头字号应为 16px',
   )
 })
 
@@ -739,7 +742,7 @@ test('运行期优化区区域头可交互 → 失败', () => {
   )
 })
 
-test('运行期优化区静态箭头未隐藏 → 失败', () => {
+test('运行期优化区出现折叠箭头 → 失败', () => {
   expectFail(
     withRunning({
       optimize: {
@@ -751,7 +754,7 @@ test('运行期优化区静态箭头未隐藏 → 失败', () => {
         headerInteractive: false,
       },
     }),
-    'aria-hidden',
+    '运行期优化区不应渲染折叠箭头',
   )
 })
 
@@ -843,7 +846,7 @@ test('DONE 历史区未默认折叠 → 失败', () => {
   )
 })
 
-test('DONE 点击优化区区域头后箭头改变 → 失败', () => {
+test('DONE 优化区出现折叠箭头 → 失败', () => {
   expectFail(
     withRegions({
       optimizeAfterClick: {
@@ -855,7 +858,7 @@ test('DONE 点击优化区区域头后箭头改变 → 失败', () => {
         headerInteractive: false,
       },
     }),
-    '不应改变静态箭头朝向',
+    '不应改变箭头样式',
   )
 })
 
