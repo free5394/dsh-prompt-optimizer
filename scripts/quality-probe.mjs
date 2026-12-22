@@ -70,6 +70,7 @@ const bins = {
   hostDepsGate: join(repoRoot, 'scripts', 'check-host-deps.mjs'),
   specPathsGate: join(repoRoot, 'scripts', 'check-spec-paths.mjs'),
   specConfigGate: join(repoRoot, 'scripts', 'check-spec-config.mjs'),
+  specHostDepsGate: join(repoRoot, 'scripts', 'check-spec-host-deps.mjs'),
   specCardStateGate: join(repoRoot, 'scripts', 'check-spec-card-state.mjs'),
   specErrorsGate: join(repoRoot, 'scripts', 'check-spec-errors.mjs'),
   specTablesGate: join(repoRoot, 'scripts', 'check-spec-tables.mjs'),
@@ -827,6 +828,72 @@ function main() {
   )
 
   gate(bins.specConfigGate, [], '规格配置项检查放行真实仓库', (result) => result.status === 0)
+
+  // 规格版本矩阵漂移：Node 与 peerDependencies 必须和 package.json 一致
+  const specHostDepsFixture = (name, { drift }) => {
+    const dir = join(workDir, name)
+    mkdirSync(join(dir, 'docs', 'spec'), { recursive: true })
+    const nodeRange = '^24.22.3 || >=26.13.1'
+    const peers = {
+      '@deepseek-ai/dsh': '>=0.3.0-rc.1 <0.4.0-0',
+      '@deepseek-ai/dsh-tools': '>=0.3.0-rc.1 <0.4.0-0',
+      '@deepseek-ai/dsh-error': '>=0.3.0-rc.1 <0.4.0-0',
+      '@deepseek-ai/cordis': '>=4.1.0 <5',
+      '@deepseek-ai/schemastery': '>=3.19.0 <4',
+    }
+    writeFileSync(
+      join(dir, 'package.json'),
+      JSON.stringify({ engines: { node: nodeRange }, peerDependencies: peers }),
+      'utf8',
+    )
+    const peerText = Object.entries(peers)
+      .map(([peer, range]) => `\`${peer}@${range}\``)
+      .join('、')
+    const nodeText = `\`${nodeRange.replaceAll('|', '\\|')}\``
+    const overviewNode = drift ? '`>=24.9.0`' : nodeText
+    const nfrPeers = drift
+      ? peerText.replace('、`@deepseek-ai/dsh-tools@>=0.3.0-rc.1 <0.4.0-0`', '')
+      : peerText
+    writeFileSync(
+      join(dir, 'docs', 'spec', '00-overview.md'),
+      `# 00\n\n## 2. 运行环境\n\n| 项 | 要求 |\n| - | - |\n| 宿主 | ${peerText} |\n| Node | ${overviewNode} |\n\n## 3. 其它\n`,
+      'utf8',
+    )
+    writeFileSync(
+      join(dir, 'docs', 'spec', '01-requirements.md'),
+      `# 01\n\n| NFR-07 | 版本兼容 | \`engines.node\` 为 ${nodeText}；\`peerDependencies\` 声明 ${nfrPeers} |\n`,
+      'utf8',
+    )
+    writeFileSync(
+      join(dir, 'docs', 'spec', '08-acceptance.md'),
+      `# 08\n\n| AC-37 | \`engines.node\` 为 ${nodeText}，\`peerDependencies\` 正确声明 ${peerText} | NFR-07 |\n`,
+      'utf8',
+    )
+    writeFileSync(
+      join(dir, 'docs', 'spec', '04-api.md'),
+      `# 04\n\n## 9.1 manifest\n\n\`\`\`json\n${JSON.stringify(
+        {
+          engines: { node: nodeRange },
+          peerDependencies: peers,
+        },
+        null,
+        2,
+      )}\n\`\`\`\n`,
+      'utf8',
+    )
+    return dir
+  }
+
+  const specHostDepsDrift = specHostDepsFixture('spec-host-deps-drift', { drift: true })
+  gate(
+    bins.specHostDepsGate,
+    ['--root', specHostDepsDrift],
+    '规格版本矩阵检查拦下「Node / peer 与 package.json 不一致」',
+    (result) =>
+      result.status !== 0 && /dsh-tools/.test(result.output) && /Node/.test(result.output),
+  )
+
+  gate(bins.specHostDepsGate, [], '规格版本矩阵检查放行真实仓库', (result) => result.status === 0)
 
   // 21–22. at-rule 块内跳过，块外继续检查：一行 @media 不能关掉整份文件的缩进检查
   const stylesMedia = fixture(
