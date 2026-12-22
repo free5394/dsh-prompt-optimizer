@@ -111,6 +111,91 @@ describe('viewOf', () => {
     assert.equal(view.preview, '半截')
   })
 
+  it('结果框可见性：RUNNING（新建组）首段前不显示，首段到达立即显示并带临时 v1', () => {
+    const before = viewOf(started(), UI)
+    assert.equal(before.streaming, true)
+    assert.equal(before.resultVisible, false)
+    assert.equal(before.streamingVersion, undefined)
+    assert.equal(before.chipVersions.length, 0)
+    assert.equal(before.chipSelectedId, '')
+
+    const after = viewOf(reduceCard(started(), { type: 'delta', text: '半截' }), UI)
+    assert.equal(after.resultVisible, true)
+    assert.equal(after.preview, '半截')
+    assert.equal(after.streamingVersion?.id, 'stream-preview')
+    assert.equal(after.streamingVersion?.version, 1)
+    assert.equal(after.streamingVersion?.kind, 'initial')
+    assert.equal(after.streamingVersion?.text, '半截')
+    assert.equal(after.chipVersions.length, 1)
+    assert.equal(after.chipSelectedId, 'stream-preview')
+  })
+
+  it('继续优化等待时保持上一版；首段到达立即临时 v2，完成后无残留', () => {
+    const done = doneOnce()
+    const iterating = reduceCard(done, { type: 'iterate', request: REQUEST, at: 3_000 })
+    const before = viewOf(iterating, UI)
+    assert.equal(before.preview, '第一版')
+    assert.equal(before.resultVisible, true)
+    assert.equal(before.streamingVersion, undefined)
+    assert.equal(before.chipVersions.length, 1)
+
+    const streaming = reduceCard(iterating, { type: 'delta', text: '半截' })
+    const mid = viewOf(streaming, UI)
+    assert.equal(mid.preview, '半截')
+    assert.equal(mid.streamingVersion?.version, 2)
+    assert.equal(mid.streamingVersion?.kind, 'iterate')
+    assert.equal(mid.streamingVersion?.baseVersionId, done.groups[0]?.versions[0]?.id)
+    assert.equal(mid.chipVersions.length, 2)
+    assert.equal(mid.chipSelectedId, 'stream-preview')
+
+    const after = viewOf(reduceCard(streaming, { type: 'done', text: '第二版', at: 4_000 }), UI)
+    assert.equal(after.streamingVersion, undefined)
+    assert.equal(after.chipVersions.length, 2)
+    assert.equal(after.chipSelectedId, after.version?.id)
+    assert.equal(after.preview, '第二版')
+  })
+
+  it('非流式：onDelta 的全文不产生临时版本，done 后才显示', () => {
+    const nonStream = { ...REQUEST, stream: false }
+    let state = reduceCard(ready(), { type: 'start', request: nonStream, at: 1_000 })
+    let view = viewOf(state, UI)
+    assert.equal(view.streaming, false)
+    assert.equal(view.resultVisible, false)
+    state = reduceCard(state, { type: 'delta', text: '完整结果' })
+    view = viewOf(state, UI)
+    assert.equal(view.resultVisible, false)
+    assert.equal(view.streamingVersion, undefined)
+    state = reduceCard(state, { type: 'done', text: '完整结果', at: 2_000 })
+    view = viewOf(state, UI)
+    assert.equal(view.resultVisible, true)
+    assert.equal(view.streamingVersion, undefined)
+    assert.equal(view.chipVersions.length, 1)
+    assert.equal(view.preview, '完整结果')
+  })
+
+  it('非流式继续优化：等待与收到全文时都没有临时版本', () => {
+    const nonStream = { ...REQUEST, stream: false }
+    let state = reduceCard(doneOnce(), { type: 'iterate', request: nonStream, at: 3_000 })
+    assert.equal(viewOf(state, UI).streamingVersion, undefined)
+    assert.equal(viewOf(state, UI).preview, '第一版')
+    state = reduceCard(state, { type: 'delta', text: '第二版' })
+    assert.equal(viewOf(state, UI).streamingVersion, undefined)
+    assert.equal(viewOf(state, UI).chipVersions.length, 1)
+    state = reduceCard(state, { type: 'done', text: '第二版', at: 4_000 })
+    assert.equal(viewOf(state, UI).chipVersions.length, 2)
+  })
+
+  it('STOPPING 首段前不显示结果框，首段后沿用流缓冲', () => {
+    const before = viewOf(reduceCard(started(), { type: 'stop' }), UI)
+    assert.equal(before.resultVisible, false)
+    const after = viewOf(
+      reduceCard(reduceCard(started(), { type: 'delta', text: '半截' }), { type: 'stop' }),
+      UI,
+    )
+    assert.equal(after.resultVisible, true)
+    assert.equal(after.streamingVersion?.text, '半截')
+  })
+
   it('STOPPING：沿用同一结果视图（结果区仍显示流缓冲）', () => {
     const stopping = reduceCard(reduceCard(started(), { type: 'delta', text: '半截' }), {
       type: 'stop',
