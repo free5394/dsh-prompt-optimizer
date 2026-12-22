@@ -117,36 +117,6 @@ try {
     evidence.toggleFieldCount = await section.locator('input[type="checkbox"]').count()
     await page.screenshot({ path: resolve(outDir, 'plugin-config.png'), fullPage: true })
     // 设置卡视觉：单列排布、控件 34px 高、0.5px 边框、圆角 12px（§11 / DESIGN.md）。
-    // 样式表里命中的规则：按 document.styleSheets 顺序展开（同选择器后者覆盖前者取最后一条）。
-    const findRuleFor = (el) => {
-      let found = null
-      for (const sheet of document.styleSheets) {
-        let rules
-        try {
-          rules = sheet.cssRules
-        } catch {
-          continue
-        }
-        for (const rule of rules) {
-          if (rule.type !== CSSRule.STYLE_RULE) continue
-          try {
-            if (el.matches(rule.selectorText)) found = rule
-          } catch {
-            /* 无效选择器等，跳过 */
-          }
-        }
-      }
-      return found
-    }
-    // 规则里声明的 border-top / border 宽度（取第一个带宽度值的声明）。
-    const findDeclaredBorder = (rule) => {
-      if (!rule) return ''
-      for (const raw of [rule.style.borderTopWidth, rule.style.borderTop, rule.style.border]) {
-        const match = /(?:^|\s)(\d*\.?\d+)px/.exec(raw.trim())
-        if (match) return `${match[1]}px`
-      }
-      return ''
-    }
     const firstField = section.locator('[data-dsh-po-config-field]').first()
     const card = section.locator('[data-dsh-po-config-card]').first()
     evidence.configCard = await card.count()
@@ -158,13 +128,37 @@ try {
       .locator('input, select')
       .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)))
       .catch(() => [])
+    // Chromium 把 0.5px 发丝描边的计算值报为 1px；要区分「0.5px 代码」与「真 1px 代码」，
+    // 只能回看样式表规则本身声明的宽度（06-ui §8 / DESIGN.md）。这段必须写在 evaluate 回调内部，
+    // 不能在 Node 侧定义后引用（回调会被序列化到页面里执行）。
+    // Chromium 把 0.5px 发丝描边的计算值报为 1px；要区分「0.5px 代码」与「真 1px 代码」，
+    // 回读插件自己注入的 <style> 文本，找命中选择器的声明（06-ui §8 / DESIGN.md）。
+    // 不遍历 document.styleSheets：JS-injected <style> 的 cssRules 在部分构造下不可读。
     evidence.configControlStyle = await firstField
       .locator('input, select')
       .evaluateAll((els) => {
-        const style = getComputedStyle(els[0])
-        // Chromium 把 0.5px 发丝描边的计算值报为 1px；要区分「0.5px 代码」与「真 1px 代码」，
-        // 只能回看样式表规则本身声明的宽度（06-ui §8 / DESIGN.md）。
-        const declaredBorder = findDeclaredBorder(findRuleFor(els[0]))
+        if (els.length === 0) return null
+        const el = els[0]
+        const style = getComputedStyle(el)
+        const pluginStyle = document.getElementById('dsh-prompt-optimizer-styles')
+        const cssText = pluginStyle ? pluginStyle.textContent || '' : ''
+        let declaredBorder = ''
+        if (cssText) {
+          const ruleRe = /([^{}]+)\{([^{}]*)\}/g
+          let match
+          while ((match = ruleRe.exec(cssText)) !== null) {
+            const selector = match[1].trim()
+            const body = match[2]
+            if (!selector || selector.startsWith('@')) continue
+            try {
+              if (!el.matches(selector)) continue
+            } catch {
+              continue
+            }
+            const border = /border(?:-top)?\s*:\s*(\d*\.?\d+)px/.exec(body)
+            if (border) declaredBorder = `${border[1]}px`
+          }
+        }
         return {
           borderTopWidth: style.borderTopWidth,
           declaredBorder,
