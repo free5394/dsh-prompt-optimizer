@@ -307,6 +307,7 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
     case 'done': {
       const pending = state.pendingRun
       if (state.phase !== 'running' || pending === undefined) return state
+      if (event.text.trim().length === 0) return rollbackPending(state, pending, undefined)
       return finishRun(state, pending, event.text, event.at)
     }
     case 'fail': {

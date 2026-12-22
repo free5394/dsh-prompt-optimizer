@@ -62,6 +62,16 @@ export interface CardViewModel {
   readonly generating: boolean
   /** 运行期（RUNNING/STOPPING）锁定可交互性与 aria-disabled。 */
   readonly regionsLocked: boolean
+  /** 本请求是否流式（`pendingRun.request.stream === true`）。 */
+  readonly streaming: boolean
+  /** 结果框是否渲染：有可展示内容才渲染（无内容时不渲染节点）。 */
+  readonly resultVisible: boolean
+  /** 流式预览中的临时版本：首段到达起出现，`done` 前不入 group.versions。 */
+  readonly streamingVersion: ResultVersion | undefined
+  /** 版本条渲染的版本（含流式临时版本）。 */
+  readonly chipVersions: readonly ResultVersion[]
+  /** 版本条当前选中的版本 id。 */
+  readonly chipSelectedId: string
   /** 结果区当前显示的文本：生成中为流缓冲，否则为选中版本。 */
   readonly preview: string
   /** 「已替换」回显（2 秒）。 */
@@ -104,6 +114,33 @@ export function viewOf(state: CardState, ui: CardViewUi): CardViewModel {
   const direction = ui.iterateDirection.trim()
   const iterateTemplate = resolveIterateTemplate(state.templates)
   const generating = state.phase === 'running' || state.phase === 'stopping'
+  const pending = state.pendingRun
+  const streaming = pending?.request.stream === true
+  const hasStreamText = state.streamBuffer.length > 0
+  const streamingVersion: ResultVersion | undefined =
+    generating && streaming && hasStreamText && pending !== undefined
+      ? {
+          id: 'stream-preview',
+          version: pending.kind === 'iterate' ? (group?.versions.length ?? 0) + 1 : 1,
+          text: state.streamBuffer,
+          edited: false,
+          kind: pending.kind === 'iterate' ? 'iterate' : 'initial',
+          baseVersionId: pending.kind === 'iterate' ? (pending.baseVersionId ?? null) : null,
+          request: pending.request,
+        }
+      : undefined
+  let preview: string
+  if (generating) {
+    if (hasStreamText) {
+      preview = state.streamBuffer
+    } else if (pending?.kind === 'iterate') {
+      preview = version?.text ?? ''
+    } else {
+      preview = ''
+    }
+  } else {
+    preview = version?.text ?? ''
+  }
 
   return {
     group,
@@ -123,7 +160,17 @@ export function viewOf(state: CardState, ui: CardViewUi): CardViewModel {
       state.pendingRun?.kind === 'iterate' ? activeGroupNumber(state) : pendingGroupNumber(state),
     generating,
     regionsLocked: generating,
-    preview: generating ? state.streamBuffer : (version?.text ?? ''),
+    streaming,
+    resultVisible: generating
+      ? pending?.kind === 'iterate' || streamingVersion !== undefined
+      : state.phase === 'done' && version !== undefined,
+    streamingVersion,
+    chipVersions:
+      streamingVersion === undefined
+        ? (group?.versions ?? [])
+        : [...(group?.versions ?? []), streamingVersion],
+    chipSelectedId: streamingVersion?.id ?? group?.selectedVersionId ?? '',
+    preview,
     replaced: state.replacedAt !== undefined && ui.now - state.replacedAt < 2000,
   }
 }

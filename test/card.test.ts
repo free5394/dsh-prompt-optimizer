@@ -610,3 +610,27 @@ describe('draftChanged', () => {
     assert.equal(draftChanged({ text: '原文', rev: missing }, { text: '原文 ', rev: 9 }), true)
   })
 })
+
+describe('空输出 done', () => {
+  it('新建组空输出：不建组，回到 ready，无错误', () => {
+    const started = reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 })
+    const state = reduceCard(started, { type: 'done', text: '   ', at: 2 })
+    assert.equal(state.phase, 'ready')
+    assert.equal(state.groups.length, 0)
+    assert.equal(state.streamBuffer, '')
+    assert.equal(state.pendingRun, undefined)
+    assert.equal(state.errorCode, undefined)
+  })
+
+  it('继续优化空输出：不追加版本，回到 done 并保留原选中版本', () => {
+    let state = reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 })
+    state = reduceCard(state, { type: 'done', text: '第一版', at: 2 })
+    const before = selectedVersion(state)?.id
+    state = reduceCard(state, { type: 'iterate', request: REQUEST, at: 3 })
+    state = reduceCard(state, { type: 'done', text: '', at: 4 })
+    assert.equal(state.phase, 'done')
+    assert.equal(state.groups[0]?.versions.length, 1)
+    assert.equal(state.groups[0]?.selectedVersionId, before)
+    assert.equal(selectedVersion(state)?.text, '第一版')
+  })
+})

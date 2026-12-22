@@ -361,6 +361,113 @@ test('首次打开自动开始一次，运行期只有停止，停止后回到�
   assert.equal(requests.length, 1, '手动停止后不自动重开')
 })
 
+test('流式新建组：首段前无结果框，首段到达立即显示并实时更新，完成后落 v1', async () => {
+  const sse = controlledSse()
+  stubFetch(() => Promise.resolve(sse.response))
+  await mount('把这句话改得更礼貌', { t: tZh })
+  await waitFor(() => hasAction('stop'), '进入运行期')
+  assert.equal(document.querySelector('textarea[data-dsh-po-result]'), null, '首段前不渲染结果框')
+  assert.equal(
+    document.querySelector('[data-dsh-po-status="running"]')?.textContent?.trim(),
+    tZh('state.waiting'),
+    '首段前仍显示等待响应',
+  )
+  await act(async () => {
+    sse.send('start', {
+      requestId: 'r1',
+      templateId: 'user-basic',
+      mode: 'user',
+      model: { provider: 'p', model: 'm' },
+    })
+  })
+  await act(async () => {
+    sse.send('delta', { requestId: 'r1', text: '第一段' })
+  })
+  await waitFor(
+    () => document.querySelector('textarea[data-dsh-po-result]') !== null,
+    '首段到达显示结果框',
+  )
+  const area = document.querySelector<HTMLTextAreaElement>('textarea[data-dsh-po-result]')
+  assert.equal(area?.value, '第一段', '首段到达即显示该段内容')
+  assert.equal(area?.readOnly, true, '流式结果框只读')
+  assert.deepEqual(
+    [...document.querySelectorAll('.dsh-po-compare .dsh-po-versions button')].map(
+      (button) => button.textContent,
+    ),
+    ['v1'],
+    '首段到达立即出现临时 v1 版本号',
+  )
+  await act(async () => {
+    sse.send('delta', { requestId: 'r1', text: '第二段' })
+  })
+  await waitFor(() => area?.value === '第一段第二段', '继续实时展示')
+  await act(async () => {
+    sse.send('done', { requestId: 'r1', text: '第一段第二段', durationMs: 1 })
+  })
+  await waitDone(tZh)
+  assert.equal(readResultText(), '第一段第二段', '完成后落 v1 文本')
+  assert.deepEqual(
+    [...document.querySelectorAll('.dsh-po-compare .dsh-po-versions button')].map(
+      (button) => button.textContent,
+    ),
+    ['v1'],
+    '完成后仍是唯一的 v1',
+  )
+})
+
+test('流式继续优化：等待时保留上一版，首段到达立即出现 v2 并实时更新', async () => {
+  const sse = controlledSse()
+  let call = 0
+  stubFetch(() => {
+    call += 1
+    if (call === 1) {
+      return Promise.resolve(jsonResponse({ requestId: 'r1', text: '第一版', durationMs: 1 }))
+    }
+    return Promise.resolve(sse.response)
+  })
+  await mount('把这句话改得更礼貌', { t: tZh })
+  await waitDone(tZh)
+  await clickAction('continueOptimize')
+  const direction = document.querySelector<HTMLTextAreaElement>('#dsh-po-iterate-direction')
+  assert.ok(direction !== null, '应有方向输入框')
+  await act(async () => {
+    setInputValue(direction, '更简洁一些')
+  })
+  await clickAction('iterateSubmit')
+  await waitFor(() => hasAction('stop'), '进入运行期')
+  assert.equal(readResultText(), '第一版', '等待时当前版本与结果保持不变')
+  assert.deepEqual(
+    [...document.querySelectorAll('.dsh-po-compare .dsh-po-versions button')].map(
+      (button) => button.textContent,
+    ),
+    ['v1'],
+    '等待时不新增版本号',
+  )
+  await act(async () => {
+    sse.send('delta', { requestId: 'r2', text: '第二段' })
+  })
+  await waitFor(
+    () =>
+      [...document.querySelectorAll('.dsh-po-compare .dsh-po-versions button')].some(
+        (button) => button.textContent === 'v2',
+      ),
+    '首段到达立即出现 v2',
+  )
+  assert.equal(readResultText(), '第二段', 'v2 结果框实时展示')
+  await act(async () => {
+    sse.send('done', { requestId: 'r2', text: '第二段全文', durationMs: 2 })
+  })
+  await waitDone(tZh)
+  assert.equal(readResultText(), '第二段全文', '完成后 v2 落全文')
+  assert.deepEqual(
+    [...document.querySelectorAll('.dsh-po-compare .dsh-po-versions button')].map(
+      (button) => button.textContent,
+    ),
+    ['v2', 'v1'],
+    '完成后一次性落 v2 并倒序',
+  )
+})
+
 test('手动停止回到 READY 后，再点开始优化才重新请求', async () => {
   const requests: string[] = []
   stubFetch((init) => {
@@ -462,10 +569,11 @@ test('生成中标题带组号，来自真实中文文案', async () => {
   )
   assert.equal(optRegion.querySelectorAll('[role="tab"]').length, 0, '运行期不应有视图 tab')
   assert.equal(optRegion.querySelector('[data-dsh-po-segrow]'), null, '运行期不应有分段切换行')
-  const runningBox = optRegion.querySelector<HTMLTextAreaElement>('textarea[data-dsh-po-result]')
-  assert.ok(runningBox !== null, '运行期应有结果 textarea')
-  assert.equal(runningBox?.readOnly, true, '运行期结果框只读')
-  assert.equal(runningBox?.getAttribute('aria-live'), null, '运行期 textarea 不设 aria-live')
+  assert.equal(
+    optRegion.querySelector('textarea[data-dsh-po-result]'),
+    null,
+    '首段内容到达前不渲染结果 textarea',
+  )
   assert.equal(
     document.querySelectorAll('[data-dsh-po-opt-region] [data-dsh-po-action]').length,
     0,
@@ -1078,6 +1186,28 @@ function jsonResponse(body: unknown): Response {
   })
 }
 
+/** 可控 SSE 响应：测试按需推 start / delta / done 帧。 */
+function controlledSse(): {
+  readonly response: Response
+  readonly send: (event: string, data: unknown) => void
+} {
+  const encoder = new TextEncoder()
+  let controller: ReadableStreamDefaultController<Uint8Array> | undefined
+  const stream = new ReadableStream<Uint8Array>({
+    start(value) {
+      controller = value
+    },
+  })
+  return {
+    response: new Response(stream, {
+      headers: { 'content-type': 'text/event-stream; charset=utf-8' },
+    }),
+    send: (event, data) => {
+      controller?.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`))
+    },
+  }
+}
+
 /** 请求挂起，直到 AbortController 中止才拒绝，模拟「运行中」状态。 */
 function hangingFetch(init?: RequestInit): Promise<Response> {
   return new Promise<Response>((_resolve, reject) => {
@@ -1157,18 +1287,16 @@ test('点击即折叠：运行期旧组进历史锁定区，完成后折叠并�
   await waitDone()
   await clickAction('optimize')
   await waitFor(() => hasAction('stop'), '运行中出现停止按钮')
-  // 运行期：旧组已进历史，当前位为空，结果区只显示流式占位。
+  // 运行期：旧组已进历史，首段内容到达前不渲染结果框。
   assert.equal(
     document.querySelector('pre[data-dsh-po-held-version]'),
     null,
     '运行期旧组不应留在当前位',
   )
   assert.equal(
-    document.querySelector<HTMLTextAreaElement>(
-      '[data-dsh-po-opt-region] textarea[data-dsh-po-result]',
-    )?.value,
-    '',
-    '运行期结果区不重复状态文案',
+    document.querySelector('[data-dsh-po-opt-region] textarea[data-dsh-po-result]'),
+    null,
+    '首段内容到达前不渲染结果框',
   )
   // 06 §3：运行期状态文案只在结果区下方那一处状态位里。
   const runningStatus = document.querySelector('[data-dsh-po-status="running"]')
@@ -1547,9 +1675,11 @@ test('DONE 优化区始终展开且不可折叠，跨相位保持静态结构', 
     'DIV',
     '运行期优化区区域头不是 summary',
   )
-  const runningResult = document.querySelector<HTMLTextAreaElement>('textarea[data-dsh-po-result]')
-  assert.ok(runningResult !== null, '运行期应有同一结果 textarea')
-  assert.equal(runningResult?.readOnly, true, '运行期结果框只读')
+  assert.equal(
+    document.querySelector('textarea[data-dsh-po-result]'),
+    null,
+    '首段内容到达前不渲染结果 textarea',
+  )
   assert.equal(
     document.querySelector('[data-dsh-po-opt-region] pre[data-dsh-po-result]') === null,
     true,

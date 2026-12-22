@@ -52,7 +52,6 @@ export interface OptRegionProps {
 /** 渲染优化工作区。 */
 export function OptRegion(props: OptRegionProps): ReactNode {
   const { t, state, view, locked } = props
-  const { group, version } = view
   const isReady = state.phase === 'ready'
   const isError = state.phase === 'error'
   const errorCode: ErrorCode = state.errorCode ?? 'E_INTERNAL'
@@ -103,10 +102,10 @@ export function OptRegion(props: OptRegionProps): ReactNode {
             <span className="dsh-po-opt-gname" data-dsh-po-opt-gname="">
               {t('result.currentGroup', { n: groupLabel })}
             </span>
-            {group === undefined ? null : (
+            {view.chipVersions.length === 0 ? null : (
               <VersionChips
-                versions={group.versions}
-                selectedId={group.selectedVersionId}
+                versions={view.chipVersions}
+                selectedId={view.chipSelectedId}
                 inline
                 disabled={locked}
                 t={t}
@@ -115,17 +114,19 @@ export function OptRegion(props: OptRegionProps): ReactNode {
               />
             )}
           </div>
-          {/* 结果框：运行期只读显示流缓冲，DONE 可编辑，跨相位同一 textarea。 */}
-          <textarea
-            ref={props.resultRef}
-            className="dsh-po-src-edit"
-            aria-label={t('result.editLabel')}
-            readOnly={locked}
-            data-dsh-po-result=""
-            value={locked ? props.preview : (version?.text ?? '')}
-            onChange={(event) => props.onEdit(event.target.value)}
-            onKeyDown={props.onResultKeyDown}
-          />
+          {/* 结果框：有可展示内容才渲染（首段前不渲染）；运行期只读显示流缓冲，DONE 可编辑。 */}
+          {view.resultVisible ? (
+            <textarea
+              ref={props.resultRef}
+              className="dsh-po-src-edit"
+              aria-label={t('result.editLabel')}
+              readOnly={locked}
+              data-dsh-po-result=""
+              value={props.preview}
+              onChange={(event) => props.onEdit(event.target.value)}
+              onKeyDown={props.onResultKeyDown}
+            />
+          ) : null}
           {/* 常驻底部信息行：运行期放状态位，DONE 放动作行与提示（跨相位同构，计划 D5）。 */}
           <div className="dsh-po-opt-foot" data-dsh-po-opt-foot="">
             {locked ? (
