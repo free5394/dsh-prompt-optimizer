@@ -115,6 +115,8 @@ export interface OptimizeEvidence {
     readonly bodies: readonly RegionBodyStyle[]
     /** 宿主 token 的解析色；三区颜色要等于对应 token，才能挡住「三区一起漂」。 */
     readonly tokens?: RegionTokens | null
+    /** 主卡片滚动容器的 scrollbar-gutter 计算值，应为 stable（06 §4/§12）。 */
+    readonly scrollbarGutter?: string
   } | null
   doneText?: string
   actions?: string[]
@@ -570,6 +572,11 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
   } else {
     const layout = evidence.regionLayout
     const expectedOrder = ['original', 'optimize', 'history']
+    if (layout.scrollbarGutter !== 'stable') {
+      failures.push(
+        `主卡片滚动容器 scrollbar-gutter 应为 stable：实际 ${layout.scrollbarGutter || '未测'}`,
+      )
+    }
     if (layout.order.join(',') !== expectedOrder.join(',')) {
       failures.push(
         `三区顺序应为 ${expectedOrder.join(' → ')}：实际 ${layout.order.join(' → ') || '空'}`,

@@ -257,7 +257,11 @@ async function readRegionLayout() {
         minHeight: box(body, 'min-height'),
       }
     })
-    return { order: nodes.map(regionName), headers, bodies, tokens }
+    const templateBar = card.querySelector('[data-dsh-po-template-bar]')
+    const scrollRoot = templateBar?.parentElement ?? null
+    const scrollbarGutter =
+      scrollRoot === null ? '' : window.getComputedStyle(scrollRoot).scrollbarGutter
+    return { order: nodes.map(regionName), headers, bodies, tokens, scrollbarGutter }
   })
 }
 /**

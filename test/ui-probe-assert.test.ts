@@ -108,6 +108,7 @@ function passEvidence(): OptimizeEvidence {
       ],
       bodies: [regionBody('original'), regionBody('optimize'), regionBody('history')],
       tokens: { labelPrimary: 'rgb(31, 35, 41)', labelTertiary: 'rgb(132, 138, 148)' },
+      scrollbarGutter: 'stable',
     },
     doneText: '改写后的提示词全文',
     actions: ['复制', '替换', '继续优化'],
@@ -253,6 +254,8 @@ function withRegionLayout(
       headers: overrides.headers ?? base?.headers ?? [],
       bodies: overrides.bodies ?? base?.bodies ?? [],
       tokens: 'tokens' in overrides ? overrides.tokens : (base?.tokens ?? null),
+      scrollbarGutter:
+        'scrollbarGutter' in overrides ? overrides.scrollbarGutter : base?.scrollbarGutter,
     },
   }
 }
@@ -329,6 +332,14 @@ test('无历史时标题计数不是 0 或缺少空态文案 → 失败', () => 
 
 test('三区顺序错误 → 失败', () => {
   expectFail(withRegionLayout({ order: ['optimize', 'original', 'history'] }), '三区顺序')
+})
+
+test('主卡片滚动容器没有预留稳定滚动条槽 → 失败', () => {
+  expectFail(withRegionLayout({ scrollbarGutter: 'auto' }), 'scrollbar-gutter 应为 stable')
+})
+
+test('缺少主卡片滚动条槽证据 → 失败', () => {
+  expectFail(withRegionLayout({ scrollbarGutter: undefined }), 'scrollbar-gutter 应为 stable')
 })
 
 test('区域标题字号或字重不统一 → 失败', () => {
