@@ -1,15 +1,17 @@
 /**
  * 探针脚本共用的浏览器启动器与文案表。
  *
- * Edge 路径按 `EDGE_PATH` → 各平台默认位置的顺序解析；找不到可执行文件时以退出码 2
- * 结束并打印候选路径，避免四个探针脚本各写一份路径常量。
+ * 浏览器路径按 `EDGE_PATH` → 各平台默认 Edge 位置 → Playwright 缓存里的 Chromium
+ * 顺序解析；找不到可执行文件时以退出码 2 结束并打印候选路径，避免四个探针脚本各写
+ * 一份路径常量。
  *
  * 宿主文案同理：调用方给出默认表，`--text=<值>` 覆盖「继续」，`--text=<键>=<值>`
  * 覆盖其余条目。
  */
 
-import { existsSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readdirSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { chromium } from 'playwright-core'
 
 const DEFAULT_PATHS = [
@@ -19,16 +21,106 @@ const DEFAULT_PATHS = [
   '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
 ]
 
+/** 文件存在且不是目录；默认路径被目录占住时也视为不可用。 */
+function isFile(path) {
+  try {
+    return statSync(path).isFile()
+  } catch {
+    return false
+  }
+}
+
+/** 平台默认的 Playwright 浏览器缓存根。 */
+function defaultPlaywrightCacheRoot(platform, env, home) {
+  if (platform === 'darwin') return join(home, 'Library', 'Caches', 'ms-playwright')
+  if (platform === 'win32') {
+    return join(env.LOCALAPPDATA ?? join(home, 'AppData', 'Local'), 'ms-playwright')
+  }
+  return join(home, '.cache', 'ms-playwright')
+}
+
+/** 某个 Playwright 浏览器目录下，按平台可能的可执行文件相对路径。 */
+function playwrightExecutablePaths(platform, headlessShell) {
+  if (platform === 'win32') {
+    return headlessShell
+      ? ['chrome-headless-shell-win64/chrome-headless-shell.exe', 'chrome-win/headless_shell.exe']
+      : ['chrome-win64/chrome.exe', 'chrome-win/chrome.exe']
+  }
+  if (platform === 'darwin') {
+    return headlessShell
+      ? ['chrome-mac/headless_shell', 'chrome-mac-arm64/headless_shell']
+      : [
+          'chrome-mac/Chromium.app/Contents/MacOS/Chromium',
+          'chrome-mac-arm64/Chromium.app/Contents/MacOS/Chromium',
+        ]
+  }
+  return headlessShell
+    ? ['chrome-headless-shell-linux64/chrome-headless-shell', 'chrome-linux/headless_shell']
+    : ['chrome-linux64/chrome', 'chrome-linux/chrome']
+}
+
+function browserVersion(name) {
+  return Number(name.slice(name.lastIndexOf('-') + 1))
+}
+
+/**
+ * 扫描 Playwright 缓存里的 Chromium；`PLAYWRIGHT_BROWSERS_PATH=0` 时看包内缓存。
+ *
+ * 只返回真实存在的可执行文件，按版本号从新到旧；目录不存在或无权限时返回空数组，
+ * 交给 `resolveBrowserPath` 汇总成完整的候选清单。
+ */
+export function playwrightBrowserPaths({
+  env = process.env,
+  platform = process.platform,
+  home = homedir(),
+} = {}) {
+  const configured = env.PLAYWRIGHT_BROWSERS_PATH
+  let roots
+  if (configured === undefined || configured === '') {
+    roots = [defaultPlaywrightCacheRoot(platform, env, home)]
+  } else if (configured === '0') {
+    roots = [join(process.cwd(), 'node_modules', 'playwright-core', '.local-browsers')]
+  } else {
+    roots = [resolve(configured)]
+  }
+
+  const found = []
+  for (const root of roots) {
+    let entries
+    try {
+      entries = readdirSync(root, { withFileTypes: true })
+    } catch {
+      continue
+    }
+    const browserDirs = entries
+      .filter((entry) => entry.isDirectory() && /^chromium(_headless_shell)?-\d+$/.test(entry.name))
+      .sort((left, right) => browserVersion(right.name) - browserVersion(left.name))
+    for (const dir of browserDirs) {
+      const base = join(root, dir.name)
+      const headlessShell = dir.name.startsWith('chromium_headless_shell-')
+      for (const relative of playwrightExecutablePaths(platform, headlessShell)) {
+        const candidate = join(base, relative)
+        if (isFile(candidate)) found.push(candidate)
+      }
+    }
+  }
+  return found
+}
+
 /** 解析浏览器可执行文件；缺失时退出码 2。 */
 export function resolveBrowserPath() {
-  const candidates = [process.env.EDGE_PATH, ...DEFAULT_PATHS].filter(
-    (candidate) => typeof candidate === 'string' && candidate.length > 0,
-  )
+  const candidates = [
+    ...new Set(
+      [process.env.EDGE_PATH, ...DEFAULT_PATHS, ...playwrightBrowserPaths()].filter(
+        (candidate) => typeof candidate === 'string' && candidate.length > 0,
+      ),
+    ),
+  ]
   for (const candidate of candidates) {
-    if (existsSync(candidate)) return candidate
+    if (isFile(candidate)) return candidate
   }
   console.error(
-    `找不到浏览器可执行文件，候选：\n${candidates.map((one) => `  ${one}`).join('\n')}\n用 EDGE_PATH=<路径> 指向本机 Edge/Chromium。`,
+    `找不到浏览器可执行文件，候选：\n${candidates.map((one) => `  ${one}`).join('\n')}\n用 EDGE_PATH=<路径> 指向本机 Edge/Chromium，或把 Playwright Chromium 放进默认缓存目录。`,
   )
   process.exit(2)
 }
