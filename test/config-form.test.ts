@@ -12,6 +12,7 @@ import { after, afterEach, beforeEach, test } from 'node:test'
 // DOM 全局通常已由 `--import ./test/jsdom.ts` 预加载（此时这行是 no-op）；
 // 保留它是为了直接 `node --test test/config-form.test.ts` 时也能拿到 DOM。
 import './jsdom.ts'
+import { setInputValue } from './dom-input.ts'
 
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -168,11 +169,7 @@ function saveButton(container: HTMLElement): HTMLButtonElement {
 
 /** 用原生 value setter + input 事件驱动 React 19 的受控输入。 */
 function type(container: HTMLElement, key: string, value: string): void {
-  const element = input(container, key)
-  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), 'value')?.set
-  if (typeof setter !== 'function') throw new Error('找不到 input value setter')
-  setter.call(element, value)
-  element.dispatchEvent(new Event('input', { bubbles: true }))
+  setInputValue(input(container, key), value)
 }
 
 async function click(element: HTMLElement): Promise<void> {
