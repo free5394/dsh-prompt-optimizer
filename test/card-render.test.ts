@@ -451,6 +451,11 @@ test('生成中标题带组号，来自真实中文文案', async () => {
     '运行期状态位在底部信息行内',
   )
   assert.equal(
+    foot.querySelector('[data-dsh-po-status="running"]')?.getAttribute('aria-live'),
+    'polite',
+    '运行期状态位应负责 polite 播报',
+  )
+  assert.equal(
     foot.querySelector('[data-dsh-po-actions]'),
     null,
     '运行期底部信息行渲染状态位，不渲染动作行',
@@ -460,6 +465,7 @@ test('生成中标题带组号，来自真实中文文案', async () => {
   const runningBox = optRegion.querySelector<HTMLTextAreaElement>('textarea[data-dsh-po-result]')
   assert.ok(runningBox !== null, '运行期应有结果 textarea')
   assert.equal(runningBox?.readOnly, true, '运行期结果框只读')
+  assert.equal(runningBox?.getAttribute('aria-live'), null, '运行期 textarea 不设 aria-live')
   assert.equal(
     document.querySelectorAll('[data-dsh-po-opt-region] [data-dsh-po-action]').length,
     0,
@@ -759,6 +765,7 @@ test('DONE 结果区只有单一可编辑 textarea：无切换控件，文本即
   assert.ok(editable?.classList.contains('dsh-po-src-edit') === true, '结果框用 .src-edit')
   assert.equal(editable?.value, '优化后的提示词', '文本为当前 version.text')
   assert.equal(editable?.readOnly, false, 'DONE 结果可编辑')
+  assert.equal(editable?.getAttribute('aria-live'), null, 'DONE 结果 textarea 不设 aria-live')
   assert.equal(document.querySelector('pre[data-dsh-po-result]'), null, '不应渲染只读结果 pre')
   assert.equal(document.querySelector('[data-dsh-po-segrow]'), null, '不应渲染分段切换行')
   assert.equal(document.querySelector('[role="tablist"]'), null, '不应渲染 tablist')

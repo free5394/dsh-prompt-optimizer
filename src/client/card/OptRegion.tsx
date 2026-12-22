@@ -120,7 +120,6 @@ export function OptRegion(props: OptRegionProps): ReactNode {
             ref={props.resultRef}
             className="dsh-po-src-edit"
             aria-label={t('result.editLabel')}
-            aria-live={locked ? 'polite' : undefined}
             readOnly={locked}
             data-dsh-po-result=""
             value={locked ? props.preview : (version?.text ?? '')}
@@ -130,7 +129,11 @@ export function OptRegion(props: OptRegionProps): ReactNode {
           {/* 常驻底部信息行：运行期放状态位，DONE 放动作行与提示（跨相位同构，计划 D5）。 */}
           <div className="dsh-po-opt-foot" data-dsh-po-opt-foot="">
             {locked ? (
-              <p className="dsh-po-status dsh-po-status--running" data-dsh-po-status="running">
+              <p
+                className="dsh-po-status dsh-po-status--running"
+                data-dsh-po-status="running"
+                aria-live="polite"
+              >
                 {props.statusText}
               </p>
             ) : (
