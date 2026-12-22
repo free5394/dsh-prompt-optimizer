@@ -39,6 +39,7 @@ function loadReport() {
   const result = spawnSync('pnpm', ['peers', 'check', '--json'], {
     cwd: repoRoot,
     encoding: 'utf8',
+    shell: process.platform === 'win32',
   })
   if (result.error !== undefined) {
     abort(`[check-peers] 无法执行 pnpm peers check：${result.error.message}`)
