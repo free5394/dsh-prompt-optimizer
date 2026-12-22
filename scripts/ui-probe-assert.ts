@@ -245,6 +245,8 @@ const CROSS_PHASE_FOOT_MIN_HEIGHT = 20
 export interface RegionTokens {
   readonly labelPrimary: string
   readonly labelTertiary: string
+  readonly borderL1: string
+  readonly borderL2: string
 }
 
 /** 一个区域头的关键计算样式；`region` 与 `title` 用于定位，其余参与三区互等。 */
@@ -330,10 +332,7 @@ const READONLY_BODY_SHARED_FIELDS = ['borderTopColor', 'overflowWrap'] as const
  * 结果编辑框相对只读正文的合法样式差异（06 §4：只读框用 `pre` 的强调色描边与 `overflow-wrap: anywhere`，
  * 结果编辑框是 textarea）。两边取值必须真的不同，否则下面「不得相等」的反向断言在正确代码上恒假、等于没测。
  */
-const EDITABLE_BODY_DIFFERENCES = [
-  { body: 'borderTopColor', readonly: 'rgb(228, 231, 236)' },
-  { body: 'overflowWrap', readonly: 'anywhere' },
-] as const
+const EDITABLE_BODY_DIFFERENCES = [{ body: 'overflowWrap', readonly: 'anywhere' }] as const
 
 /** 结果框必须两态逐项相等的计算样式字段。 */
 const CROSS_PHASE_STYLE_FIELDS = [
@@ -445,7 +444,11 @@ function isUnsetMinHeight(value: string | undefined): boolean {
  * 并单独判 `min-height`：三区都不得大于内容高度（未设时 pre 计算值是 `0px`、textarea 是 `auto`、
  * jsdom 是 `none`，三者都算没设；任何正像素值都会把内容撑成最小高，`160px` 必须被拦）。
  */
-function assertBodiesEqual(bodies: readonly RegionBodyStyle[], failures: string[]): void {
+function assertBodiesEqual(
+  bodies: readonly RegionBodyStyle[],
+  tokens: RegionTokens | null | undefined,
+  failures: string[],
+): void {
   if (bodies.length !== 3) {
     failures.push(`三区正文证据应有三段：实际 ${String(bodies.length)} 段`)
     return
@@ -477,6 +480,20 @@ function assertBodiesEqual(bodies: readonly RegionBodyStyle[], failures: string[
         failures.push(
           `结果编辑框 ${difference.body} 不应与只读正文同为 ${difference.readonly}：` +
             `实际 ${String(editable[difference.body] ?? '未测')}，参照值或断言已失效`,
+        )
+      }
+    }
+    if (tokens !== undefined && tokens !== null) {
+      if (editable.borderTopColor === tokens.borderL1) {
+        failures.push(
+          `结果编辑框 borderTopColor 不应与只读正文同为 ${tokens.borderL1}（border-l1 token）：` +
+            `实际 ${String(editable.borderTopColor ?? '未测')}，参照值或断言已失效`,
+        )
+      }
+      if (readonlyBase.borderTopColor !== tokens.borderL1) {
+        failures.push(
+          `只读正文容器 borderTopColor 应等于 border-l1 token（${tokens.borderL1}）：` +
+            `实际 ${String(readonlyBase.borderTopColor ?? '未测')}`,
         )
       }
     }
@@ -652,7 +669,7 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
     // token 级绝对值（06 §5 / ADR-013 写的是 primary + tertiary）：互等 + 非空挡不住
     // 「三区一起把 tertiary 改成 primary」，所以拿宿主 token 的解析值当参照比。
     assertRegionTokens(layout.headers, layout.tokens, failures)
-    assertBodiesEqual(layout.bodies, failures)
+    assertBodiesEqual(layout.bodies, layout.tokens, failures)
     const titles = new Map(layout.headers.map((header) => [header.region, header.title]))
     if (titles.get('original') !== '原始提示词') {
       failures.push(`原始区标题应为「原始提示词」：实际 ${titles.get('original') ?? '未测'}`)

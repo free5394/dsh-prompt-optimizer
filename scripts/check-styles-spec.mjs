@@ -19,7 +19,8 @@
  *   （`content`、`src` 等）不查，避免把 `url(#mask)` 这类误判成颜色。
  * - 动画：`transition` / `transition-*` / `animation` / `animation-*` 属性，值按逗号分项，
  *   每项里第一个非关键字词（`opacity`、`background`、`color`）必须是淡入淡出或按钮
- *   回显的属性名；`animation` / `animation-name` 只允许关键帧名 `fade`。（`transform`
+ *   回显的属性名；`animation` / `animation-name` 只允许关键帧名 `fade` 与
+ *   `dsh-po-status-fade`。（`transform`
  *   旋转位移不算淡入淡出，2026-12 评审已就此判过一次规格外。）时长取最大那一段，
  *   > 150 ms 报。`transition-duration` 这类只查值的长写跳过属性名检查。
  * - 含 `${...}` 的行由拼接决定，静态判不了，逐行跳过并计数，不让一行插值废掉整份检查。
@@ -59,7 +60,7 @@ const COLOR_PROPERTIES =
 const ANIMATED_PROPERTIES = ['opacity', 'background', 'border-color', 'color', 'height']
 
 /** `animation` 只允许淡入淡出。 */
-const ANIMATION_NAMES = ['fade']
+const ANIMATION_NAMES = ['fade', 'dsh-po-status-fade']
 
 /**
  * 简写里除属性名外的关键字：缓动、迭代方向、填充模式与播放状态。

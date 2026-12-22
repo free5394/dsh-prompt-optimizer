@@ -189,6 +189,8 @@ async function readRegionLayout() {
     const tokens = {
       labelPrimary: tokenColor('--dsw-alias-label-primary'),
       labelTertiary: tokenColor('--dsw-alias-label-tertiary'),
+      borderL1: tokenColor('--dsw-alias-border-l1'),
+      borderL2: tokenColor('--dsw-alias-border-l2'),
     }
     const headers = nodes.map((node) => {
       const head = node.querySelector('[data-dsh-po-region-head]')
