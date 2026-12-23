@@ -1124,6 +1124,30 @@ test('焦点在结果区时 Ctrl+C 复制当前选中版本', async () => {
   }
 })
 
+test('运行期焦点在结果区时 Ctrl+C 复制当前流式显示文本', async () => {
+  const clipboard = stubClipboard()
+  try {
+    const sse = controlledSse()
+    stubFetch(() => Promise.resolve(sse.response))
+    await mount('把这句话改得更礼貌', { t: tZh })
+    await waitFor(() => hasAction('stop'), '进入运行期')
+    await act(async () => {
+      sse.send('delta', { requestId: 'r1', text: '第一段' })
+    })
+    await waitFor(
+      () => document.querySelector('textarea[data-dsh-po-result]') !== null,
+      '首段到达显示结果框',
+    )
+    const result = await openDraftView()
+    await act(async () => {
+      result.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, bubbles: true }))
+    })
+    assert.deepEqual(clipboard.writes, ['第一段'], '应复制当前流式显示文本')
+  } finally {
+    clipboard.restore()
+  }
+})
+
 test('草稿未变化时点替换直接写回并回显已替换', async () => {
   const written: string[] = []
   await mountDone('把这句话改得更礼貌', { setDraft: (text) => written.push(text) })
