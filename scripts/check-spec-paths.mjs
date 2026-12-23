@@ -2,7 +2,7 @@
 /**
  * 校验编号规格里点名的仓库路径真实存在。
  *
- * 起因：`docs/spec/09-plan.md` 的「产出」列写的是设计阶段的设想路径
+ * 起因：历史实施计划（现已移除）的「产出」列写的是设计阶段的设想路径
  * （`src/templates/loader.ts`、`src/server/model.ts`、`test/server.test.ts` …），
  * 实现时按实际分层落在了别处（`src/server/template-library.ts`、
  * `src/server/pipeline.ts`、`test/routes.test.ts` …），但计划表一直没人回写。
@@ -19,8 +19,7 @@
  *   说明计划已落地、标记过期，直接报错要求移除标记——否则陈旧标记永远无人回收。
  * - 路径带行号后缀（`src/index.ts:42`、`src/index.ts#L42`）：剥掉后缀再判。
  *
- * 只看 `docs/spec/`：那是随代码一起演进的活规格。`docs/plans/`、`docs/reviews/`、
- * `docs/specs/` 是某一次工作的记录，其中的路径反映当时状态，不该被后来者改写。
+ * 只看 `docs/spec/`：那是随代码一起演进的活规格。`docs/plans/`、`docs/reviews/` 是某一次工作的记录，其中的路径反映当时状态，不该被后来者改写。
  */
 
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'

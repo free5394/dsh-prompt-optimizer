@@ -2,7 +2,7 @@
 /**
  * 质量门自检：逐层证明每一层真的能拦住问题。
  *
- * 规格 `docs/specs/20261205-005929-896-spec-代码质量管理.md` 的 Testing Decisions
+ * 历史任务规格的 Testing Decisions
  * 第 2 条要求「每一层都能独立失败」，原先写在文档里让人手工跑。这里把它变成一条
  * 命令：在 `os.tmpdir()/dsh-quality-probe/<pid>/` 里造违规夹具（仓库之外，误落
  * 最多弄脏临时目录），逐层跑，任何一层拦不住就整体失败。
@@ -776,7 +776,7 @@ function main() {
     const table = broken
       ? '| T-01 | 任务 | — | `src/ghost.ts` | 1 |\n'
       : '| T-01 | 任务 | — | `src/real.ts` | 1 |\n'
-    writeFileSync(join(dir, 'docs', 'spec', '09-plan.md'), `# 计划\n\n${table}`, 'utf8')
+    writeFileSync(join(dir, 'docs', 'spec', 'fixture.md'), `# 计划\n\n${table}`, 'utf8')
     return dir
   }
 
@@ -1172,7 +1172,7 @@ function main() {
   mkdirSync(join(lineRefDir, 'docs', 'spec'), { recursive: true })
   writeFileSync(join(lineRefDir, 'src', 'real.ts'), 'export const real = 1\n', 'utf8')
   writeFileSync(
-    join(lineRefDir, 'docs', 'spec', '09-plan.md'),
+    join(lineRefDir, 'docs', 'spec', 'fixture.md'),
     '# 计划\n\n| T-01 | 任务 | — | `src/real.ts#L42-L58` | 1 |\n',
     'utf8',
   )
@@ -1186,7 +1186,7 @@ function main() {
   const markerDir = join(workDir, 'spec-paths-marker')
   mkdirSync(join(markerDir, 'docs', 'spec'), { recursive: true })
   writeFileSync(
-    join(markerDir, 'docs', 'spec', '09-plan.md'),
+    join(markerDir, 'docs', 'spec', 'fixture.md'),
     '# 计划\n\n| T-01 | 任务 | — | `src/ghost.ts`（未创建）；`src/ghost2.ts` | 1 |\n',
     'utf8',
   )
@@ -1203,7 +1203,7 @@ function main() {
   mkdirSync(join(staleMarkerDir, 'docs', 'spec'), { recursive: true })
   writeFileSync(join(staleMarkerDir, 'src', 'real.ts'), 'export const real = 1\n', 'utf8')
   writeFileSync(
-    join(staleMarkerDir, 'docs', 'spec', '09-plan.md'),
+    join(staleMarkerDir, 'docs', 'spec', 'fixture.md'),
     '# 计划\n\n| T-01 | 任务 | — | `src/real.ts`（未创建） | 1 |\n',
     'utf8',
   )
@@ -1218,7 +1218,7 @@ function main() {
   const plannedOkDir = join(workDir, 'spec-paths-planned-missing')
   mkdirSync(join(plannedOkDir, 'docs', 'spec'), { recursive: true })
   writeFileSync(
-    join(plannedOkDir, 'docs', 'spec', '09-plan.md'),
+    join(plannedOkDir, 'docs', 'spec', 'fixture.md'),
     '# 计划\n\n| T-01 | 任务 | — | `src/ghost.ts`（未创建） | 1 |\n',
     'utf8',
   )

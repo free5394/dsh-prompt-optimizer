@@ -2,7 +2,7 @@
 
 ## 仓库现状（导航）
 
-- 产品已进入实现阶段：实现见 `src/` 与下方「代码地图」，需求见 `docs/spec/`（唯一需求文档来源；事实来源为当前源码、运行期行为与测试）；单次任务规格见 `docs/specs/`。
+- 产品已进入实现阶段：实现见 `src/` 与下方「代码地图」，需求见 `docs/spec/`（唯一需求文档来源；事实来源为当前源码、运行期行为与测试）。
 
 ## Git 与分支纪律
 
@@ -32,10 +32,10 @@
 
 ## 文档落位
 
-- 任务规格 `docs/specs/`、执行计划 `docs/plans/`、评审与勘察记录 `docs/reviews/`、`docs/analysis/`、`docs/spikes/`；文件名 `[yyyyMMdd-HHmmss-SSS]-{spec|plan|review|analysis}-<中文短名>.md`（`docs/analysis/` 也收不带时间戳的背景文档）。
+- 执行计划 `docs/plans/`、评审与勘察记录 `docs/reviews/`、`docs/analysis/`、`docs/spikes/`；文件名 `[yyyyMMdd-HHmmss-SSS]-{spec|plan|review|analysis}-<中文短名>.md`（`docs/analysis/` 也收不带时间戳的背景文档）。
 - 复盘记录 `docs/retros/`，文件名 `[yyyyMMdd-HHmmss-SSS]-retro-<中文短名>.md`。
 - 写 `docs/plans/` 前先照 `docs/agents/plan-template.md` 的「高风险实现假设」格，用 5 分钟最小脚本探针验一遍工具可行性。
-- 行为需求在 `docs/spec/`（唯一需求文档来源；条目需求见 `01-requirements.md`，界面见 `06-ui.md`，架构决定见 `10-adr.md` 等 `00`–`12`）。它与 `docs/specs/` 的单次任务规格用途不同。
+- 行为需求在 `docs/spec/`（唯一需求文档来源；条目需求见 `01-requirements.md`，界面见 `06-ui.md`，架构决定见 `09-adr.md` 等 `00`–`09`）。
 - 读需求看 `docs/spec/README.md` 的「阅读顺序」，先读 `01-requirements.md` 与 `06-ui.md`，不要通读全部。
 - 领域词汇用根目录 `GLOSSARY.md`；命名议题、提案、测试时用那里定义的词。
 - 判断类编码与评审标准见根目录 `CODING_STANDARDS.md`（评审阶段读；能机器判定的规则不在此，见 `lint` 与 `verify`）。
@@ -52,7 +52,7 @@
 
 ### Domain docs
 
-single-context —— 仓库根目录一份 `GLOSSARY.md`，架构决定放在 `docs/spec/10-adr.md`（`docs/adr/` 不存在）。See `docs/agents/domain.md`。
+single-context —— 仓库根目录一份 `GLOSSARY.md`，架构决定放在 `docs/spec/09-adr.md`（`docs/adr/` 不存在）。See `docs/agents/domain.md`。
 
 ### Code review
 

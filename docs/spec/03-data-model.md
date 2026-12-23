@@ -24,7 +24,7 @@
 
 ## 2. 客户端卡片状态模型（仅说明）
 
-> **与实现对齐（2026-12-08）**：`CardPhase` 已移除 `EMPTY`、`CardState` 已移除常驻 `direction`、`ResultVersion` 新增 `edited`；本节与 `src/shared/card.ts` 一致（OQ-17 已关闭）。
+> **与实现对齐（2026-12-08）**：`CardPhase` 已移除 `EMPTY`、`CardState` 已移除常驻 `direction`、`ResultVersion` 新增 `edited`；本节与 `src/shared/card.ts` 一致。
 
 ```ts
 // 仅用于说明，不用于实现
@@ -212,4 +212,4 @@ data: <json>
 - 路由注册与工具契约：`04-api.md`
 - 视觉呈现：`06-ui.md`
 - 验收用例：`08-acceptance.md`
-- 结果可编辑/历史只读的决策：`10-adr.md` ADR-010
+- 结果可编辑/历史只读的决策：`09-adr.md` ADR-010
