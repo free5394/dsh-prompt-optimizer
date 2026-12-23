@@ -73,7 +73,29 @@ function addedPlans() {
     PLAN_DIR,
   ])
   if (result.status !== 0) return null
-  return (result.stdout ?? '').split('\0').filter((path) => path.endsWith('.md'))
+  return (result.stdout ?? '')
+    .split('\0')
+    .filter((path) => path.endsWith('.md'))
+    .filter((path) => {
+      // 目录整体搬移会让 `--diff-filter=A` 把这些存量计划当成「新增」：改名/搬移
+      // 不算新写一份计划，按搬移前的路径排除（只补到同一次 diff 限定的范围）。
+      const old = gitAt(root, [
+        '-c',
+        'core.quotePath=false',
+        'diff',
+        '--name-only',
+        '--diff-filter=DA',
+        `${base}...HEAD`,
+        '--',
+        oldPlanPath(path),
+      ])
+      return old.status !== 0 || (old.stdout ?? '').trim() === ''
+    })
+}
+
+/** 计划文档搬到 docs/development/plans/ 之前的历史路径。 */
+function oldPlanPath(path) {
+  return path.replace('/development/plans/', '/plans/')
 }
 
 /** 解析 `table` 块下方那张表；返回 `{ rows, header, problems }`。 */
