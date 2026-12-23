@@ -3,13 +3,13 @@
  * 校验「错误码数量」在规格与源码间口径一致。
  *
  * 起因：`00-overview.md` S-09 曾写「六类错误码；五类展示可读文案」，`01` FR-27 写
- * 「前五类展示」、`09` T-19 写「六类 + E_INTERNAL」，而 `errors.ts` 实际是 7 个码、
+ * 「前五类展示」、另有计划表写「六类 + E_INTERNAL」，而 `errors.ts` 实际是 7 个码、
  * 6 个有文案键。三处口径互斥，`check-spec-paths` 与 `check-locale-keys` 都抓不到。
  *
  * 检查面：
  * - 真值：`src/shared/errors.ts` 的 `ERROR_CODES` 项数 N；
  * - `03-data-model.md §5` 与 `04-api.md §6` 的错误码表行数必须等于 N；
- * - `00` S-09、`01` FR-27、`09` T-19 三行里「N 个错误码」的数字必须等于 N。
+ * - `00` S-09、`01` FR-27 两行里「N 个错误码」的数字必须等于 N。
  *
  * `--root <dir>` 覆盖仓库根，便于 `probe:quality`。
  */
@@ -76,7 +76,6 @@ function main() {
   const claims = [
     ['00-overview S-09', 'docs/spec/00-overview.md', /^\|\s*S-09\s*\|/],
     ['01-requirements FR-27', 'docs/spec/01-requirements.md', /^\|\s*FR-27\s*\|/],
-    ['09-plan T-19', 'docs/spec/09-plan.md', /^\|\s*T-19\s*\|/],
   ]
   for (const [label, rel, re] of claims) {
     const text = readOrNull(join(repoRoot, rel))
@@ -95,7 +94,7 @@ function main() {
     '[check-spec-errors] 错误码数量口径与 src/shared/errors.ts 不一致：统一成同一数字。',
   )
   console.log(
-    `[check-spec-errors] 错误码口径一致：${n} 个（03 §5 / 04 §6 表行数与 00/01/09 表述对齐）`,
+    `[check-spec-errors] 错误码口径一致：${n} 个（03 §5 / 04 §6 表行数与 00/01 表述对齐）`,
   )
 }
 

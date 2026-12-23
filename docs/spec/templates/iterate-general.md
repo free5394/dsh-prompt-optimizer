@@ -81,7 +81,7 @@ Apply the change described in evidence.iterateInput to evidence.lastOptimizedPro
 | `iterateInput` | 继续优化模态框的「本次修改要求」（请求体 `direction`） | 1–500 字符；**必填**，为空返回 `E_BAD_REQUEST` |
 | `direction` | 与 `iterateInput` 同源（服务端把 `direction` 同时渲染为两者） | 本模板中必填 |
 
-**注意**：本模板**不在卡片主下拉展示**，仅由「继续优化」模态框使用。客户端以当前选中版本全文为 `prompt`、以模态框中的修改要求为 `direction`；不读取输入框，也不要求用户粘贴上一版（`06-ui.md` §14、`11-open-questions.md` OQ-11）。
+**注意**：本模板**不在卡片主下拉展示**，仅由「继续优化」模态框使用。客户端以当前选中版本全文为 `prompt`、以模态框中的修改要求为 `direction`；不读取输入框，也不要求用户粘贴上一版（`06-ui.md` §14）。
 
 ## 5. 变更记录
 

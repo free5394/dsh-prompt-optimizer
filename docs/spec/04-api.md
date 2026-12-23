@@ -21,7 +21,7 @@
 | 字符口径 | 所有「字符数」按 Unicode 码点（`[...text].length`）计算，与前端预检一致                                                                                                                                                                                                                                                             |
 | 语言协商 | 客户端在 `GET /templates` 与 `POST /optimize` 上携带 `Accept-Language`（如 `zh-CN`、`en`）；服务端据此只选择**模板正文**的语言（`pickLanguage`：`zh` 开头取中文，其余与缺失一律回退 `en`）。`name` / `description` 在 `GET /templates` 始终双语返回，由客户端按界面语言选取。该头不影响错误文案——错误文案由客户端按 `code` 本地渲染 |
 
-**为什么不用 Typert Remote**：第三方插件无法生成 `./typert` 与 `./remote` 产物，自建 HTTP 路由 + 同源 cookie 是当前版本唯一稳定通道（`10-adr.md` ADR-003）。
+**为什么不用 Typert Remote**：第三方插件无法生成 `./typert` 与 `./remote` 产物，自建 HTTP 路由 + 同源 cookie 是当前版本唯一稳定通道（`09-adr.md` ADR-003）。
 
 ## 2. 路由总表
 
@@ -129,7 +129,7 @@ Connection: keep-alive
 X-Accel-Buffering: no
 ```
 
-**帧格式**：每条消息为 `event: <name>` + `data: <json>` + 空行；`data` 为单行 JSON（不换行、不缩进）。**仅 `delta` 帧做大小校验**：整帧（`event:` 行 + `data:` 行 + 尾空行）按 UTF-8 字节计 ≤ 65536 字节（64 KiB），超限不截断：终止流并下发 `error`（`E_MODEL_FAILED`，`retryable=true`，文案「单帧输出超过 65536 字节上限」），已收内容按失败处理丢弃（`07-security-nfr.md` §3）。`start`、`error`、`done` 三类帧当前**不做**同样的整帧大小校验（`done.text` 携带完整结果，整帧可超过 64 KiB）；该实现缺口登记为 `11-open-questions.md` I-12。
+**帧格式**：每条消息为 `event: <name>` + `data: <json>` + 空行；`data` 为单行 JSON（不换行、不缩进）。**仅 `delta` 帧做大小校验**：整帧（`event:` 行 + `data:` 行 + 尾空行）按 UTF-8 字节计 ≤ 65536 字节（64 KiB），超限不截断：终止流并下发 `error`（`E_MODEL_FAILED`，`retryable=true`，文案「单帧输出超过 65536 字节上限」），已收内容按失败处理丢弃（`07-security-nfr.md` §3）。`start`、`error`、`done` 三类帧当前**不做**同样的整帧大小校验（`done.text` 携带完整结果，整帧可超过 64 KiB）。
 
 | 事件    | 触发时机                     | `data` 结构                                                                |
 | ------- | ---------------------------- | -------------------------------------------------------------------------- |
@@ -361,7 +361,7 @@ X-Accel-Buffering: no
 
 | 宿主接口                                   | 用途                                                                                 | 稳定性                                                                                     |
 | ------------------------------------------ | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
-| `ctx.webServer.register`                   | 注册 5 条路由（3 条对外业务 + 2 条只读探针），均 `kind: 'exact'`、`auth: 'required'` | 假设 OQ-02（exact 路由匹配；`auth` 选项 0.3.0-rc.4 实测）                                  |
+| `ctx.webServer.register`                   | 注册 5 条路由（3 条对外业务 + 2 条只读探针），均 `kind: 'exact'`、`auth: 'required'` | 实测（exact 路由匹配；`auth` 选项 0.3.0-rc.4 实测）                                        |
 | `ctx.webServer.register` 的 `auth` 准入    | 鉴权（宿主在进入 handler 前完成 401/403/503）                                        | 稳定（0.3.0-rc.4；`connection.requestRejection` 在 0.2.2-rc.5 存在、已于 0.3.0-rc.4 移除） |
 | `ctx.get('connection').admit`              | 探针 `connection.admit` 仅核对句柄存在性，不参与路由鉴权                             | 稳定（0.3.0-rc.4 实测存在）                                                                |
 | `ctx.tools.register`                       | 经 `ctx.inject(['tools'])` 惰性注册 `optimize_prompt`                                | 稳定（0.3.0-rc.1 peer；`defineTool` 已导出）                                               |
