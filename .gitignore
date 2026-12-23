@@ -53,5 +53,5 @@ tmp/
 *.tmp
 .agent-teams/
 
-# ===== 勘察原始稿（结论已提炼进 docs/analysis/） =====
+# ===== 勘察原始稿（结论已提炼进 docs/development/analysis/） =====
 .research/

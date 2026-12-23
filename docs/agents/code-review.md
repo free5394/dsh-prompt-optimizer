@@ -10,7 +10,7 @@
 - 先确定基点，再确定对象：`git diff <base>...HEAD`（用三点，避开 base 分支后续提交干扰）。
 - 未跟踪文件 `git diff` 看不到，必须单独列出：`git ls-files --others --exclude-standard`。
 - 报告一律中文、纯文本、不套 `dsh-ui` 围栏。
-- **评审对象是代码、测试与规格**：`docs/plans/**` 下的计划文档不算被评审产物。它的措辞、字数与计数口径不出 finding——三轮评审里有两条就是这么来的（计划文档写「共 18 条」、实际 17 条；提交数写 3、实际 11），各触发一次修复提交。只有当计划文档与改动矛盾到会误导执行时才报。
+- **评审对象是代码、测试与规格**：`docs/development/plans/**` 下的计划文档不算被评审产物。它的措辞、字数与计数口径不出 finding——三轮评审里有两条就是这么来的（计划文档写「共 18 条」、实际 17 条；提交数写 3、实际 11），各触发一次修复提交。只有当计划文档与改动矛盾到会误导执行时才报。
 
 ## Standards 轴
 
@@ -31,9 +31,9 @@
 3. 仓库根 CONTRIBUTING.md（门禁脚本表）
 4. 仓库根 GLOSSARY.md
 5. ~/.agents/docs/coding-guidelines.md
-6. docs/reviews/judgement-ledger.md（判断项台账；只新增本 diff 里出现的项，已有项不重复报）
+6. docs/development/reviews/judgement-ledger.md（判断项台账；只新增本 diff 里出现的项，已有项不重复报）
 
-只评编码约定符合度、Fowler smell 基线、测试质量。不评规格符合度（那是 Spec 轴的事）。计划文档（`docs/plans/**`）只当背景读，不进报告。
+只评编码约定符合度、Fowler smell 基线、测试质量。不评规格符合度（那是 Spec 轴的事）。计划文档（`docs/development/plans/**`）只当背景读，不进报告。
 
 smell 基线十二条，一条不落写在这里，别让子代理去猜：Mysterious Name（名字看不出做什么 → 重命名）、Duplicated Code（同一逻辑形状出现在多处 → 提炼共享形状）、Feature Envy（方法更多碰别人的数据 → 方法搬到数据上）、Data Clumps（几个字段总一起走 → 打包成类型）、Primitive Obsession（原始值代指领域概念 → 给概念小类型）、Repeated Switches（同类型上的 switch/if 级联反复出现 → 多态或共享映射表）、Shotgun Surgery（一个改动散落多处 → 聚到一个模块）、Divergent Change（同一文件为多个无关原因被改 → 按原因拆分）、Speculative Generality（为规格没有的需求加抽象 → 删掉）、Message Chains（长 `a.b().c().d()` → 首个对象上包方法）、Middle Man（只做转发 → 砍掉直接调用）、Refused Bequest（子类覆盖大部分继承物 → 改用组合）。
 
@@ -88,7 +88,7 @@ smell 基线十二条，一条不落写在这里，别让子代理去猜：Myste
 (b) diff 里做了但规格未要求的行为（范围蔓延）
 (c) 看似实现但实现有错
 
-计划文档（`docs/plans/**`）只当背景读，不进报告；(a) 按规格判，不按计划文档的文字判。
+计划文档（`docs/development/plans/**`）只当背景读，不进报告；(a) 按规格判，不按计划文档的文字判。
 
 篇幅 400 字以内。
 ```

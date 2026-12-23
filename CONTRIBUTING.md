@@ -2,7 +2,7 @@
 
 <!-- gate-counts: gates=19 probes=117 steps=6 -->
 
-面向人类开发者的入口。规格写在 `docs/spec/`，实施计划写在 `docs/plans/`，工程规范由 `AGENTS.md` 统一约束。
+面向人类开发者的入口。规格写在 `docs/spec/`，实施计划写在 `docs/development/plans/`，工程规范由 `AGENTS.md` 统一约束。
 
 按目的找：
 
@@ -18,7 +18,7 @@
 | pnpm | `12.26.0`（见 `packageManager`，建议用 corepack 对齐）           |
 | 系统 | Windows 需 Git for Windows 提供的 `sh.exe`（husky 钩子靠它执行） |
 
-**为什么 devDependencies 里有宿主包**：`@deepseek-ai/dsh-tools` 运行时需要一组宿主 peer（`dsh-llm`、`dsh-agent`、`dsh-session`、`dsh-scope`、`dsh-system-prompt`、`dsh-user-approval`、`cordis`）。这些包由宿主在运行时解析，插件本身不打包它们；但测试要 `import` 插件入口（如 `test/probe-routes.test.ts`）时，Node 没有宿主 loader，只能靠 devDependencies 把它们装齐。它们是**测试用依赖**，不改变插件的 peer 声明。宿主侧的解析链路（为什么 profile 的 `node_modules` 里没有这些包、插件却 import 得到）见 `docs/analysis/dsh-plugin-api.md` §1.1。
+**为什么 devDependencies 里有宿主包**：`@deepseek-ai/dsh-tools` 运行时需要一组宿主 peer（`dsh-llm`、`dsh-agent`、`dsh-session`、`dsh-scope`、`dsh-system-prompt`、`dsh-user-approval`、`cordis`）。这些包由宿主在运行时解析，插件本身不打包它们；但测试要 `import` 插件入口（如 `test/probe-routes.test.ts`）时，Node 没有宿主 loader，只能靠 devDependencies 把它们装齐。它们是**测试用依赖**，不改变插件的 peer 声明。宿主侧的解析链路（为什么 profile 的 `node_modules` 里没有这些包、插件却 import 得到）见 `docs/development/analysis/dsh-plugin-api.md` §1.1。
 
 ### 在 worktree 里开工前先装依赖
 
@@ -156,7 +156,7 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 | `check-styles-spec.mjs`           | `STYLES` 符合 `06-ui.md` §8：禁硬编码十六进制色值、动画仅淡入淡出/按钮回显（`animation` 只认 `fade`）、时长 ≤ 150 ms、`height` 过渡必须在 `prefers-reduced-motion: reduce` 下把同一选择器的过渡时长归零                                                                                                                                                                                   | 同一处模板字符串，Prettier 与 oxlint 都不进；`transition: transform` 这类规格外动画曾一路绿到评审；§8 的 reduce 例外曾只写在规格里，把兜底整块删掉也全绿                                                              | 06 §8                               |
 | `check-locale-keys.mjs`           | `locale/zh.json` 每个键登记进 `06-ui.md`、中英成对、§7 表中英文案与词典逐字一致；每个键在 `src`/`test`/`scripts` 至少一处被引用（死键），且扫描根是闭集；`scripts/locale-retired.json` 里的退役键豁免死键（仍须在词典与 §7 表里、不得被 `src`/`test` 引用）；反方向——`src/` 里 `t('a.b')` / `translate('a.b')` 的整条字面量键必须在词典里（`ConfigForm.tsx` 收的是 `translate` 这个别名） | 键在文案写错、退役键借 pending 名义留在规格里，或删了调用点却没删文案（#58）；`t('a.b')` 引用了不存在的键时界面原样显示 `a.b`、所有测试全绿（2026-12-08 复盘实测）                                                    | 06 §7、06 §13                       |
 | `check-docs-counts.mjs`           | 顶部 `<!-- gate-counts -->` 块的三个数字 == `package.json` 的 lint 链条数、`verify` 步数与 `scripts/quality-probe.mjs` 的 `check(` 条数                                                                                                                                                                                                                                                   | 计数漂移，只能靠人眼发现                                                                                                                                                                                              | 本文件 gate-counts 块               |
-| `check-plan-probes.mjs`           | 本分支新增的 `docs/plans/*.md` 必须带 `<!-- risk-probe: none -->` 或 `<!-- risk-probe: table -->`；选 table 时那张四列（假设/最小验证脚本/实测结果/计划是否改道）表至少一行、每列非空且无「【待填】」。只看新增，不追溯存量                                                                                                                                                               | 计划模板早就要填这一格，但全靠自觉：23 份计划只有 3 份真填。2026-12-21 复盘里三处只有上真机才暴露的返工（`locale/` 被当展示清单扫、探针采样落到 textarea、未定义 `var()` 的假设连错三次）都属「5 分钟最小脚本能验掉」 | `docs/agents/plan-template.md`      |
+| `check-plan-probes.mjs`           | 本分支新增的 `docs/development/plans/*.md` 必须带 `<!-- risk-probe: none -->` 或 `<!-- risk-probe: table -->`；选 table 时那张四列（假设/最小验证脚本/实测结果/计划是否改道）表至少一行、每列非空且无「【待填】」。只看新增，不追溯存量                                                                                                                                                   | 计划模板早就要填这一格，但全靠自觉：23 份计划只有 3 份真填。2026-12-21 复盘里三处只有上真机才暴露的返工（`locale/` 被当展示清单扫、探针采样落到 textarea、未定义 `var()` 的假设连错三次）都属「5 分钟最小脚本能验掉」 | `docs/agents/plan-template.md`      |
 | `check-jsdom-preload.mjs`         | 测试命令都带 `--import ./test/jsdom.ts`；import 了 `react`/`react-dom` 的测试文件必须同时 import `./jsdom.ts` 且位置在前                                                                                                                                                                                                                                                                  | React 退回 IE9 `propertychange` polyfill，测试仍绿但每次输入刷 `attachEvent` 报错，dot reporter 还会把噪音吞掉                                                                                                        | —（`test/jsdom.ts` 约定）           |
 | `check-commented-code.mjs`        | `src/`、`test/`、`scripts/` 的块注释里不得出现断言调用、`expect` 括号、箭头函数、孤立的收尾括号行；示例行尾写 `check-commented-code: allow` 放行                                                                                                                                                                                                                                          | 注释对 tsc/oxlint/prettier 都是惰性的；实测四行测试残片躺在块注释里，六层门禁全绿，只由评审人眼发现                                                                                                                   | CODING_STANDARDS.md                 |
 | `check-probe-route.mjs`           | `scripts/ui-*.mjs` 里 `page.route`/`page.unroute` 的 pattern 必须是绝对 URL 或以 `**` 开头的 glob；变量形式解析同文件 `const` 定义再判                                                                                                                                                                                                                                                    | Playwright 对裸路径静默不命中，注入的响应从未出现而探针全绿（2026-12-08 实测：改成 `**/…` 前真实 `E_MODEL_FAILED` 直接回到页面）                                                                                      | docs/spikes/host-contract-probes.md |
@@ -283,12 +283,12 @@ node scripts/ui-config-probe.mjs http://127.0.0.1:3080 .scratch/ui-probe
 
 ## 目录结构
 
-| 路径                            | 内容                                                                                           |
-| ------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `src/server`                    | 服务端：HTTP 路由、优化流程、探针                                                              |
-| `src/client`                    | 浏览器端：卡片、配置表单、API 封装                                                             |
-| `src/shared`                    | 两端共享：事件、渲染、配置、错误                                                               |
-| `test`                          | `node:test` 测试，`*.test.ts`；jsdom 环境统一走 `test/jsdom.ts`（见下）                        |
-| `scripts`                       | 构建脚本、门禁自检（清单见上文「门禁脚本」表）、`format-md.mjs`、`quality-probe.mjs`、宿主探针 |
-| `docs/spec`、`docs/plans`       | 编号体系的产品规格与执行计划                                                                   |
-| `docs/reviews`、`docs/analysis` | 审核记录与勘察结论                                                                             |
+| 路径                                                    | 内容                                                                                           |
+| ------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `src/server`                                            | 服务端：HTTP 路由、优化流程、探针                                                              |
+| `src/client`                                            | 浏览器端：卡片、配置表单、API 封装                                                             |
+| `src/shared`                                            | 两端共享：事件、渲染、配置、错误                                                               |
+| `test`                                                  | `node:test` 测试，`*.test.ts`；jsdom 环境统一走 `test/jsdom.ts`（见下）                        |
+| `scripts`                                               | 构建脚本、门禁自检（清单见上文「门禁脚本」表）、`format-md.mjs`、`quality-probe.mjs`、宿主探针 |
+| `docs/spec`、`docs/development/plans`                   | 编号体系的产品规格与执行计划                                                                   |
+| `docs/development/reviews`、`docs/development/analysis` | 审核记录与勘察结论                                                                             |
