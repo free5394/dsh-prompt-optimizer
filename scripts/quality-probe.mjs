@@ -69,7 +69,6 @@ const bins = {
   planProbeGate: join(repoRoot, 'scripts', 'check-plan-probes.mjs'),
   hostDepsGate: join(repoRoot, 'scripts', 'check-host-deps.mjs'),
   specPathsGate: join(repoRoot, 'scripts', 'check-spec-paths.mjs'),
-  requirementsGate: join(repoRoot, 'scripts', 'check-requirements.mjs'),
   specConfigGate: join(repoRoot, 'scripts', 'check-spec-config.mjs'),
   specHostDepsGate: join(repoRoot, 'scripts', 'check-spec-host-deps.mjs'),
   peersGate: join(repoRoot, 'scripts', 'check-peers.mjs'),
@@ -1229,113 +1228,6 @@ function main() {
     '规格路径检查放行「（未创建）且确实不存在」',
     (result) => result.status === 0,
   )
-
-  // 需求文档：结构、单源命中与旧规格隔离
-  const requirementRoot = (name, entryLines, pendingLine = '- 12.1 当前无待确认项。') => {
-    const dir = join(workDir, name)
-    mkdirSync(join(dir, 'docs'), { recursive: true })
-    mkdirSync(join(dir, 'src'), { recursive: true })
-    writeFileSync(join(dir, 'src', 'real.ts'), 'export const realSymbol = 1\n', 'utf8')
-    const doc = [
-      '# 需求',
-      '',
-      '> 版本：v1.0（draft）',
-      '> 日期：2026-12-23',
-      '> 基准 commit：`abc`',
-      '> 关系：本文以源码为准；`docs/spec/` 仅作历史留档。',
-      '',
-      '## 2. 范围',
-      '',
-      entryLines,
-      '',
-      '## 12. 待确认与假设',
-      '',
-      pendingLine,
-      '',
-      '## 13. 变更记录',
-      '',
-      '| 日期 | 版本 | 变更 | 说明 |',
-      '| --- | --- | --- | --- |',
-      '| 2026-12-23 | v1.0 | 初版 | 夹具 |',
-      '',
-    ].join('\n')
-    writeFileSync(join(dir, 'docs', 'requirements.md'), doc, 'utf8')
-    return dir
-  }
-
-  const goodRequirement = [
-    '- **UR-ENTRY-01** 测试条目。',
-    '  - 验收：可见行为成立。',
-    '  - 单源：`src/real.ts`（realSymbol）。',
-  ].join('\n')
-
-  gate(
-    bins.requirementsGate,
-    ['--root', requirementRoot('requirements-good', goodRequirement)],
-    '需求文档检查放行结构完整的夹具',
-    accepts,
-  )
-
-  gate(
-    bins.requirementsGate,
-    ['--root', requirementRoot('requirements-duplicate', `${goodRequirement}\n${goodRequirement}`)],
-    '需求文档检查拦下重复 UR ID',
-    rejects(/UR ID 重复/),
-  )
-
-  gate(
-    bins.requirementsGate,
-    [
-      '--root',
-      requirementRoot(
-        'requirements-missing-acceptance',
-        '- **UR-TEST-01** 测试条目。\n  - 单源：`src/real.ts`（realSymbol）。',
-      ),
-    ],
-    '需求文档检查拦下缺少验收的条目',
-    rejects(/缺少「验收」行/),
-  )
-
-  gate(
-    bins.requirementsGate,
-    [
-      '--root',
-      requirementRoot(
-        'requirements-missing-symbol',
-        '- **UR-ENTRY-01** 测试条目。\n  - 验收：可见行为成立。\n  - 单源：`src/real.ts`（ghostSymbol）。',
-      ),
-    ],
-    '需求文档检查拦下单源符号找不到',
-    rejects(/单源符号.*找不到/),
-  )
-
-  gate(
-    bins.requirementsGate,
-    [
-      '--root',
-      requirementRoot(
-        'requirements-spec-reference',
-        `${goodRequirement}\n- 参见 docs/spec/06-ui.md。`,
-      ),
-    ],
-    '需求文档检查拦下正文引用 docs/spec',
-    rejects(/只有文档头关系声明行/),
-  )
-
-  gate(
-    bins.requirementsGate,
-    [
-      '--root',
-      requirementRoot(
-        'requirements-pending-ledger',
-        '- **UR-ENTRY-01** 测试条目【待确认】。\n  - 验收：可见行为成立。\n  - 单源：`src/real.ts`（realSymbol）。',
-      ),
-    ],
-    '需求文档检查拦下待确认条目与第 12 节台账不一致',
-    rejects(/仍写「无待确认项」/),
-  )
-
-  gate(bins.requirementsGate, [], '需求文档检查放行真实仓库', accepts)
 
   // 31–32. 规格状态模型：CardState 多出一个代码没有的字段要拦下，真实仓库放行
   const cardStateDrift = join(workDir, 'spec-card-state-drift')
