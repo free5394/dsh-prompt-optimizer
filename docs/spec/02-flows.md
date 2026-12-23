@@ -2,11 +2,11 @@
 
 > 状态：draft
 > 最后更新：2026-12-23
-> 上游依赖：`00-overview.md`、`01-requirements.md`、`docs/requirements.md`（需求基准）
+> 上游依赖：`00-overview.md`、`01-requirements.md`
 
 本文件描述卡片从打开到关闭的全部流程、状态迁移与异常边界。所有状态名、按钮名与配置名以本文件为准，`06-ui.md` 只负责视觉呈现，不重新定义行为。
 
-> 需求基准：`docs/requirements.md`（2026-12-07）为唯一基准，冲突处已按需求改写。`EMPTY` 相位随「空草稿只弹 toast、不打开卡片」一并移除（§9 E-01/E-02）。
+> 需求基准：`docs/spec/` 为唯一需求文档来源（见 `01-requirements.md`），冲突处已按需求改写。`EMPTY` 相位随「空草稿只弹 toast、不打开卡片」一并移除（§9 E-01/E-02）。
 
 ## 1. 状态定义
 
