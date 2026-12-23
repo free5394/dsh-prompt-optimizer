@@ -254,4 +254,4 @@
   - 给原始区/历史区正文也加 `min-height: 160px` 换取字面上的「完全一致」—— 折叠面板会被凭空撑高，违背 §4/§12 把最小高写给结果框的既有口径，否决。
   - 删除历史区每组外框 `.dsh-po-history`（边框 + 圆角 + hover 底）—— 历史列表天然是多项列表，外框承担分组语义，拆掉会动到恢复按钮布局与列表间距，超出仅调样式与布局的范围，否决。
 - **实现注记（2026-12-23）**：优化区复用 `RegionHead` 时传 `disclosure={false}`，不再渲染箭头节点（meta 仍为空占位节点）；「箭头改为真实 span」仅适用于原始区与历史区。三区互等断言以 `scripts/ui-probe-assert.ts` 现状为准。
-- **关联**：修改计划 `docs/plans/20261220-235400-000-plan-三区样式统一.md`；实现见 `src/client/card/Region.tsx`（`RegionHead`）、`src/client/styles.ts`（`.dsh-po-textbox`）、`scripts/ui-probe-assert.ts`（`assertRegionsEqual` / `assertBodiesEqual`）。
+- **关联**：修改计划 `docs/development/plans/20261220-235400-000-plan-三区样式统一.md`；实现见 `src/client/card/Region.tsx`（`RegionHead`）、`src/client/styles.ts`（`.dsh-po-textbox`）、`scripts/ui-probe-assert.ts`（`assertRegionsEqual` / `assertBodiesEqual`）。

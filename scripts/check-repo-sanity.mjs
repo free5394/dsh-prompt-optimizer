@@ -49,7 +49,7 @@ function main() {
 
   failProblems(
     problems,
-    '[check-repo-sanity] 仓库状态异常，先修复仓库再跑后续门禁（见 docs/reviews/ 2026-12-21 事故记录）。',
+    '[check-repo-sanity] 仓库状态异常，先修复仓库再跑后续门禁（见 docs/development/reviews/ 2026-12-21 事故记录）。',
   )
   console.log(`[check-repo-sanity] 仓库健康：${root}`)
 }

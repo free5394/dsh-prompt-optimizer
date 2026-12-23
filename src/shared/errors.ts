@@ -52,7 +52,7 @@ export function isErrorCode(value: unknown): value is ErrorCode {
  * 没有错误体时按 HTTP 状态码兜底。
  *
  * 502 / 499 两个分叉维持现状（502 → `E_INTERNAL`、499 → `E_BAD_REQUEST`），
- * 不按 {@link ERROR_STATUS} 逆查；`docs/analysis/20261220-…重构方案…md` §4.5 D-1 已裁决。
+ * 不按 {@link ERROR_STATUS} 逆查；`docs/development/analysis/20261220-…重构方案…md` §4.5 D-1 已裁决。
  */
 export function codeForStatus(status: number): ErrorCode {
   if (status === 401 || status === 403) return 'E_AUTH'

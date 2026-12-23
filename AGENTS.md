@@ -32,9 +32,13 @@
 
 ## 文档落位
 
-- 执行计划 `docs/plans/`、评审与勘察记录 `docs/reviews/`、`docs/analysis/`、`docs/spikes/`；文件名 `[yyyyMMdd-HHmmss-SSS]-{spec|plan|review|analysis}-<中文短名>.md`（`docs/analysis/` 也收不带时间戳的背景文档）。
-- 复盘记录 `docs/retros/`，文件名 `[yyyyMMdd-HHmmss-SSS]-retro-<中文短名>.md`。
-- 写 `docs/plans/` 前先照 `docs/agents/plan-template.md` 的「高风险实现假设」格，用 5 分钟最小脚本探针验一遍工具可行性。
+- 执行计划：`docs/development/plans/`
+- 评审与勘察记录：`docs/development/reviews/`
+- 分析记录：`docs/development/analysis/`
+- 复盘记录：`docs/development/retros/`
+- 交接文档：`docs/development/handoffs/`
+- 文件名命名规则统一为：`[yyyyMMdd-HHmmss-SSS]-{plan|review|analysis|retro|handoff}-<中文短名>.md`，其中 `<中文短名>` 使用简洁的中文短语概括文档主题，`{...}` 根据文档类型选择对应的英文标识。
+- 写 `docs/development/plans/` 前先照 `docs/agents/plan-template.md` 的「高风险实现假设」格，用 5 分钟最小脚本探针验一遍工具可行性。
 - 行为需求在 `docs/spec/`（唯一需求文档来源；条目需求见 `01-requirements.md`，界面见 `06-ui.md`，架构决定见 `09-adr.md` 等 `00`–`09`）。
 - 读需求看 `docs/spec/README.md` 的「阅读顺序」，先读 `01-requirements.md` 与 `06-ui.md`，不要通读全部。
 - 领域词汇用根目录 `GLOSSARY.md`；命名议题、提案、测试时用那里定义的词。
