@@ -435,9 +435,9 @@ function main() {
   // 计划文档的「高风险实现假设」格：新增计划缺 risk-probe 块必须拦下，带块必须放行。
   // 用一个自带 git 仓库的临时根造夹具——脚本按 merge-base 找新增文件，空目录里没 git 会
   // 在「算不出 base」那一步 abort，那样只能证明它整崩，证明不了它判得对。
-  const planProbeRoot = (name, doc, planPath = 'docs/plans/2026-demo.md') => {
+  const planProbeRoot = (name, doc, planPath = 'docs/development/plans/2026-demo.md') => {
     const dir = join(workDir, name)
-    const planDir = join(dir, 'docs', 'plans')
+    const planDir = join(dir, 'docs', 'development', 'plans')
     mkdirSync(planDir, { recursive: true })
     // 夹具自证落点、失败出声：落错地方就当场抛错，绝不像 2026-12-21 那样静默连写
     // 五组 seed/plan 到真实分支上。
