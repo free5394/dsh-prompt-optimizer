@@ -93,9 +93,9 @@ smell 基线十二条，一条不落写在这里，别让子代理去猜：Myste
 篇幅 400 字以内。
 ```
 
-## 需求文档轴
+## 需求与验收一致性（可选）
 
-改动涉及 `docs/requirements.md` 时，再加派一个只读子代理核对需求条目：
+改动涉及 `docs/spec/` 需求条目（`01-requirements.md`、`06-ui.md`）时，可由 Spec 轴一并核对需求与验收是否仍与实现一致，模板如下：
 
 ```
 你是只读评审子代理。禁止修改任何文件，只输出纯文本报告，不使用 dsh-ui 围栏。
@@ -105,18 +105,18 @@ smell 基线十二条，一条不落写在这里，别让子代理去猜：Myste
 
 命令：
   git log <base>..HEAD --oneline
-  git diff <base>...HEAD -- docs/requirements.md
+  git diff <base>...HEAD -- docs/spec
 
 必读（按顺序）：
 1. 仓库根 AGENTS.md
-2. docs/requirements.md（含 §14 防再次漂移机制）
+2. docs/spec/01-requirements.md、docs/spec/06-ui.md 与 docs/spec/README.md（含维护原则）
 3. 变更条目单源指向的源码、locale 与测试
 
 核对：
-(a) 每条新增/修改条目的「验收」是否与单源符号及对应测试、运行期行为一致；
-(b) 单源是否仍命中真实符号，是否指向承载该行为的唯一位置；
-(c) 正文是否混入实现细节、行号、可变常量或 docs/spec 内容；
-(d) 待确认项是否与第 12 节台账一致。
+(a) 每条新增/修改的需求条目与其验收锚点（AC/TC/单测）是否与对应测试、运行期行为一致；
+(b) 单源是否仍命中真实符号，是否指向承载该行为的唯一位置（FR 条目看 `01-requirements.md`，界面与交互看 `06-ui.md`）；
+(c) 正文是否混入实现细节、行号或可变常量；历史编号只作锚点，不作行为依据；
+(d) 待确认项是否与 `11-open-questions.md`、`12-drift-ledger.md` 的台账一致。
 
 报告按条目 ID 列出「成立 / 不成立 / 不确定」与证据（文件:行号），只报可复现的偏差；篇幅 400 字以内。
 ```

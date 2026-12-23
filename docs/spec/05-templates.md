@@ -1,6 +1,6 @@
 # 05 模板规格
 
-> 状态：draft（实现阶段历史留档；行为口径以 `docs/requirements.md` 为准）
+> 状态：draft（实现阶段历史留档；行为口径以 `01-requirements.md` 与 `06-ui.md` 为准）
 > 最后更新：2026-12-23
 > 上游依赖：`01-requirements.md`、`03-data-model.md`
 

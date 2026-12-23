@@ -1,8 +1,8 @@
 # 11 未定项与假设台账
 
 > 状态：draft
-> 最后更新：2026-12-23（基线 `d2a3dae` 复核 I 台账；行为口径以 `docs/requirements.md` 为准）
-> 上游依赖：`00-overview.md`、`01-requirements.md`、`docs/requirements.md`（需求基准）
+> 最后更新：2026-12-23（基线 `d2a3dae` 复核 I 台账；行为口径以 `docs/spec/` 各篇为准）
+> 上游依赖：`00-overview.md`、`01-requirements.md`
 
 ## 1. 未定项
 

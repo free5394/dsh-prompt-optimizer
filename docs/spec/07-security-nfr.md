@@ -2,7 +2,7 @@
 
 > 状态：draft
 > 最后更新：2026-12-23
-> 上游依赖：`01-requirements.md`、`04-api.md`、`docs/requirements.md`（需求基准）
+> 上游依赖：`01-requirements.md`、`04-api.md`
 
 本文件定义安全边界、输入输出处理、隐私、许可隔离、错误边界、性能与日志规范，并给出与 NFR-01…14 的对应关系。
 
@@ -178,4 +178,4 @@
 | NFR-13 编辑内存     | §5 结果编辑行、§10 日志禁正文、§6            |
 | NFR-14 布局稳定     | §9 编辑交互行                                |
 
-> 编号口径：上表 NFR-01…NFR-14 是 `01-requirements.md` 时期的历史编号，仅作旧规格交叉索引；当前行为需求以 `docs/requirements.md` 的 `UR-NFR-*` 为准，两者语义不一致时以 `docs/requirements.md` 为准。
+> 编号口径：上表 NFR-01…NFR-14 是 `01-requirements.md` 时期的历史编号，仅作旧规格交叉索引；当前行为需求以 `docs/spec/`（`01-requirements.md` 与 `06-ui.md`）为准，两者语义不一致时以当前源码、运行期行为与测试为准。

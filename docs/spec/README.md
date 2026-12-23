@@ -3,17 +3,17 @@
 > 状态：维护中（当前实现参考·非权威）
 > 最后更新：2026-12-23
 > 事实基准：基线 commit `d2a3dae608912853e9e9eaeb7abb6d9ea1b772a2d11dba3edd03243e19d6fcd2`（短哈希 `d2a3dae`），复核日期 2026-12-23
-> 行为权威：`docs/requirements.md`（`UR-*` 条目）
+> 行为依据：本目录 `docs/spec/` 为唯一需求文档来源（`01-requirements.md` 及各篇实现参考）
 
 本目录是 `dsh-prompt-optimizer` 插件的规格与设计文档，遵循 SDD（Spec-Driven Development，规格驱动开发）。**产品已进入实现阶段：实现位于 `src/`、`test/`；本目录已按基线 `d2a3dae` 的当前源码、locale、运行期行为与测试完成一轮漂移收敛，定位为「当前实现参考」，不是行为权威。** 技术细节仅以伪代码、接口签名、数据结构描述、示例片段呈现，均标注「仅用于说明，不用于实现」。
 
 ## 1. 定位与权威关系
 
 - **当前实现参考**：本目录逐篇对照基线 `d2a3dae` 的当前源码、locale 与测试回写，用于查实现细节、接口字段、数据结构、界面稳定行为、验收锚点与历史决策。它与基线实现一致，但**不承担行为权威**。
-- **行为权威**：唯一权威是 [`docs/requirements.md`](../requirements.md)（`UR-*`）。其 §1.4 冲突处理原则：事实只认当前源码、运行期行为与测试；疑似实现问题按当前实现记录并标待确认，不按「应该是怎样」改写。
-- **冲突时怎么办**：先以 `docs/requirements.md` 与当前源码/测试判定事实，再回写本目录对应篇并登记到 [`12-drift-ledger.md`](12-drift-ledger.md)；不得引用本目录推翻 `docs/requirements.md`。
+- **行为依据**：本目录即唯一需求文档来源。事实只认当前源码、运行期行为与测试；疑似实现问题按当前实现记录并标待确认，不按「应该是怎样」改写。
+- **冲突时怎么办**：先以本目录规格与当前源码/测试判定事实，再回写本目录对应篇并登记到 [`12-drift-ledger.md`](12-drift-ledger.md)。
 - **`draft` 页眉的含义**：`draft` 表示「非权威、随源码演进」，不是「未完成」，本轮不改成 `approved`（`09-plan.md` §5 第 2 条已退役）。
-- **需求文档头的旧措辞**：`docs/requirements.md` 文档头的关系声明行由 `scripts/check-requirements.mjs` 锁定，仍写「`docs/spec/` 为已漂移的下游草稿，仅作历史留档、不作依据」。那是门禁要求的固定关系行措辞，不随本轮收敛改写；行为权威仍是 `docs/requirements.md`，本目录已收敛为当前实现参考。
+- **需求文档**：`docs/spec/` 是唯一需求文档来源；旧的独立需求文档与配套的需求门禁脚本已移除，条目需求以 `01-requirements.md` 的 FR/NFR 编号为准。
 - **已知缺口与待确认**：实现缺口登记在 `11-open-questions.md` §5（`I-xx`），未定项/假设登记在 `11-open-questions.md` §1–§2（`OQ-xx`），本轮收敛的漂移条目、待确认源码注释与负责人登记在 `12-drift-ledger.md`（`DR-*`）。三者均不静默删除未关闭项。
 
 ## 2. 文档清单
@@ -22,7 +22,7 @@
 | ---- | ---------------------------------------------- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | —    | [`README.md`](README.md)                       | 维护中·索引                      | 定位与权威关系、文档清单、阅读顺序、编号规则、覆盖矩阵、维护责任与触发矩阵、变更记录                                              |
 | 00   | [`00-overview.md`](00-overview.md)             | 当前实现参考                     | 目标、运行环境、范围、不做清单、术语表、与上游关系、关键假设、变更记录                                                            |
-| 01   | [`01-requirements.md`](01-requirements.md)     | 当前实现参考（FR 为历史编号）    | 用户故事、FR/NFR、优先级、待确认业务规则、与 `docs/requirements.md` 的对应、漂移收敛记录                                          |
+| 01   | [`01-requirements.md`](01-requirements.md)     | 当前实现参考（FR 为历史编号）    | 用户故事、FR/NFR、优先级、待确认业务规则、漂移收敛记录                                                                            |
 | 02   | [`02-flows.md`](02-flows.md)                   | 当前实现参考                     | 状态定义、主/自动开始/停止/继续优化/替换/关闭流程、TM-01..TM-31 状态迁移表、异常边界                                              |
 | 03   | [`03-data-model.md`](03-data-model.md)         | 当前实现参考                     | 配置项、客户端 CardState/PendingRun/DraftSnapshot、渲染视图模型、SSE 帧、错误码、数据契约                                         |
 | 04   | [`04-api.md`](04-api.md)                       | 当前实现参考                     | 通用约定、`/templates` `/optimize` `/reload` 路由、错误模型、工具契约、Config、包与宿主接口                                       |
@@ -40,7 +40,7 @@
 
 ## 3. 阅读顺序
 
-1. **先读 [`docs/requirements.md`](../requirements.md)**：行为权威。至少读 §1.4 冲突处理原则与 §14 防再次漂移机制。
+1. **先读 [`01-requirements.md`](01-requirements.md)**：本目录唯一的条目需求来源；事实冲突时以当前源码、运行期行为与测试为准。
 2. [`00-overview.md`](00-overview.md)：范围、术语表（区域头、优化组、版本条、`draftChanged` 等）与关键假设。
 3. [`06-ui.md`](06-ui.md)：客户端界面的稳定结构、交互不变量、文案表与样式约束；改 `src/client/**` 前必读。
 4. [`01-requirements.md`](01-requirements.md) → [`02-flows.md`](02-flows.md) → [`03-data-model.md`](03-data-model.md) → [`04-api.md`](04-api.md)：从 FR 条目到状态机、数据结构、HTTP/工具契约。
@@ -53,25 +53,25 @@
 
 ## 4. 编号规则
 
-| 前缀           | 含义                                       | 定义位置                                          | 规则与约束                                                                                      |
-| -------------- | ------------------------------------------ | ------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `US-xx`        | 用户故事                                   | `01-requirements.md` §1                           | 历史编号，只增不复用                                                                            |
-| `FR-xx`        | 功能需求（历史编号，live 43 条）           | `01-requirements.md` §2                           | 只增不复用、不重编号；`FR-34` 为已移除占位；现行行为以 `UR-*` 为准                              |
-| `NFR-xx`       | 非功能需求（历史编号 NFR-01…14）           | `01-requirements.md` §3、`07-security-nfr.md` §12 | 只作旧规格交叉索引；现行以 `docs/requirements.md` 的 `UR-NFR-*` 为准                            |
-| `S-xx`         | 场景/范围条目                              | `00-overview.md` §3                               | 与 `E_*` 错误码的映射由 `scripts/check-spec-errors.mjs` 校验                                    |
-| `D-xx`         | 决策与不做项                               | `00-overview.md` §3–§4                            | 历史编号，不复用                                                                                |
-| `AC-xx`        | 验收标准                                   | `08-acceptance.md` §1                             | 历史验收锚点，只增不复用；覆盖结论以 §6 为准                                                    |
-| `TC-xx`        | 测试用例                                   | `08-acceptance.md` §2                             | 历史测试锚点，只增不复用                                                                        |
-| `T-xx`         | 实施任务                                   | `09-plan.md` §2                                   | 历史任务锚点，不表示待办                                                                        |
-| `R-xx`         | 风险                                       | `09-plan.md` §4                                   | 历史风险锚点                                                                                    |
-| `TM-xx`        | 状态迁移（TM-01..TM-31）                   | `02-flows.md` §8                                  | 与 `src/shared/card.ts` 的相位/迁移由 `scripts/check-spec-card-transitions.mjs` 比对            |
-| `ADR-xxx`      | 架构决策记录                               | `10-adr.md`                                       | 编号一经分配不复用；决策理由不改写，偏差只写「实现注记」                                        |
-| `OQ-xx`        | 未定项/技术假设                            | `11-open-questions.md` §1–§2                      | 未定项与已定项都写明口径；关闭不改号                                                            |
-| `I-xx`         | 已知实现缺口（I-01…I-13）                  | `11-open-questions.md` §5                         | 定义只写本节，其它文档只引用编号；关闭用删除线保留记录，不删行                                  |
-| `E-xx`         | 异常与边界场景                             | `02-flows.md` §9                                  | 与 `E_*` 错误码区分：`E-xx` 是场景，`E_*` 是错误码                                              |
-| `E_*`          | 错误码（如 `E_ABORTED`、`E_MODEL_FAILED`） | `03-data-model.md` §5、`04-api.md` §6             | 与源码 `ERROR_CODES` 的码集合由 `scripts/check-spec-errors.mjs` 比对                            |
-| `DR-<文档>-NN` | 漂移台账条目（如 `DR-04-01`）              | `12-drift-ledger.md`                              | 本轮新增；状态取「已关闭」「待确认」「保留跟进」之一，编号不复用                                |
-| `UR-<域>-NN`   | 行为需求（权威）                           | `docs/requirements.md`                            | 不在 `docs/spec/` 定义；域取 ENTRY/OPEN/TPL/RUN/STOP/CLOSE/DIR/ITER/ORIG/RESULT/HIST/ERR/NFR/NG |
+| 前缀              | 含义                                       | 定义位置                                          | 规则与约束                                                                           |
+| ----------------- | ------------------------------------------ | ------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `US-xx`           | 用户故事                                   | `01-requirements.md` §1                           | 历史编号，只增不复用                                                                 |
+| `FR-xx`           | 功能需求（历史编号，live 43 条）           | `01-requirements.md` §2                           | 只增不复用、不重编号；`FR-34` 为已移除占位；现行行为以 `docs/spec/` 各篇为准         |
+| `NFR-xx`          | 非功能需求（历史编号 NFR-01…14）           | `01-requirements.md` §3、`07-security-nfr.md` §12 | 只作旧规格交叉索引；现行以 `docs/spec/` 各篇为准                                     |
+| `S-xx`            | 场景/范围条目                              | `00-overview.md` §3                               | 与 `E_*` 错误码的映射由 `scripts/check-spec-errors.mjs` 校验                         |
+| `D-xx`            | 决策与不做项                               | `00-overview.md` §3–§4                            | 历史编号，不复用                                                                     |
+| `AC-xx`           | 验收标准                                   | `08-acceptance.md` §1                             | 历史验收锚点，只增不复用；覆盖结论以 §6 为准                                         |
+| `TC-xx`           | 测试用例                                   | `08-acceptance.md` §2                             | 历史测试锚点，只增不复用                                                             |
+| `T-xx`            | 实施任务                                   | `09-plan.md` §2                                   | 历史任务锚点，不表示待办                                                             |
+| `R-xx`            | 风险                                       | `09-plan.md` §4                                   | 历史风险锚点                                                                         |
+| `TM-xx`           | 状态迁移（TM-01..TM-31）                   | `02-flows.md` §8                                  | 与 `src/shared/card.ts` 的相位/迁移由 `scripts/check-spec-card-transitions.mjs` 比对 |
+| `ADR-xxx`         | 架构决策记录                               | `10-adr.md`                                       | 编号一经分配不复用；决策理由不改写，偏差只写「实现注记」                             |
+| `OQ-xx`           | 未定项/技术假设                            | `11-open-questions.md` §1–§2                      | 未定项与已定项都写明口径；关闭不改号                                                 |
+| `I-xx`            | 已知实现缺口（I-01…I-13）                  | `11-open-questions.md` §5                         | 定义只写本节，其它文档只引用编号；关闭用删除线保留记录，不删行                       |
+| `E-xx`            | 异常与边界场景                             | `02-flows.md` §9                                  | 与 `E_*` 错误码区分：`E-xx` 是场景，`E_*` 是错误码                                   |
+| `E_*`             | 错误码（如 `E_ABORTED`、`E_MODEL_FAILED`） | `03-data-model.md` §5、`04-api.md` §6             | 与源码 `ERROR_CODES` 的码集合由 `scripts/check-spec-errors.mjs` 比对                 |
+| `DR-<文档>-NN`    | 漂移台账条目（如 `DR-04-01`）              | `12-drift-ledger.md`                              | 本轮新增；状态取「已关闭」「待确认」「保留跟进」之一，编号不复用                     |
+| `FR-xx`、`NFR-xx` | 条目需求（本目录即唯一来源）               | `01-requirements.md` §2、§3                       | 删除/收窄需在 §7 留痕；历史编号只增不复用                                            |
 
 ## 5. 覆盖矩阵（主题域 → 规格文档 → 事实源与自动化锚点）
 
@@ -90,7 +90,7 @@
 | 宿主接口、包清单、模型工具契约           | `04-api.md` §7、§9、§10；`00-overview.md` §2、§8                                      | `src/server/host.ts`、`src/server/tool.ts`、`src/server/tool-host.ts`、`package.json`、`cordis.patch.yml`                                                                                                   | `scripts/check-spec-host-deps.mjs`、`scripts/check-host-deps.mjs`、`scripts/check-peers.mjs`、`test/host-smoke-assert.test.ts`                         |
 | 界面样式、响应式、三区视觉不变量         | `06-ui.md` §5、§8、§12；`10-adr.md` ADR-013（含实现注记）                             | `src/client/styles.ts`、`src/client/card/Region.tsx`、`src/client/card-layout.ts`                                                                                                                           | `scripts/check-styles-spec.mjs`、`scripts/check-styles-indent.mjs`、`test/card-layout.test.ts`、`test/ui-probe-assert.test.ts`                         |
 | 验收与自动化覆盖绑定                     | `08-acceptance.md` §3、§6                                                             | `test/*.test.ts`                                                                                                                                                                                            | `pnpm run verify:full`（`verify` + `probe:quality`）                                                                                                   |
-| 漂移收敛、未关闭项与维护触发             | `12-drift-ledger.md`；本文件 §6                                                       | 基线 `d2a3dae` 的源码、locale、测试                                                                                                                                                                         | `pnpm run lint` 中的 `scripts/check-spec-*.mjs` 系列与 `scripts/check-requirements.mjs`                                                                |
+| 漂移收敛、未关闭项与维护触发             | `12-drift-ledger.md`；本文件 §6                                                       | 基线 `d2a3dae` 的源码、locale、测试                                                                                                                                                                         | `pnpm run lint` 中的 `scripts/check-spec-*.mjs` 系列                                                                                                   |
 
 ## 6. 维护责任与触发矩阵
 
@@ -103,12 +103,12 @@
 | 文案键增删改、双语值                       | `06-ui.md` §7 文案表；`locale/zh.json`、`locale/en.json`；`12-drift-ledger.md`                                                          | `scripts/check-locale-keys.mjs`、`test/locale.test.ts`、`scripts/check-styles-indent.mjs`                                            | 变更作者回写                                                      |
 | 样式类名、尺寸、锚点、响应式断点           | `06-ui.md` §5、§8、§12；`10-adr.md` 对应 ADR 的实现注记                                                                                 | `scripts/check-styles-spec.mjs`、`scripts/check-probe-selectors.mjs`、`pnpm run verify:ui`（涉及 `src/client/**` 时）                | 变更作者回写；UI 探针证据同步                                     |
 | 宿主接口、peer 依赖、包清单                | `04-api.md` §9–§10；`00-overview.md` §2；`07-security-nfr.md` 相关条目                                                                  | `scripts/check-spec-host-deps.mjs`、`scripts/check-host-deps.mjs`、`scripts/check-peers.mjs`                                         | 变更作者回写                                                      |
-| 需求条目（`docs/requirements.md`）变化     | 先改权威需求；再同步本目录受影响篇与 `12-drift-ledger.md`；未定/缺口同步 `11-open-questions.md`                                         | `scripts/check-requirements.mjs`、`pnpm run verify:full`                                                                             | 需求所有者定口径；文档整合者回写规格                              |
+| 需求条目变化                               | 先改本目录对应篇；再同步受影响篇与 `12-drift-ledger.md`；未定/缺口同步 `11-open-questions.md`                                           | `pnpm run verify:full`                                                                                                               | 需求所有者定口径；文档整合者回写规格                              |
 | 发现实现缺口、文案与行为不符、源码陈旧注释 | 不改源码；在 `11-open-questions.md` §5 增/改 `I-xx`；在 `12-drift-ledger.md` 记「待确认」并写负责人与影响                               | `pnpm run lint`（`check-spec-paths` 等）；缺口修复后同一变更关闭条目                                                                 | 发现者登记；后续实现任务修复                                      |
 | 规格结构、索引、台账、跨文档一致性         | 本文件；`12-drift-ledger.md`；必要时跨文档小修                                                                                          | `pnpm run format:md -- <files>`、`pnpm run verify:full`                                                                              | 文档整合者（docs-integrator）维护索引与台账；captain/独立评审复核 |
 | 合并/发布前                                | 全部受影响文档                                                                                                                          | `pnpm run format:all` 后 `pnpm run verify:full`                                                                                      | 变更作者；CI `quality` job                                        |
 
-**维护原则**（与 `docs/requirements.md` §14 M1–M8 对齐）：
+**维护原则**：
 
 - 单一事实来源：行为只认源码、运行期与测试；规格只做实现参考。
 - 稳定 ID：只增不复用、不重编号；删除只在变更记录写「xxx 移除」。
@@ -123,7 +123,7 @@
 - 引用仓库路径用反引号包裹，且必须真实存在（`scripts/check-spec-paths.mjs` 校验 `docs/spec/*.md` 中的 `src/`、`test/`、`scripts/` 路径；带 `:行号` 后缀会被剥离后校验）。
 - Markdown 表格必须有数据行、不得被空行截断（`scripts/check-spec-tables.mjs`）；表格单元格内的竖线需转义或改写。
 - 历史编号（FR/NFR/AC/TC/T/R）只作锚点；历史论证不改写，与当前实现的偏差写「实现注记」。
-- 现行行为需求只写 `docs/requirements.md`（`UR-*`）；`docs/spec/` 不新造 `UR-*`，不引用 `docs/spec/` 作为行为依据。
+- 现行行为需求只写 `docs/spec/`（`01-requirements.md` 及各篇实现参考）；需求来源不再散落他处。
 - 规格 Markdown 只由 `pnpm run format:md` 排版（Prettier 忽略文档）；改完先格式化再跑门禁。
 - 新增未定项/缺口/漂移条目分别登记 `OQ-xx` / `I-xx` / `DR-<文档>-NN`，并写明负责人、影响文档与关闭条件。
 
