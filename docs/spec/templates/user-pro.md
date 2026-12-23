@@ -1,6 +1,6 @@
 # user-pro 专业优化
 
-> 状态：draft
+> 状态：draft（历史留档；正文与 `src/server/builtin-templates.ts` 逐字同步，由 `test/templates-sync.test.ts` 校验）
 > 模板 id：`user-pro`
 > mode：`user`
 > 变量：`originalPrompt`、`direction`

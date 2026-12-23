@@ -1,6 +1,6 @@
 # iterate-general 通用迭代
 
-> 状态：draft
+> 状态：draft（历史留档；正文与 `src/server/builtin-templates.ts` 逐字同步，由 `test/templates-sync.test.ts` 校验）
 > 模板 id：`iterate-general`
 > mode：`iterate`
 > 变量：`lastOptimizedPrompt`、`iterateInput`、`direction`

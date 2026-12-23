@@ -1,6 +1,6 @@
 # system-format 通用优化（带输出格式要求）
 
-> 状态：draft
+> 状态：draft（历史留档；正文与 `src/server/builtin-templates.ts` 逐字同步，由 `test/templates-sync.test.ts` 校验）
 > 模板 id：`system-format`
 > mode：`system`
 > 变量：`originalPrompt`、`direction`

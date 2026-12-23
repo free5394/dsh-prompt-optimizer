@@ -1,10 +1,10 @@
 # 09 实施计划
 
-> 状态：draft
-> 最后更新：2026-12-20
+> 状态：历史实施计划（M0–M7 已执行；仅作任务、里程碑与风险的历史追溯，不再作为启动闸门或行为依据；行为口径以 `docs/requirements.md` 为准）
+> 最后更新：2026-12-23
 > 上游依赖：`04-api.md`、`05-templates.md`、`06-ui.md`、`07-security-nfr.md`、`08-acceptance.md`
 
-本文件把规格拆成可执行任务，给出里程碑、依赖、预估、风险与编码启动条件。编码已在 `src/` 落地；本文件用于任务与里程碑追溯，不再作为启动闸门。
+本文件把当时的规格拆成可执行任务，给出里程碑、依赖、预估、风险与编码启动条件。编码已在 `src/` 落地；本文件自此冻结为**历史计划**：任务编号（T-xx）、里程碑（M0–M7）与风险编号（R-xx）继续作为评审与漂移台账的引用锚点，但不再作为启动闸门、完成度证明或当前行为规格；当前行为以 `docs/requirements.md` 与基线源码为准。
 
 ## 1. 里程碑总表
 
@@ -52,16 +52,16 @@
 
 ### M3 服务端
 
-| 编号 | 任务                                                                                                                                               | 依赖             | 产出                                                            | 预估 |
-| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- | --------------------------------------------------------------- | ---- |
-| T-13 | 路由注册与鉴权：三条对外业务路由 + 两条只读探针路由（`webServer.register` × 5，全部 `kind:'exact'`、`auth:'required'`，鉴权交宿主 WebServer 准入） | T-05             | `src/server/routes.ts`                                          | 0.5  |
-| T-14 | `GET /templates`：返回 `TemplateSummary[]` + `errors[]`                                                                                            | T-13、T-11       | 路由实现                                                        | 0.25 |
-| T-15 | `POST /reload`：幂等重扫                                                                                                                           | T-13、T-11       | 路由实现                                                        | 0.25 |
-| T-16 | 模型解析：始终使用 `agentDefaultModel.currentSelection()`；缺失时抛 `E_NO_MODEL`                                                                   | T-05             | `src/server/pipeline.ts`                                        | 0.25 |
-| T-17 | SSE 编码器：四类事件、keep-alive、`res.on('close')` abort、帧大小限制                                                                              | T-13             | `src/server/routes.ts`（编码器）+ `src/shared/sse.ts`（解析器） | 0.5  |
-| T-18 | `POST /optimize` 主流程：校验 → 模板 → 模型 → 流式转发 → 聚合                                                                                      | T-14、T-16、T-17 | 路由实现                                                        | 0.5  |
-| T-19 | 错误映射：7 个错误码（六类用户可见 + `E_ABORTED`），HTTP 状态与文案                                                                                | T-18             | `src/shared/errors.ts`                                          | 0.25 |
-| T-20 | 接口测试：mock `ctx.llm.stream`，覆盖正常/超长/无模型/中止                                                                                         | T-18、T-19       | `test/routes.test.ts`                                           | 0.5  |
+| 编号 | 任务                                                                                                                                               | 依赖             | 产出                                                                | 预估 |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- | ------------------------------------------------------------------- | ---- |
+| T-13 | 路由注册与鉴权：三条对外业务路由 + 两条只读探针路由（`webServer.register` × 5，全部 `kind:'exact'`、`auth:'required'`，鉴权交宿主 WebServer 准入） | T-05             | `src/server/routes.ts`                                              | 0.5  |
+| T-14 | `GET /templates`：返回 `TemplateSummary[]` + `errors[]`                                                                                            | T-13、T-11       | 路由实现                                                            | 0.25 |
+| T-15 | `POST /reload`：幂等重扫                                                                                                                           | T-13、T-11       | 路由实现                                                            | 0.25 |
+| T-16 | 模型解析：始终使用 `agentDefaultModel.currentSelection()`；缺失时抛 `E_NO_MODEL`                                                                   | T-05             | `src/server/pipeline.ts`                                            | 0.25 |
+| T-17 | SSE 编码器：四类事件、keep-alive、`res.on('close')` abort、帧大小限制                                                                              | T-13             | `src/server/sse-writer.ts`（编码器）+ `src/shared/sse.ts`（解析器） | 0.5  |
+| T-18 | `POST /optimize` 主流程：校验 → 模板 → 模型 → 流式转发 → 聚合                                                                                      | T-14、T-16、T-17 | 路由实现                                                            | 0.5  |
+| T-19 | 错误映射：7 个错误码（六类用户可见 + `E_ABORTED`），HTTP 状态与文案                                                                                | T-18             | `src/shared/errors.ts`                                              | 0.25 |
+| T-20 | 接口测试：mock `ctx.llm.stream`，覆盖正常/超长/无模型/中止                                                                                         | T-18、T-19       | `test/routes.test.ts`                                               | 0.5  |
 
 ### M4 工具
 
@@ -73,7 +73,7 @@
 
 ### M5 客户端
 
-> 实现落位说明：状态机（含优化组、版本链、继续优化、历史恢复）并入 `src/shared/card.ts`；自动开始与卡片界面（模板选择、原始提示词折叠、结果编辑、上下对照、版本条、继续优化设置界面、历史优化区、三区固定布局）并入 `src/client/Card.tsx`；组件级错误边界在 `src/client/ErrorBoundary.tsx`；i18n 在 `src/client/locale.ts`；SSE 解析在 `src/shared/sse.ts`。T-28/T-43/T-44 的产出未单独拆文件、内联在 `src/client/Card.tsx`；T-34 的 ErrorBoundary 已建，非流式回退在 `src/client/api.ts` 按 content-type 判断，自动重试未做（失败只标 `retryable`，界面没有「重试」按钮，由用户自行再次点「优化」）。
+> 实现落位说明：状态机（含优化组、版本链、继续优化、历史恢复）并入 `src/shared/card.ts`。表内「产出」列保留立项时的规划落位，实际文件拆分以本段为准（2026-12-23 按基线源码核对）：自动开始与请求生命周期（T-28）在 `src/client/card/use-card-run.ts`；继续优化模态框（T-43）在 `src/client/card/IterateModal.tsx`；历史优化区（T-44）在 `src/client/card/HistoryRegion.tsx`；优化区与原始提示词分别在 `src/client/card/OptRegion.tsx`、`src/client/card/OriginalBlock.tsx`；版本条在 `src/client/card/VersionChips.tsx`；区域头在 `src/client/card/Region.tsx`；视图派生在 `src/client/card/card-view.ts`；焦点管理在 `src/client/card/focus.ts`；剪贴板在 `src/client/card/clipboard.ts`；回显在 `src/client/card/use-flash.ts`；`src/client/Card.tsx` 只做容器组装。T-17 的 SSE 编码器已拆为 `src/server/sse-writer.ts`（解析器仍在 `src/shared/sse.ts`）。组件级错误边界在 `src/client/ErrorBoundary.tsx`；i18n 在 `src/client/locale.ts`；T-34 的 ErrorBoundary 已建，非流式回退在 `src/client/api.ts` 按 content-type 判断，自动重试未做（失败只标 `retryable`，界面没有「重试」按钮，由用户自行再次点「优化」）。
 
 | 编号 | 任务                                                                                                                              | 依赖                 | 产出                                                                       | 预估 |
 | ---- | --------------------------------------------------------------------------------------------------------------------------------- | -------------------- | -------------------------------------------------------------------------- | ---- |
@@ -81,7 +81,7 @@
 | T-25 | 入口按钮：图标、`aria-label`、Tooltip、`phase !== 'plain'` 禁用                                                                   | T-24                 | `src/client/EntryButton.tsx`                                               | 0.25 |
 | T-26 | 卡片容器：portal、定位、遮罩、焦点管理                                                                                            | T-25                 | `src/client/Card.tsx`                                                      | 0.5  |
 | T-27 | 状态机：6 相位迁移、`draftRev` 快照、优化组/版本链/`pendingRun` 不变量、清理副作用                                                | T-26                 | `src/shared/card.ts`                                                       | 0.75 |
-| T-28 | 自动开始：模板列表就绪后自动发起一次、一次性标记（原倒计时已移除）                                                                | T-27                 | `src/client/Card.tsx`（自动开始内联）                                      | 0.25 |
+| T-28 | 自动开始：模板列表就绪后自动发起一次、一次性标记（原倒计时已移除）                                                                | T-27                 | `src/client/card/use-card-run.ts`（自动开始）                              | 0.25 |
 | T-29 | SSE 客户端：`fetch` + `ReadableStream` 解析、AbortController                                                                      | T-27                 | `src/shared/sse.ts`、`src/client/api.ts`                                   | 0.5  |
 | T-30 | 上下结果区（原文只读可折叠默认折叠 + 当前显示版本可编辑）+ 版本条（始终显示）+ 右下角动作行 + 复制                                | T-29                 | `src/client/Card.tsx`                                                      | 0.75 |
 | T-31 | 替换：`setDraft`、`draftRev` 校验、已替换回显                                                                                     | T-30                 | `src/client/Card.tsx`                                                      | 0.25 |
@@ -90,8 +90,8 @@
 | T-34 | 错误边界与降级：组件级 ErrorBoundary、非流式回退（按 content-type 判定，无自动重试）                                              | T-29                 | `src/client/ErrorBoundary.tsx`                                             | 0.25 |
 | T-35 | 客户端测试：状态机、自动开始、SSE 解析、替换确认、版本/历史/继续优化                                                              | T-27–T-31、T-42–T-44 | `test/card.test.ts`、`test/card-render.test.ts`、`test/client-api.test.ts` | 1    |
 | T-42 | 优化组与版本链：新建组、组内追加版本、版本切换、关闭清理                                                                          | T-27                 | `src/shared/card.ts`                                                       | 0.5  |
-| T-43 | 继续优化设置界面：portal、基准版本（不提供只读预览）、方向校验、单项迭代模板下拉、底部仅【提交】、【提交】与标题旁 X 的焦点与键盘 | T-26、T-42           | `src/client/Card.tsx`（继续优化模态框内联）                                | 0.5  |
-| T-44 | 历史优化区：默认折叠、时间倒序、历史组结果只读+右下角复制/替换+右侧恢复为当前（无继续优化）、当前组换入历史                       | T-42                 | `src/client/Card.tsx`（历史区内联）                                        | 0.5  |
+| T-43 | 继续优化设置界面：portal、基准版本（不提供只读预览）、方向校验、单项迭代模板下拉、底部仅【提交】、【提交】与标题旁 X 的焦点与键盘 | T-26、T-42           | `src/client/card/IterateModal.tsx`                                         | 0.5  |
+| T-44 | 历史优化区：默认折叠、时间倒序、历史组结果只读+右下角复制/替换+右侧恢复为当前（无继续优化）、当前组换入历史                       | T-42                 | `src/client/card/HistoryRegion.tsx`                                        | 0.5  |
 | T-45 | 补充测试：继续优化、版本切换、历史恢复/只读、结果就地编辑、空输入 toast、DONE 控件只影响下次                                      | T-42–T-44            | `test/card.test.ts`                                                        | 0.5  |
 
 ### M6 集成验收
@@ -120,60 +120,60 @@ T-01 → T-02 → T-04 → T-05 → T-08 → T-10 → T-11 → T-13 → T-17 →
 
 ## 4. 风险登记
 
-| 编号 | 风险                                                     | 概率 | 影响            | 应对                                                                                                                            |
-| ---- | -------------------------------------------------------- | ---- | --------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| R-01 | TypeScript 7 无法声明发射或包不可得                      | 低   | 构建失败        | 按 T-02 三级回退（7 → 6.0.3 兼容包 → 5）；源码与 tsconfig 不变；7.0.2 已实测发射 24 个 `.d.ts` 且与 5.9.3 逐字节相同（ADR-009） |
-| R-02 | 沙箱 ACL 阻止 `git`/`pnpm` 写盘                          | 高   | 无法提交/安装   | 全程使用 `danger-full-access`；失败时改用宿主终端执行                                                                           |
-| R-03 | `webServer.register` 的 exact 路由行为与文档不符         | 中   | 路由 404        | T-03 阶段先做 spike；必要时改用前缀路由 + 自行匹配                                                                              |
-| R-04 | `conversation.input.left` 的 `inputActions` 未按预期注入 | 中   | 无法读草稿/替换 | 退化为「粘贴输入 + 只复制」，登记 OQ-04                                                                                         |
-| R-05 | `setDraft` 清空引用 chip 引发用户不满                    | 中   | 体验问题        | 替换前在确认框说明；必要时只保留复制                                                                                            |
-| R-06 | SSE 被反向代理缓冲                                       | 低   | 流式变一次性    | 设置 `X-Accel-Buffering: no`；本期不实现「失败自动退 `stream=false`」（见 `07-security-nfr.md` §8）                             |
-| R-07 | 工具 JSON Schema 与宿主校验器不兼容                      | 中   | 工具不可用      | 参照 `defineTool` 样例类型；T-03 阶段验证                                                                                       |
-| R-08 | 体积超 200 KB                                            | 低   | 不满足 NFR-10   | 零依赖 + tree-shaking；图标内联；按需引入                                                                                       |
-| R-09 | 模型首字延迟波动大                                       | 中   | NFR-02 不达标   | 记录实测值；在文档说明为环境相关指标                                                                                            |
-| R-10 | 模板正文与上游 AGPL 雷同                                 | 低   | 许可风险        | 合入前相似度抽查；连续 20 字雷同即重写                                                                                          |
+| 编号 | 风险                                                     | 概率 | 影响            | 应对                                                                                                                                                                |
+| ---- | -------------------------------------------------------- | ---- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R-01 | TypeScript 7 无法声明发射或包不可得                      | 低   | 构建失败        | 按 T-02 三级回退（7 → 6.0.3 兼容包 → 5）；源码与 tsconfig 不变；7.0.2 已实测发射 24 个 `.d.ts` 且与 5.9.3 逐字节相同（ADR-009）                                     |
+| R-02 | 沙箱 ACL 阻止 `git`/`pnpm` 写盘                          | 高   | 无法提交/安装   | 全程使用 `danger-full-access`；失败时改用宿主终端执行                                                                                                               |
+| R-03 | `webServer.register` 的 exact 路由行为与文档不符         | 中   | 路由 404        | T-03 阶段先做 spike；必要时改用前缀路由 + 自行匹配                                                                                                                  |
+| R-04 | `conversation.input.left` 的 `inputActions` 未按预期注入 | 中   | 无法读草稿/替换 | 退化为「粘贴输入 + 只复制」，登记 OQ-04                                                                                                                             |
+| R-05 | `setDraft` 清空引用 chip 引发用户不满                    | 中   | 体验问题        | 仅在草稿已变化（`draftChanged`：两侧修订号均为数字时比修订号，否则按归一文本比较）时弹确认；chip 丢失不额外提示，OQ-08 已接受该行为；若反馈不可接受改为只插入不替换 |
+| R-06 | SSE 被反向代理缓冲                                       | 低   | 流式变一次性    | 设置 `X-Accel-Buffering: no`；本期不实现「失败自动退 `stream=false`」（见 `07-security-nfr.md` §8）                                                                 |
+| R-07 | 工具 JSON Schema 与宿主校验器不兼容                      | 中   | 工具不可用      | 参照 `defineTool` 样例类型；T-03 阶段验证                                                                                                                           |
+| R-08 | 体积超 200 KB                                            | 低   | 不满足 NFR-10   | 零依赖 + tree-shaking；图标内联；按需引入                                                                                                                           |
+| R-09 | 模型首字延迟波动大                                       | 中   | NFR-02 不达标   | 记录实测值；在文档说明为环境相关指标                                                                                                                                |
+| R-10 | 模板正文与上游 AGPL 雷同                                 | 低   | 许可风险        | 合入前相似度抽查；连续 20 字雷同即重写                                                                                                                              |
 
 ## 5. 编码启动条件
 
-以下条件为进入编码阶段的历史闸门，编码已落地，保留用于追溯。除第 2 条外均已满足：
+以下条件为进入编码阶段的历史闸门，编码已落地并完成，全部条目已随实现退役，保留仅用于追溯：
 
 1. 用户明确下达「开始编写代码」或等价指令。
-2. `docs/spec/` 全部文档状态由 `draft` 改为 `approved`（用户逐份确认或一次性确认）——**尚未满足**：`docs/spec/` 下 13 份规格与 `templates/` 下 7 份模板的页眉状态当前仍为 `draft`。
+2. ~~`docs/spec/` 全部文档状态由 `draft` 改为 `approved`~~ —— **已退役**：`docs/spec/` 现定位为当前实现参考（非权威，以 `draft` 页眉标示；事实基准为基线 `d2a3dae` 源码），不再要求改为 `approved`，也不作为启动或发布闸门；行为依据仍由 `docs/requirements.md` 承担。
 3. `11-open-questions.md` 中 OQ-02、OQ-03、OQ-04 已完成运行时 spike 验证，结论写入文档。
 4. 沙箱权限方案确定（T-01 完成）。
 5. TypeScript 7 可用性确认（T-02 已完成，结论见 ADR-009），或用户同意回退 TypeScript 5。
 6. 7 个模板正文通过人工审阅（中英对照、无 AGPL 雷同）。
 
-以上条件除第 2 条外均已满足；后续变更按 §7 分支与提交纪律执行。
+上述历史闸门均已关闭（第 2 条按退役处理）。后续变更按仓库 `CONTRIBUTING.md` 的分支、门禁与评审纪律执行，不再回看本节。
 
 ## 6. 完成定义（DoD）
 
 一个任务视为完成需同时满足：
 
-- 代码通过 `pnpm run typecheck` 与 `pnpm run lint`（若配置）。
-- 新增/修改逻辑有对应单测，`pnpm test` 全绿。
+- 代码通过 `pnpm run verify:full`（等价于 CI：`verify` 全部步骤 + 门禁自检；单独改一个模块先跑 `pnpm run test:one <文件>`，改完一批先 `pnpm run format:all`）。
+- 新增/修改逻辑有对应单测（`test/*.test.ts`），全量 `pnpm run test:dot` 全绿。
 - 涉及界面的任务在真实宿主中手工验证一次。
 - 不引入第三方运行时依赖。
 - 更新对应文档（如接口变更同步 `04-api.md`）。
-- 变更以 Conventional Commits 提交，一个任务一个提交或一个主题一个提交。
+- 变更以 Conventional Commits 提交，一个任务一个提交或一个主题一个提交；子代理与自动化改动推 `dsh-*` / `feat/*` 分支并开 PR，不直推 `main`。
 
-版本发布 DoD：
+版本发布 DoD（历史口径：P0/P1 分级沿用旧 `01-requirements.md`，现行需求不再带该分级，见 `docs/requirements.md`）：
 
 - `08-acceptance.md` 中全部 P0 用例通过，P1 用例通过或登记已知偏差。
 - `dist/` ≤ 200 KB，`pnpm pack` 内容符合 `files` 白名单。
 - `README.md` 含安装、配置、模板编写、卸载说明。
 - `CHANGELOG.md` 记录首版变更。
 
-> 发布产物尚未落地：根 `README.md` 目前只有 8 行、无上述章节，`CHANGELOG.md` 与发布清单也不存在。产出这些文件超出 `docs/spec/` 范围，需另行授权。
+> 发布产物尚未落地（2026-12-23 在基线 `d2a3dae` 复核仍成立）：根 `README.md` 只有 8 行、无上述章节，`CHANGELOG.md` 与发布清单也不存在。产出这些文件超出 `docs/spec/` 范围，需另行授权。
 
 ## 7. 版本与分支
 
-| 项     | 规则                                                                       |
-| ------ | -------------------------------------------------------------------------- |
-| 版本号 | 首版 `0.1.0`；规格变更不改版本，行为变更升 minor                           |
-| 分支   | 在 `dsh-*` / `feat/<主题>` 分支开发，经 PR 合入 `main`，由人工 squash 合并 |
-| 提交   | Conventional Commits；中文 summary；不 push、不改历史                      |
-| 发布   | 首版只支持本地 `plugin_manager install_bundle`；市场发布另行准备           |
+| 项     | 规则                                                                                                   |
+| ------ | ------------------------------------------------------------------------------------------------------ |
+| 版本号 | 首版 `0.1.0`；规格变更不改版本，行为变更升 minor                                                       |
+| 分支   | 在 `dsh-*` / `feat/<主题>` 分支开发，经 PR 合入 `main`，由人工 squash 合并                             |
+| 提交   | Conventional Commits；中文 summary；不直推 `main`、不改写已共享历史；推 `dsh-*` / `feat/*` 分支并开 PR |
+| 发布   | 首版只支持本地 `plugin_manager install_bundle`；市场发布另行准备                                       |
 
 ## 8. 与其他文档的关系
 
