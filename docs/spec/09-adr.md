@@ -1,10 +1,10 @@
 # 09 架构决策记录（ADR）
 
 > 状态：draft（历史留档；ADR 是决策时的理由记录，正文不改写历史论证，只更新状态、取代关系与实现偏差）
-> 最后更新：2026-12-23
+> 最后更新：2026-12-24
 > 上游依赖：`00-overview.md`、`02-flows.md`
 
-编号一经分配不再复用。`00-overview.md` 中引用到的 ADR-002（斜杠命令）与 ADR-004（模板自写）在本文件落点。
+编号一经分配不再复用。`00-overview.md` 中引用到的 ADR-002（斜杠命令）与 ADR-004（模板自写）在本文件落点。OQ-xx 为已删开放问题台账编号，仅作历史溯源。
 
 **实现偏差注记（2026-12-23 基线 `d2a3dae` 复核）**：ADR-001…013 的决策理由保持原样；与当前实现或当前需求不一致之处只在各条末尾以「实现注记」标出，不回改历史论证。当前行为以 `docs/spec/` 与源码为准。
 
@@ -50,9 +50,9 @@
 - **后果**：
   - 正面：对话流零污染；流式体验好；不进模型上下文。
   - 负面：需处理 SSE 心跳、连接清理；鉴权依赖宿主 WebServer 的 `auth: 'required'` 准入（2026-12-19 修订：插件自检原调的 `connection.requestRejection` 已被宿主 0.3.0-rc.4 移除，改为路由显式声明 `auth: 'required'`，由宿主在进入 handler 前完成准入）。
-- **后续**：两条探针路由是后期为自动化验收加入的（`07-security-nfr.md` §2、§8 已同步），未单独裁决；方法限制为探针只接受 `GET`，对外路由按各自语义接受 `GET`/`POST`。
+- **后续**：两条探针路由是后期为自动化验收加入的（`07-security-nfr.md` §2 已同步），未单独裁决；方法限制为探针只接受 `GET`，对外路由按各自语义接受 `GET`/`POST`。
 - **备选方案**：`agent.inject` / `followup` / `steer` 注入 UI —— 都会进入模型上下文，否决；命令通道 —— 见 ADR-002，否决。
-- **实现注记（2026-12-23）**：ADR-003 的 5 条 exact 路由与 `auth: 'required'` 在 `src/server/routes.ts` 保持；探针路由仍只接受 GET。
+- **实现注记（2026-12-23）**：ADR-003 的 5 条 exact 路由与 `auth: 'required'` 在 `src/index.ts` 注册、handler 在 `src/server/routes.ts`；探针路由仍只接受 GET。
 
 ---
 
@@ -136,7 +136,7 @@
   - 保留「重新生成」按钮 —— 与「优化即新建组」语义重复，且会诱导用户以为只是重跑当前组，否决。
   - 版本树/分支合并 —— 交互与实现复杂度高，当前需求无分支场景，否决。
   - 历史持久化到磁盘 —— 引入草稿/结果明文落盘风险，违反 NFR-09，否决。
-  - 版本号全局唯一 —— 与「组内 V1..VN」语义冲突，且单版本时无意义，否决；改为组内版本数 ≥ 2 才显示。**（已取代：实现改为版本条始终显示，单版本也显示 `v1`，见 `06-ui.md` §7.1 与 `08-acceptance.md` AC-44）**
+  - 版本号全局唯一 —— 与「组内 V1..VN」语义冲突，且单版本时无意义，否决；改为组内版本数 ≥ 2 才显示。**（已取代：实现改为版本条始终显示，单版本也显示 `v1`，见 `06-ui.md` §4/§5 版本条 + `08-acceptance.md` AC-44）**
 - **实现注记（2026-12-23）**：①「本组：模板 A」回显已随 R-08 移除（`06-ui.md` 当前口径为准）；②版本条始终显示已生效；③历史组不提供「继续优化」、恢复为当前后可编辑与实现一致；④优化区仍渲染「当前优化组 N」标题行（`data-dsh-po-opt-head` / `data-dsh-po-opt-gname`，文案键 `result.currentGroup`）与内联版本条，仅模板/方向参数回显与元信息行（`data-dsh-po-group-meta` 锚点）已退役；⑤历史区开合状态为卡片组件本地状态：首次打开默认折叠，换相位与再次优化都不重置，仅重开卡片回到默认，「点击即自动折叠」不再成立（`01-requirements.md` 历史区口径，`src/client/Card.tsx:95-98`）。
 
 ---
@@ -243,7 +243,7 @@
   - **meta 槽位三区对齐**：三区 meta 均渲染 `.dsh-po-region-meta`（12 px / tertiary）并带共用锚点 `data-dsh-po-region-meta`；原始区放字数、历史区放组数（`history.title` 拆为 `history.titlePrefix` + `history.countLabel`；`history.title` 退役后暂留词典与 §7 表，登记在 `scripts/locale-retired.json` 豁免死键检查）、优化区留空占位。
   - **正文收敛到 `.dsh-po-textbox`**：三区只读正文统一为无衬线文档式容器（`var(--dsw-font-family)`、12.5 px、`line-height: 1.7`、0.5 px 发丝描边、layer-1 底、圆角 8、内边距 11 px 12 px、`margin-top: 6px`、`white-space: pre-wrap` + `overflow-wrap: anywhere`）；原 `.dsh-po-preview` / `.dsh-po-preview--original` 删除。
   - **保留一处例外**：只有优化区结果只读框叠加 `.dsh-po-doc-md` 取 `min-height: 160px`（§4/§12 的既有口径）；原始区与历史区正文不设最小高。
-  - **探针升级为逐字段互等硬断言**：`readRegionLayout` 采 `headers`（13 项）与 `bodies`（17 项），三区逐字段相等，任一不等即判探针失败；`min-height` 单列判定（仅结果框 160 px）。
+  - **探针升级为逐字段互等硬断言**：`readRegionLayout` 采 `headers`（14 项）与 `bodies`（18 项），三区逐字段相等，任一不等即判探针失败；`min-height` 单列判定（仅结果框 160 px）。
 - **后果**：
   - 正面：三区区域头与正文只有一份结构与一套几何，改一处即三区同步；伪元素箭头与重复样式规则一并删除（CSS 声明从 458 条降到 447 条）；互等断言补上「三区一起漂」的检测盲区。
   - 负面：原始区与历史区正文从等宽 13 px 改为无衬线 12.5 px，长代码块/缩进文本的等宽对齐不再保留；`.dsh-po-doc-md` 只剩一条 `min-height`，类名与职责不再一一对应（保留类名以免改动既有探针与规格锚点）；优化区不再有 `border-top`，三区之间只靠区域头与间距区分。
@@ -254,4 +254,5 @@
   - 给原始区/历史区正文也加 `min-height: 160px` 换取字面上的「完全一致」—— 折叠面板会被凭空撑高，违背 §4/§12 把最小高写给结果框的既有口径，否决。
   - 删除历史区每组外框 `.dsh-po-history`（边框 + 圆角 + hover 底）—— 历史列表天然是多项列表，外框承担分组语义，拆掉会动到恢复按钮布局与列表间距，超出仅调样式与布局的范围，否决。
 - **实现注记（2026-12-23）**：优化区复用 `RegionHead` 时传 `disclosure={false}`，不再渲染箭头节点（meta 仍为空占位节点）；「箭头改为真实 span」仅适用于原始区与历史区。三区互等断言以 `scripts/ui-probe-assert.ts` 现状为准。
+- **实现注记（2026-12-24）**：`min-height: 160px` 例外与 `.dsh-po-doc-md` 已随后续统一实现移除——三区正文均不设 min-height，`.dsh-po-doc-md` 已删除，探针不再单列 160 px 判定。
 - **关联**：修改计划 `docs/development/plans/20261220-235400-000-plan-三区样式统一.md`；实现见 `src/client/card/Region.tsx`（`RegionHead`）、`src/client/styles.ts`（`.dsh-po-textbox`）、`scripts/ui-probe-assert.ts`（`assertRegionsEqual` / `assertBodiesEqual`）。

@@ -285,19 +285,28 @@ export function Card(props: CardProps) {
     node.scrollTop = node.scrollHeight
   }, [state.phase, state.streamBuffer])
 
+  // 派生一律走 card-view 的纯函数：相位、组号、历史、结果区文本与回显都从那里来，
+  // 本组件只负责把用户动作翻译成 reducer 事件（06 §4/§7/§14）。
+  const view: CardViewModel = viewOf(state, {
+    iterateDirection,
+    historySelection,
+    now: clock,
+  })
+
   /**
-   * 结果区键盘：焦点在结果区且没有选中文本时，Ctrl/Cmd+C 复制当前选中版本
-   * （06 §6）。有选区时不拦截，让浏览器复制用户实际选中的片段。
+   * 结果区键盘：焦点在结果区且没有选中文本时，Ctrl/Cmd+C 复制当前显示版本全文
+   * （06 §6）：运行/停止期是流式显示文本，落定后是选中版本全文。
+   * 有选区时不拦截，让浏览器复制用户实际选中的片段。
    */
   const onResultKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'c') return
     // 结果区是可编辑 textarea，选区走 selectionStart/End；有选区时不拦截，交给浏览器复制。
     const field = event.currentTarget
     if (field.selectionStart !== field.selectionEnd) return
-    event.preventDefault()
     // 与按钮同一个入口，Ctrl/Cmd+C 也走「写剪贴板 → 已复制回显」。
-    const text = selectedVersion(state)?.text
-    if (text === undefined) return
+    const text = view.preview
+    if (text.length === 0) return
+    event.preventDefault()
     void copyToClipboard(text)?.then(
       () => flash.flash(FLASH.copied),
       () => undefined,
@@ -362,13 +371,6 @@ export function Card(props: CardProps) {
       items: group.items,
     }))
   }, [state.templates, t, language])
-  // 派生一律走 card-view 的纯函数：相位、组号、历史、结果区文本与回显都从那里来，
-  // 本组件只负责把用户动作翻译成 reducer 事件（06 §4/§7/§14）。
-  const view: CardViewModel = viewOf(state, {
-    iterateDirection,
-    historySelection,
-    now: clock,
-  })
   const historyGroups = view.history
   const versionBaseNumber = view.versionBaseNumber
   const resolvedIterateTemplate = view.iterateTemplate
