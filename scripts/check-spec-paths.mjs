@@ -56,14 +56,25 @@ function candidatePaths(line) {
   return found
 }
 
+function listSpecMarkdownFiles(dir, prefix = '') {
+  const found = []
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const rel = prefix === '' ? entry.name : `${prefix}/${entry.name}`
+    const full = join(dir, entry.name)
+    if (entry.isDirectory()) found.push(...listSpecMarkdownFiles(full, rel))
+    else if (entry.isFile() && entry.name.endsWith('.md')) found.push(rel)
+  }
+  return found.sort()
+}
+
 function main() {
   const specDir = join(repoRoot, 'docs', 'spec')
-  const files = readdirSync(specDir).filter((name) => name.endsWith('.md'))
+  const files = listSpecMarkdownFiles(specDir)
 
   const problems = []
   let checked = 0
 
-  for (const name of files.sort()) {
+  for (const name of files) {
     const lines = readFileSync(join(specDir, name), 'utf8').split('\n')
     for (let index = 0; index < lines.length; index += 1) {
       const line = lines[index]
