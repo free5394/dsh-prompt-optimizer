@@ -1,8 +1,9 @@
 # 05 模板规格
 
-> 状态：draft（实现阶段历史留档；行为口径以 `01-requirements.md` 与 `06-ui.md` 为准）
+> 状态：reference（实现参考；随源码同步；模板正文为 `archival` 历史留档）
 > 最后更新：2026-12-24
 > 上游依赖：`01-requirements.md`、`03-data-model.md`
+> 层级说明：§1–§8 为实现参考，与源码不一致时同 PR 判断并回写对齐；`templates/*.md` 为 `archival` 历史留档（与 `src/server/builtin-templates.ts` 逐字同步，由 `test/templates-sync.test.ts` 校验）；§9 为文档导航。
 
 本文件定义模板的数据模型、7 个内置模板的清单与渲染规则、双语策略、用户模板的加载与冲突规则，以及与上游项目的许可隔离边界。每个内置模板的完整中英正文见 `templates/<id>.md`。
 
