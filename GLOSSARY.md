@@ -122,7 +122,7 @@ _Avoid_: 测试钩子、选择器、data 属性。
 
 ## 错误码（ErrorCode）
 
-七类可枚举的失败原因（`src/shared/api.ts` 的 `ErrorCode`），映射到 HTTP 状态、i18n 文案与是否可重试三张表（`src/shared/errors.ts`）。
+七类可枚举的失败原因（`src/shared/api.ts` 的 `ErrorCode`），映射到 HTTP 状态、i18n 文案（`E_ABORTED` 无专属键；正常用户停止走 `stopped` 收尾，异常路径落入错误块时兜底 `error.internal`）与是否可重试三张表（`src/shared/errors.ts`）。
 
 _Avoid_: 异常、报错信息（那是指文案）。
 

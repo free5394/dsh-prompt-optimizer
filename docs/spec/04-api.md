@@ -109,7 +109,7 @@
 
 | 字段         | 类型                              | 必填                     | 约束                              | 说明                                                                                                                                                                                                                                                                                                                                              |
 | ------------ | --------------------------------- | ------------------------ | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `prompt`     | `string`                          | 是                       | `trim()` 后长度 1–`maxInputChars` | 待优化原文，发送值保持原文（不 `trim()`）；新建组时为打开卡片时的草稿快照全文；继续优化时为当前显示版本的当前文本（含就地编辑）；服务端不区分来源，也不接收版本 id                                                                                                                                                                                |
+| `prompt`     | `string`                          | 是                       | `trim()` 后长度 1–`maxInputChars`（服务端权威上限） | 待优化原文，发送值保持原文（不 `trim()`）；客户端预检按未 `trim()` 快照原文计码点保守拦截（见 `01-requirements.md` NFR-03、`02-flows.md` E-03）；新建组时为打开卡片时的草稿快照全文；继续优化时为当前显示版本的当前文本（含就地编辑）；服务端不区分来源，也不接收版本 id |
 | `mode`       | `'user' \| 'system' \| 'iterate'` | 是                       | 枚举                              | `iterate` 由「继续优化」使用（用户自定义 `mode=iterate` 模板延期不做、界面不展示，服务端不拦截）；与 `templateId` 所属 `mode` 不一致时返回 `E_BAD_REQUEST`                                                                                                                                                                                        |
 | `templateId` | `string`                          | 否                       | 已存在的模板 id                   | 显式提供时其 `mode` 必须与请求一致，否则 `E_BAD_REQUEST`（不回落）；缺省取配置 `defaultTemplateId`（须与请求 `mode` 相同），若该默认模板不可用或 `mode` 不一致，回退到内置声明顺序中同 `mode` 的首个模板（`user` → `user-basic`、`system` → `system-basic`、`iterate` → `iterate-general`）；`/templates` 的 `name.zh` 排序只影响展示，不参与回退 |
 | `direction`  | `string`                          | 仅 `mode=iterate` 时必填 | `trim()` 后 ≤ 500 字符（码点）    | 优化方向，只来自继续优化设置界面；新建组不发送该字段；`mode=iterate` 时 `trim()` 后为空返回 `E_BAD_REQUEST`；非 `iterate` 时可为空或仅空白，`trim()` 后的值作为 `direction` 变量参与模板渲染；`trim()` 后按码点计数，超 500 字符返回 `E_BAD_REQUEST`                                                                                              |
@@ -169,7 +169,7 @@ X-Accel-Buffering: no
 1. 宿主 WebServer 已按 `auth: 'required'` 完成准入（进入 handler 前）；插件侧从校验 `Content-Type` 开始。
 2. 校验 `Content-Type: application/json`（可带 `; charset=...` 参数）；不匹配 → `E_BAD_REQUEST`（CSRF 约束之一，先于读体；**仅 `POST /optimize` 有此校验**，`GET /templates` 与 `POST /reload` 不带请求体）。
 3. 读取并解析 JSON；请求体超过 256 KiB → `E_BAD_REQUEST`；非法 JSON → `E_BAD_REQUEST`。
-4. 校验字段类型、枚举、长度；`prompt` 按 `trim()` 后的**码点数**超过 `maxInputChars` → `E_TOO_LONG`；`direction` 按 `trim()` 后的**码点数**超过 500 → `E_BAD_REQUEST`。
+4. 校验字段类型、枚举、长度；`prompt` 按 `trim()` 后的**码点数**超过 `maxInputChars` → `E_TOO_LONG`（服务端权威上限；客户端预检按未 `trim()` 快照原文保守拦截）；`direction` 按 `trim()` 后的**码点数**超过 500 → `E_BAD_REQUEST`。
 5. 解析模板并渲染消息（内置 → 用户目录）：显式 `templateId` 找不到或 `mode` 不匹配 → `E_BAD_REQUEST`；未提供 `templateId` 时默认模板不匹配 → 按 §4.1 回退到内置声明顺序中同 `mode` 的首个模板。渲染后消息总字节超过 128 KiB → `E_TOO_LONG`。
 6. 解析模型：始终使用 `ctx.agentDefaultModel.currentSelection()`；`E_NO_MODEL` 有两种触发：「宿主没有可用的 llm 服务」（`ctx.llm` 缺失）、「未配置可用模型」（取不到模型路由）。
 7. `ctx.llm.stream(...)` 同步抛错 → 返回 502 统一错误体（尚未写 SSE 头，不发 `start`）。
@@ -215,8 +215,8 @@ X-Accel-Buffering: no
 | `E_BAD_REQUEST`  | `400` | JSON 非法、字段缺失/类型错误、枚举越界、`prompt` 空白、`iterate` 缺 `direction`、`direction` 超 500 字符、`Content-Type` 非 JSON、请求体超 256 KiB、模板不存在或 `mode` 不匹配 | 否                          | `error.badRequest`    |
 | `E_AUTH`         | `403` | 宿主 WebServer 的 `auth: 'required'` 准入判定会话无效（宿主返回 401/403/503，不带统一错误体；客户端按状态码映射）                                                              | 否（刷新页面）              | `error.auth`          |
 | `E_NO_MODEL`     | `409` | 无可用默认模型                                                                                                                                                                 | 否（去设置）                | `error.noModel`       |
-| `E_TOO_LONG`     | `413` | `prompt` 按 `trim()` 后的码点数超过 `maxInputChars`，或渲染后消息总字节超过 128 KiB                                                                                            | 否                          | `error.tooLong`       |
-| `E_ABORTED`      | `499` | 服务端/工具内部取消（工具 `exec.signal` 中止）。HTTP 卡片请求的用户停止由客户端 abort 收尾，服务端直接结束、不发 `E_ABORTED` 终帧                                              | —（非错误，用户可重新开始） | —（静默丢弃，不展示） |
+| `E_TOO_LONG`     | `413` | `prompt` 按 `trim()` 后的码点数超过 `maxInputChars`（服务端权威上限；客户端预检口径见 `01-requirements.md` NFR-03），或渲染后消息总字节超过 128 KiB                        | 否                          | `error.tooLong`                                                                                          |
+| `E_ABORTED`      | `499` | 服务端/工具内部取消（工具 `exec.signal` 中止）。HTTP 卡片请求的用户停止由客户端 abort 收尾，服务端直接结束、不发 `E_ABORTED` 终帧                                              | —（非错误，用户可重新开始） | —（无专属键；正常用户停止走 `stopped` 收尾，若异常写入 `CardState.errorCode` 则兜底 `error.internal`） |
 | `E_MODEL_FAILED` | `502` | 模型调用失败、`llm.stream` 同步抛错（502，不发 `start`）、上游 `error` 结束、流中断、SSE 解析失败、单帧 delta 输出超过 64 KiB                                                  | 是（原样重发）              | `error.modelFailed`   |
 | `E_INTERNAL`     | `500` | 插件内部未预期异常（兜底，不属于六类用户错误）；客户端连接层非 `ApiFailure` 异常在卡片内也回落此码                                                                             | 是                          | `error.internal`      |
 
@@ -354,7 +354,7 @@ X-Accel-Buffering: no
 
 | 项                                 | 约束                                                                                                        |
 | ---------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `locale/zh.json`、`locale/en.json` | 必须含 `meta.title`、`meta.description` 与 `06-ui.md` §7 的全部文案键（`E_ABORTED` 静默丢弃，无对应文案键） |
+| `locale/zh.json`、`locale/en.json` | 必须含 `meta.title`、`meta.description` 与 `06-ui.md` §7 的全部文案键（`E_ABORTED` 无专属文案键；正常停止走 `stopped` 收尾，异常落入错误块兜底 `error.internal`） |
 | `./icon`                           | PNG，≤ 256 KiB，正方形，建议 256 × 256                                                                      |
 | 导出键                             | `./locale/*` 与 `./icon` 必须在 `exports` 中显式列出，否则宿主打包器无法解析                                |
 
@@ -419,3 +419,4 @@ async function optimize(req: OptimizeRequest, signal: AbortSignal, on: StreamHan
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 2026-12-23 | 按基线源码收敛：`/templates` 返回扁平清单、`templateDirExists` 无客户端消费；模板回退口径改为「同 mode 首个模板（按排序）」；`direction` 在非 `iterate` 时参与 `direction` 变量渲染；`E_ABORTED` 仅用于工具内部取消；修正 §11 客户端异常映射与请求头；包清单与宿主接口表述对齐当前 peer 依赖                                                  |
 | 2026-12-24 | 按 docs/spec 审核报告与 T 裁决收敛：模板回退改为「内置声明顺序同 mode 首个模板」（T-01）；§4.4 补 `llm.stream` 同步抛错 → 502 未发 SSE 头（DOC-12）；405 区分业务路由与探针（DOC-13）；256 KiB 理由改 prompt 内存（DOC-14）；register 示例补 auth（DOC-15）；§11 空结果不调 onDelta、Content-Type 允许 charset 参数（DOC-25/27）；补 12-24 行 |
+| 2026-12-24 | 统一 B-01 与 B-02 口径：`E_ABORTED` 明确无专属文案键、异常落入错误块兜底 `error.internal`；`prompt` 计长区分服务端权威上限与客户端预检保守拦截                                                                                                                                                                                                               |
