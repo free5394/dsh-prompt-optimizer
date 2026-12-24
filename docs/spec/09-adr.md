@@ -1,12 +1,13 @@
 # 09 架构决策记录（ADR）
 
-> 状态：draft（历史留档；ADR 是决策时的理由记录，正文不改写历史论证，只更新状态、取代关系与实现偏差）
+> 状态：archival（历史决策留档；只读，不改写历史论证，只追加实现注记或取代关系）
 > 最后更新：2026-12-24
 > 上游依赖：`00-overview.md`、`02-flows.md`
+> 层级说明：本文件整体为 `archival` 历史留档；ADR 决策理由不改写，只追加实现注记或取代关系；当前行为契约见 `01-requirements.md` 等 `active` 篇。
 
 编号一经分配不再复用。`00-overview.md` 中引用到的 ADR-002（斜杠命令）与 ADR-004（模板自写）在本文件落点。OQ-xx 为已删开放问题台账编号，仅作历史溯源。
 
-**实现偏差注记（2026-12-23 基线 `d2a3dae` 复核）**：ADR-001…013 的决策理由保持原样；与当前实现或当前需求不一致之处只在各条末尾以「实现注记」标出，不回改历史论证。当前行为以 `docs/spec/` 与源码为准。
+**实现偏差注记（2026-12-23 基线 `d2a3dae` 复核）**：ADR-001…013 的决策理由保持原样；与当前实现或当前需求不一致之处只在各条末尾以「实现注记」标出，不回改历史论证。当前行为契约以 `docs/spec/` 的 `active` 篇（`01-requirements.md` 等）为准，`reference` 篇随源码同步。
 
 ---
 
@@ -21,6 +22,7 @@
   - 负面：`setDraft` 只写纯文本，会清除引用 chip / quote chip（`input.ts:281` 注释明确）；已接受该行为。
   - 约束：`phase !== 'plain'` 时禁用入口按钮（FR-41）；实现前需 spike 验证 `setDraft` 在基线版本 0.2.2-rc.5 上的实际行为（OQ-04）。
 - **实现注记（2026-12-23）**：`setDraft` 写回与 `draftRev` 递增已在 0.2.2-rc.5 spike 验证；引用 chip 被清除的行为仍未构造验证（引用 chip 被清除按接受处理）。当前 peer 支持范围为 `@deepseek-ai/dsh@>=0.3.0-rc.1 <0.4.0-0`，spike 结论属 0.2.2-rc.5，未在新基线重跑。
+- **实现注记（2026-12-24，dsh `0.3.0-rc.5` 真实宿主复核）**：在真实宿主 `0.3.0-rc.5`（独立 profile `po-36396e73`、Playwright Chromium、`/optimize` 以确定性 SSE 桩替代）上经界面「替换」按钮（即 `inputActions.setDraft`）复核：① 写回成功，草稿全文等于结果文本，`draftRev` 35→36 递增 1；② 经 `@` 菜单构造引用 chip（`docs/`，`[data-composer-chip]`）后替换，chip 被清除、草稿变为纯文本，`draftRev` 48→49；③ `Ctrl+Z` 未恢复到替换前草稿：一次撤销后草稿只剩输入前缀（两次运行分别留下「帮我写」/「帮我」），二次撤销清空，与「进入宿主 undo 栈、`Ctrl+Z` 可撤销」的原始表述不完全一致，宿主源码中 `setDraft` 默认 `undoable=false` 走合并历史分支（`input/editor/runtime.ts`），撤销落点的具体成因未深究；④ 证据：临时探针 `.scratch/adr001-probe.mjs` 与 `.scratch/adr001-undo.mjs`（均未入库），证据 JSON 与截图在 `.scratch/adr001-probe/`。三项均已构造验证，无未验项。
 - **备选方案**：
   - **DOM 直接改 `contenteditable`**：官方 composer 是 Lexical 管理（`skeleton/ComposerContentEditable.tsx:42-46`），直接改 DOM 会被下一次 transaction 覆盖，且不触发 draft 持久化 —— 否决。
   - **`requestDraftInitialization`**：仅用于新会话初始化（`contract/input.ts:242-253`），对已挂载会话语义不符 —— 否决。

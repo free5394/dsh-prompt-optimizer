@@ -1,6 +1,6 @@
 # user-plan 步骤化规划
 
-> 状态：draft（历史留档；正文与 `src/server/builtin-templates.ts` 逐字同步，由 `test/templates-sync.test.ts` 校验）
+> 状态：archival（历史留档；正文与 `src/server/builtin-templates.ts` 逐字同步，由 `test/templates-sync.test.ts` 校验）
 > 模板 id：`user-plan`
 > mode：`user`
 > 变量：`originalPrompt`、`direction`

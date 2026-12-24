@@ -1,6 +1,6 @@
 # system-basic 系统提示词·基础结构优化
 
-> 状态：draft（历史留档；正文与 `src/server/builtin-templates.ts` 逐字同步，由 `test/templates-sync.test.ts` 校验）
+> 状态：archival（历史留档；正文与 `src/server/builtin-templates.ts` 逐字同步，由 `test/templates-sync.test.ts` 校验）
 > 模板 id：`system-basic`
 > mode：`system`
 > 变量：`originalPrompt`、`direction`
