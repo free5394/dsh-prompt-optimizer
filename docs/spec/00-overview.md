@@ -109,7 +109,7 @@
 
 ## 7. 与上游项目的关系
 
-本插件的**设计**参考开源项目 `linshenkx/prompt-optimizer`（分支 `develop`，版本 2.18.0），参考内容包括：优化请求的字段划分思路、`Template` / `MessageTemplate` 数据模型的形态、结构化注入的证据护栏设计、模板的输出格式契约。
+本插件的**设计**参考开源项目 `linshenkx/prompt-optimizer`（固定参照 release tag `v2.18.0`；移除易变分支名 `develop`，40 位 commit SHA 待后续离线复核时补录），参考内容包括：优化请求的字段划分思路、`Template` / `MessageTemplate` 数据模型的形态、结构化注入的证据护栏设计、模板的输出格式契约。
 
 **边界**：
 
