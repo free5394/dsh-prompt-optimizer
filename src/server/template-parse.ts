@@ -8,6 +8,7 @@
  */
 
 import type { LocalizedText, OptimizeMode, TemplateLanguage } from '../shared/api.ts'
+import { extractVariables } from '../shared/render.ts'
 import { byteCount } from '../shared/text.ts'
 import type { TemplateDescriptor, TemplateMessage } from './templates.ts'
 import { templateVariables } from './templates.ts'
@@ -102,6 +103,17 @@ export function parseTemplate(input: unknown): TemplateDescriptor {
   }
   if (total > MAX_TEMPLATE_BYTES) {
     throw new TemplateFileError(`模板正文合计不能超过 ${String(MAX_TEMPLATE_BYTES)} 字节`)
+  }
+
+  // 防 Prompt Injection：禁止 system 消息引用用户可控变量（05 §6.3、07 §5）。
+  for (const messages of new Set([content.zh, content.en])) {
+    for (const message of messages) {
+      if (message.role !== 'system') continue
+      const injected = extractVariables(message.text).filter((name) => ALLOWED_VARIABLES.has(name))
+      if (injected.length > 0) {
+        throw new TemplateFileError(`system 消息禁止引用用户变量：${injected.join('、')}`)
+      }
+    }
   }
 
   const variables = templateVariables(content)

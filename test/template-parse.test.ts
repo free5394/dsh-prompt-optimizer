@@ -88,15 +88,44 @@ describe('parseTemplate', () => {
   })
 
   it('content 三种形态：字符串补成 system + user，单个数组双语共用', () => {
-    const fromText = parseTemplate(userTemplate({ content: '你是一名助手 {{originalPrompt}}' }))
+    const fromText = parseTemplate(userTemplate({ content: '你是一名助手' }))
     assert.deepEqual(fromText.content.zh, [
-      { role: 'system', text: '你是一名助手 {{originalPrompt}}' },
+      { role: 'system', text: '你是一名助手' },
       { role: 'user', text: '{{originalPrompt}}' },
     ])
 
-    const shared = [{ role: 'system', text: '共用正文 {{originalPrompt}}' }]
+    const shared = [
+      { role: 'system', text: '共用指令' },
+      { role: 'user', text: '{{originalPrompt}}' },
+    ]
     const fromArray = parseTemplate(userTemplate({ content: shared }))
     assert.equal(fromArray.content.zh, fromArray.content.en, '单数组形态双语共用同一引用')
+  })
+
+  it('system 消息禁止引用用户变量（防 Prompt Injection）', () => {
+    rejects(
+      userTemplate({ content: '你是一名助手 {{originalPrompt}}' }),
+      /system 消息禁止引用用户变量：originalPrompt/,
+    )
+    rejects(
+      userTemplate({
+        content: [
+          { role: 'system', text: '按 {{direction}} 改写' },
+          { role: 'user', text: '{{originalPrompt}}' },
+        ],
+      }),
+      /system 消息禁止引用用户变量：direction/,
+    )
+    rejects(
+      userTemplate({
+        mode: 'iterate',
+        content: [
+          { role: 'system', text: '旧版：{{lastOptimizedPrompt}}' },
+          { role: 'user', text: '{{lastOptimizedPrompt}} {{iterateInput}}' },
+        ],
+      }),
+      /system 消息禁止引用用户变量：lastOptimizedPrompt/,
+    )
   })
 
   it('content 形状错误与消息条数上限', () => {
