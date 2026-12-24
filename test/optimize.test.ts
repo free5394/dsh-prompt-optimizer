@@ -177,6 +177,20 @@ describe('buildPrompt', () => {
     assert.equal(outcome.ok, true)
     if (outcome.ok) assert.match(outcome.system, /prompt rewriting assistant/i)
   })
+
+  it('渲染后消息超过 128 KiB 返回 E_TOO_LONG（04-api §4.4 / 07 §3）', () => {
+    const outcome = buildPrompt(
+      { prompt: 'x'.repeat(128 * 1024 + 1), mode: 'user', direction: '', stream: true },
+      CONFIG,
+      'zh',
+      TEMPLATES,
+    )
+    assert.equal(outcome.ok, false)
+    if (!outcome.ok) {
+      assert.equal(outcome.code, 'E_TOO_LONG')
+      assert.equal(outcome.message, '渲染后的消息超过 128 KiB 上限')
+    }
+  })
 })
 
 describe('pickLanguage', () => {

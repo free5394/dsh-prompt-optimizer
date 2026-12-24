@@ -6,7 +6,7 @@
  * `require` 只接受宿主壳白名单里的模块，其余一律打进 bundle。
  */
 
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -89,13 +89,33 @@ async function buildClient() {
   await writeFile(resolve(dist, 'client.js'), wrapped, 'utf8')
 }
 
+const MAX_JS_BUNDLE_BYTES = 256 * 1024
+
+async function assertBundleBudget() {
+  const files = ['index.js', 'client.js']
+  const entries = await Promise.all(
+    files.map(async (name) => ({ name, bytes: (await stat(resolve(dist, name))).size })),
+  )
+  const total = entries.reduce((sum, item) => sum + item.bytes, 0)
+  if (total > MAX_JS_BUNDLE_BYTES) {
+    const detail = entries.map((item) => `dist/${item.name}=${item.bytes} B`).join('，')
+    throw new Error(
+      `运行时 JS 产物合计 ${total} B，超过 NFR-10 上限 ${MAX_JS_BUNDLE_BYTES} B（256 KiB）：${detail}`,
+    )
+  }
+  const detail = entries.map((item) => `${item.name}=${item.bytes} B`).join(', ')
+  process.stdout.write(
+    `构建完成：${detail}（合计 ${total} / ${MAX_JS_BUNDLE_BYTES} B，不含 .d.ts）\n`,
+  )
+}
+
 async function main() {
   await mkdir(dist, { recursive: true })
   await buildServer()
   await buildClient()
   const pkg = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'))
   if (pkg.name !== 'dsh-prompt-optimizer') throw new Error('package.json name 不匹配')
-  process.stdout.write('构建完成：dist/index.js, dist/client.js\n')
+  await assertBundleBudget()
 }
 
 await main()

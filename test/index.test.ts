@@ -7,6 +7,7 @@
  */
 
 import assert from 'node:assert/strict'
+import { statSync } from 'node:fs'
 import { describe, it } from 'node:test'
 
 import { apply, type HostContext } from '../src/index.ts'
@@ -85,5 +86,12 @@ describe('optimize_prompt 工具注册', () => {
     const { ctx, effectLabels } = makeCtx({})
     assert.doesNotThrow(() => apply(ctx))
     assert.equal(effectLabels.includes('prompt-optimizer: optimize_prompt'), false)
+  })
+})
+
+describe('插件图标资源', () => {
+  it('icon/icon.png 存在且不超过 256 KiB（FR-26 / AC-28）', () => {
+    const size = statSync(new URL('../icon/icon.png', import.meta.url)).size
+    assert.ok(size > 0 && size <= 256 * 1024, `icon.png 体积超出 256 KiB：${String(size)}`)
   })
 })

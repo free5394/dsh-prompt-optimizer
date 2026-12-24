@@ -105,12 +105,7 @@ const RETIRED_KEYS = new Set(
  * locale 不删规格行」悄悄滑进 pending。名单里的键一旦进了 locale 或从文档消失，
  * 会被 `stalePending` 提示删除。
  */
-const PENDING_ALLOWLIST = new Set([
-  'conversation.input.left',
-  'document.body',
-  'done.text',
-  'plugins.bundle.config',
-])
+const PENDING_ALLOWLIST = new Set([])
 
 /** 扫描根：仓库内相对 POSIX 路径，只用正斜杠，便于与 `git ls-files` 输出直接比对。 */
 const SOURCE_SCAN = ['src/', 'test/', 'scripts/']

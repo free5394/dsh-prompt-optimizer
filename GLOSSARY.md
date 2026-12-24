@@ -38,7 +38,7 @@ _Avoid_: 倒计时区、四区布局、可折叠优化区。
 
 ## 区域头（Region head）
 
-三个区域共用的标题行（`data-dsh-po-region-head`），三区同一份 `RegionHead` 渲染成 `[箭头][标题][meta]` 三格：标题 `data-dsh-po-region-title` 为 13 px / 600 / primary，箭头是真实元素 `data-dsh-po-region-arrow`（16 px / tertiary、`aria-hidden="true"`，随 `data-open` 旋转），meta 槽位 `data-dsh-po-region-meta` 为 12 px / tertiary（原始区放字数、历史区放组数、优化区留空）。原始区与历史区用 `details`/`summary` 包裹；优化区为普通容器，箭头 `data-open` 恒置，不可点击、无键盘处理、无 `aria-disabled`。
+三个区域共用的标题行（`data-dsh-po-region-head`），三区同一份 `RegionHead` 渲染成 `[箭头（仅可折叠区）][标题][meta]`：标题 `data-dsh-po-region-title` 为 13 px / 600 / primary，箭头是真实元素 `data-dsh-po-region-arrow`（16 px / tertiary、`aria-hidden="true"`，随 `data-open` 旋转），meta 槽位 `data-dsh-po-region-meta` 为 12 px / tertiary（原始区放字数、历史区放组数、优化区留空）。原始区与历史区用 `details`/`summary` 包裹；优化区为普通容器（`disclosure={false}`，不渲染箭头节点），不可点击、无键盘处理、无 `aria-disabled`。
 
 _Avoid_: 区块标题、折叠按钮（优化区不是按钮）。
 
@@ -122,7 +122,7 @@ _Avoid_: 测试钩子、选择器、data 属性。
 
 ## 错误码（ErrorCode）
 
-七类可枚举的失败原因（`src/shared/api.ts` 的 `ErrorCode`），映射到 HTTP 状态、i18n 文案与是否可重试三张表（`src/shared/errors.ts`）。
+七类可枚举的失败原因（`src/shared/api.ts` 的 `ErrorCode`），映射到 HTTP 状态、i18n 文案（`E_ABORTED` 无专属键；正常用户停止走 `stopped` 收尾，异常路径落入错误块时兜底 `error.internal`）与是否可重试三张表（`src/shared/errors.ts`）。
 
 _Avoid_: 异常、报错信息（那是指文案）。
 
