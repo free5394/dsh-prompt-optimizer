@@ -75,6 +75,18 @@ const tZh: Translate = (key, params) => {
   )
 }
 
+const enMessages = JSON.parse(
+  readFileSync(new URL('../locale/en.json', import.meta.url), 'utf8'),
+) as Record<string, string>
+
+const tEn: Translate = (key, params) => {
+  const template = enMessages[key] ?? key
+  if (params === undefined) return template
+  return template.replace(/\{(\w+)\}/g, (match, name: string) =>
+    name in params ? String(params[name]) : match,
+  )
+}
+
 const templatesBody = {
   version: '0.1.0',
   templates: [
@@ -302,6 +314,7 @@ async function mount(draft: string, extra: MountOptions = {}) {
   await act(async () => {
     root.render(createElement(Card, props))
   })
+  return { root, props }
 }
 
 /** 首次打开自动建组：等第一个优化组完成（出现「继续优化」按钮）。 */
@@ -325,8 +338,9 @@ async function mountDone(draft: string, extra: MountOptions = {}, result = '优�
       }),
     ),
   )
-  await mount(draft, extra)
+  const handle = await mount(draft, extra)
   await waitDone(extra.t ?? t)
+  return handle
 }
 
 /** 当前结果区文本：唯一的结果 textarea。 */
@@ -2589,4 +2603,27 @@ test('三区正文都不设最小高：.dsh-po-src-edit 与 .dsh-po-textbox 都�
     /\.dsh-po-textbox\s*\{[^}]*min-height:/,
     '原始区与历史区正文不设最小高',
   )
+})
+
+test('卡片挂载时快照界面语言：宿主切换语言后文案不跟着变（08 §4 第 8 条）', async () => {
+  const originalLang = document.documentElement.lang
+  try {
+    const { root, props } = await mountDone('把这句话改得更礼貌', { t: tZh })
+    assert.match(document.body.textContent ?? '', /优化工作区/, '挂载时为中文')
+
+    // 模拟宿主切语言：document 语言变 en，父组件用新 t 重渲染同一张已打开的卡片。
+    document.documentElement.lang = 'en'
+    await act(async () => {
+      root.render(createElement(Card, { ...props, t: tEn }))
+    })
+    assert.match(document.body.textContent ?? '', /优化工作区/, '已打开的卡片保持挂载时语言')
+    assert.equal(
+      document.body.textContent?.includes('Optimize workspace'),
+      false,
+      '挂载后切换语言不重渲染卡片文案',
+    )
+    assert.ok(document.body.textContent?.includes('基础'), '模板名仍为挂载时中文')
+  } finally {
+    document.documentElement.lang = originalLang
+  }
 })

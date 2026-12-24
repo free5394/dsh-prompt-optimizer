@@ -27,13 +27,22 @@ export const ZH = flatten(zh)
 /** 英文词典（第二基线）。 */
 export const EN = flatten(en)
 
-/** 无宿主 `t` 时的回退翻译；键缺失时返回键本身，便于发现漏配。 */
-export const fallbackTranslate: Translate = (key, params) => {
-  const template = ZH[key] ?? key
+type TranslateParams = Parameters<Translate>[1]
+
+function interpolate(template: string, params: TranslateParams): string {
   if (params === undefined) return template
   return template.replace(/\{(\w+)\}/g, (match, name: string) =>
     Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : match,
   )
+}
+
+/** 无宿主 `t` 时的回退翻译；键缺失时返回键本身，便于发现漏配。 */
+export const fallbackTranslate: Translate = (key, params) => interpolate(ZH[key] ?? key, params)
+
+/** 按指定语言取词典的翻译；卡片挂载时快照界面语言用（08-acceptance §4 第 8 条）。 */
+export function snapshotTranslate(language: 'zh' | 'en'): Translate {
+  const dict = language === 'en' ? EN : ZH
+  return (key, params) => interpolate(dict[key] ?? ZH[key] ?? key, params)
 }
 
 /** 组合宿主 `t` 与本地回退：宿主缺键时回退到中文词典。 */
