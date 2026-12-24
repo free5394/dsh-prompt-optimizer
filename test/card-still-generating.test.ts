@@ -16,7 +16,7 @@ Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true)
 const t = (key: string): string => key
 const useInput: SnapshotSelectorHook<InputState> = (selector) =>
   selector({ draft: '写一个周报', draftRev: 0, phase: 'plain' })
-const inputActions: InputActions = { setDraft: () => {} }
+const inputActions: InputActions = { setDraft: () => {}, submit: () => {} }
 
 async function flush(): Promise<void> {
   await act(async () => {

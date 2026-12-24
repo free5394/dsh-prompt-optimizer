@@ -19,6 +19,7 @@ function makeUseInput(state: InputState): SnapshotSelectorHook<InputState> {
 
 const noopActions: InputActions = {
   setDraft: () => {},
+  submit: () => {},
 }
 
 const t = (key: string): string => key
