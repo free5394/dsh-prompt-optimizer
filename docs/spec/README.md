@@ -27,20 +27,20 @@
 
 ## 2. 文档清单
 
-| 编号 | 文档                                           | 定位                                          | 主要内容                                                                                                                          |
-| ---- | ---------------------------------------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| —    | [`README.md`](README.md)                       | `active`·索引与权威口径                       | 定位与权威关系、文档清单、阅读顺序、编号规则、覆盖矩阵、维护责任与触发矩阵、变更记录                                              |
-| 00   | [`00-overview.md`](00-overview.md)             | `active`·行为契约                             | 目标、运行环境、范围、不做清单、术语表、与上游关系、关键假设、变更记录                                                            |
-| 01   | [`01-requirements.md`](01-requirements.md)     | `active`·行为契约（FR 为历史编号）            | 用户故事、FR/NFR、优先级、待确认业务规则、漂移收敛记录                                                                            |
-| 02   | [`02-flows.md`](02-flows.md)                   | `active`·行为契约                             | 状态定义、主/自动开始/停止/继续优化/替换/关闭流程、TM-01..TM-34 状态迁移表、异常边界                                              |
-| 03   | [`03-data-model.md`](03-data-model.md)         | `reference`·实现参考                          | 配置项、客户端 CardState/PendingRun/DraftSnapshot、渲染视图模型、SSE 帧、错误码、数据契约                                         |
-| 04   | [`04-api.md`](04-api.md)                       | `reference`·实现参考                          | 通用约定、`/templates` `/optimize` `/reload` 路由、错误模型、工具契约、Config、包与宿主接口                                       |
-| 05   | [`05-templates.md`](05-templates.md)           | `reference`·实现参考（模板正文为 `archival`） | 模板数据模型与归一化、内置清单、变量与渲染、双语策略、用户模板加载/校验、许可隔离                                                 |
-| —    | [`templates/`](templates/) 下 7 份内置模板正文 | `archival`·历史留档（与源码逐字同步）         | `user-basic` `user-pro` `user-plan` `system-basic` `system-format` `system-analytical` `iterate-general`                          |
-| 06   | [`06-ui.md`](06-ui.md)                         | `reference`·实现参考                          | 入口、卡片布局、状态按钮矩阵、三区、键盘焦点、文案表（87 键）、样式约束、模板选择、设置页、响应式、国际化、继续优化界面、单源索引 |
-| 07   | [`07-security-nfr.md`](07-security-nfr.md)     | `reference`·实现参考（§2/§4/§6 不可协商）     | 信任模型、鉴权、输入限额、输出处理、Prompt Injection 防护、隐私、许可隔离、错误边界、性能、日志、威胁清单、与 NFR 对应            |
-| 08   | [`08-acceptance.md`](08-acceptance.md)         | `archival`·历史验收留档（已按基线复核）       | AC/TC 回归锚点、历史需求可追溯矩阵、人工冒烟清单、判定规则、§6 自动化覆盖绑定                                                     |
-| 09   | [`09-adr.md`](09-adr.md)                       | `archival`·历史决策留档（含实现注记）         | ADR-001…ADR-013 的决策理由、状态与取代关系、实现注记                                                                              |
+| 编号 | 文档                                           | 定位                                          | 主要内容                                                                                                                 |
+| ---- | ---------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| —    | [`README.md`](README.md)                       | `active`·索引与权威口径                       | 定位与权威关系、文档清单、阅读顺序、编号规则、覆盖矩阵、维护责任与触发矩阵、变更记录                                     |
+| 00   | [`00-overview.md`](00-overview.md)             | `active`·行为契约                             | 目标、运行环境、范围、不做清单、术语表、与上游关系、关键假设、变更记录                                                   |
+| 01   | [`01-requirements.md`](01-requirements.md)     | `active`·行为契约（FR 为历史编号）            | 用户故事、FR/NFR、优先级、待确认业务规则、漂移收敛记录                                                                   |
+| 02   | [`02-flows.md`](02-flows.md)                   | `active`·行为契约                             | 状态定义、主/自动开始/停止/继续优化/替换/关闭流程、TM-01..TM-34 状态迁移表、异常边界                                     |
+| 03   | [`03-data-model.md`](03-data-model.md)         | `reference`·实现参考                          | 配置项、客户端 CardState/PendingRun/DraftSnapshot、渲染视图模型、SSE 帧、错误码、数据契约                                |
+| 04   | [`04-api.md`](04-api.md)                       | `reference`·实现参考                          | 通用约定、`/templates` `/optimize` `/reload` 路由、错误模型、工具契约、Config、包与宿主接口                              |
+| 05   | [`05-templates.md`](05-templates.md)           | `reference`·实现参考（模板正文为 `archival`） | 模板数据模型与归一化、内置清单、变量与渲染、双语策略、用户模板加载/校验、许可隔离                                        |
+| —    | [`templates/`](templates/) 下 7 份内置模板正文 | `archival`·历史留档（与源码逐字同步）         | `user-basic` `user-pro` `user-plan` `system-basic` `system-format` `system-analytical` `iterate-general`                 |
+| 06   | [`06-ui.md`](06-ui.md)                         | `reference`·实现参考                          | 入口、卡片布局、状态按钮矩阵、三区、键盘焦点、文案表、样式约束、模板选择、设置页、响应式、国际化、继续优化界面、单源索引 |
+| 07   | [`07-security-nfr.md`](07-security-nfr.md)     | `reference`·实现参考（§2/§4/§6 不可协商）     | 信任模型、鉴权、输入限额、输出处理、Prompt Injection 防护、隐私、许可隔离、错误边界、性能、日志、威胁清单、与 NFR 对应   |
+| 08   | [`08-acceptance.md`](08-acceptance.md)         | `archival`·历史验收留档（已按基线复核）       | AC/TC 回归锚点、历史需求可追溯矩阵、人工冒烟清单、判定规则、§6 自动化覆盖绑定                                            |
+| 09   | [`09-adr.md`](09-adr.md)                       | `archival`·历史决策留档（含实现注记）         | ADR-001…ADR-013 的决策理由、状态与取代关系、实现注记                                                                     |
 
 > 说明：`templates/` 下 7 份模板正文的标题、id、mode、变量与源码 `src/server/builtin-templates.ts` 逐字同步，由 `test/templates-sync.test.ts` 校验；它们的页眉标为 `archival`（历史留档，只读）。
 
