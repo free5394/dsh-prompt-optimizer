@@ -67,25 +67,25 @@ const zhText = (key: keyof typeof zhMessages): string => {
   return value
 }
 
-const tZh: Translate = (key, params) => {
-  const template = zhText(key) ?? key
+function interpolate(
+  messages: Record<string, string>,
+  key: string,
+  params?: Record<string, string | number>,
+): string {
+  const template = messages[key] ?? key
   if (params === undefined) return template
   return template.replace(/\{(\w+)\}/g, (match, name: string) =>
-    name in params ? String(params[name]) : match,
+    Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : match,
   )
 }
+
+const tZh: Translate = (key, params) => interpolate(zhMessages, key, params)
 
 const enMessages = JSON.parse(
   readFileSync(new URL('../locale/en.json', import.meta.url), 'utf8'),
 ) as Record<string, string>
 
-const tEn: Translate = (key, params) => {
-  const template = enMessages[key] ?? key
-  if (params === undefined) return template
-  return template.replace(/\{(\w+)\}/g, (match, name: string) =>
-    name in params ? String(params[name]) : match,
-  )
-}
+const tEn: Translate = (key, params) => interpolate(enMessages, key, params)
 
 const templatesBody = {
   version: '0.1.0',
@@ -2607,23 +2607,61 @@ test('三区正文都不设最小高：.dsh-po-src-edit 与 .dsh-po-textbox 都�
 
 test('卡片挂载时快照界面语言：宿主切换语言后文案不跟着变（08 §4 第 8 条）', async () => {
   const originalLang = document.documentElement.lang
+  const originalNavigatorLanguage = Object.getOwnPropertyDescriptor(navigator, 'language')
+  const setNavigatorLanguage = (value: string) => {
+    Object.defineProperty(navigator, 'language', { value, configurable: true })
+  }
   try {
     const { root, props } = await mountDone('把这句话改得更礼貌', { t: tZh })
-    assert.match(document.body.textContent ?? '', /优化工作区/, '挂载时为中文')
+    assert.ok(document.body.textContent?.includes(tZh('result.optimizeRegion')), '挂载时为中文')
 
     // 模拟宿主切语言：document 语言变 en，父组件用新 t 重渲染同一张已打开的卡片。
     document.documentElement.lang = 'en'
+    setNavigatorLanguage('en-US')
     await act(async () => {
       root.render(createElement(Card, { ...props, t: tEn }))
     })
-    assert.match(document.body.textContent ?? '', /优化工作区/, '已打开的卡片保持挂载时语言')
+    assert.ok(
+      document.body.textContent?.includes(tZh('result.optimizeRegion')),
+      '已打开的卡片保持挂载时语言',
+    )
     assert.equal(
-      document.body.textContent?.includes('Optimize workspace'),
+      document.body.textContent?.includes(tEn('result.optimizeRegion')),
       false,
       '挂载后切换语言不重渲染卡片文案',
     )
-    assert.ok(document.body.textContent?.includes('基础'), '模板名仍为挂载时中文')
+    assert.ok(
+      document.body.textContent?.includes(templatesBody.templates[0]?.name.zh ?? ''),
+      '模板名仍为挂载时中文',
+    )
+
+    // 反向：在 en 下挂载、切回 zh，覆盖快照翻译的 en 词典分支。
+    document.documentElement.lang = 'en'
+    await act(async () => {
+      root.unmount()
+    })
+    roots.splice(roots.indexOf(root), 1)
+    document.body.innerHTML = '<div data-composer-card></div>'
+    const enMounted = await mountDone('make this polite', { t: tEn })
+    assert.ok(document.body.textContent?.includes(tEn('result.optimizeRegion')), 'en 挂载时为英文')
+    document.documentElement.lang = 'zh-CN'
+    setNavigatorLanguage('zh-CN')
+    await act(async () => {
+      enMounted.root.render(createElement(Card, { ...enMounted.props, t: tZh }))
+    })
+    assert.ok(
+      document.body.textContent?.includes(tEn('result.optimizeRegion')),
+      '已打开的卡片保持 en 挂载时语言',
+    )
+    assert.equal(
+      document.body.textContent?.includes(tZh('result.optimizeRegion')),
+      false,
+      '挂载后切回中文不重渲染卡片文案',
+    )
   } finally {
     document.documentElement.lang = originalLang
+    if (originalNavigatorLanguage !== undefined) {
+      Object.defineProperty(navigator, 'language', originalNavigatorLanguage)
+    }
   }
 })
