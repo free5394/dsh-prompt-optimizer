@@ -96,13 +96,13 @@ messages = [
 ]
 ```
 
-原文**不应出现在 system 消息**，避免用户内容覆盖系统指令；system 消息只包含模板自身的固定规则。渲染阶段对**所有** role 一律先替换变量再拼装，因此字符串型模板的正文（整段作为 system）若引用 `{{originalPrompt}}`、`{{direction}}` 等变量，同样会被替换成用户文本——规范禁止在 system 正文引用原文变量。该隔离只是规范约定、渲染层不强制拦截，残余风险与实现缺口见 `07-security-nfr.md` §5。
+原文**不应出现在 system 消息**，避免用户内容覆盖系统指令；system 消息只包含模板自身的固定规则。用户模板（字符串型与数组型）在加载阶段（`parseTemplate`）已强制拦截：`system` 消息若引用 `originalPrompt`、`direction`、`lastOptimizedPrompt`、`iterateInput` 任一变量，整份模板将被拒绝并记入 `errors[]`（见 `07-security-nfr.md` §5）。
 
 字符串型在加载阶段就被展开成上面这两条消息（zh/en 共用），因此字符串型模板**不存在**按语言分组的正文。渲染时服务端把所有 `system` 消息按出现顺序以 `\n\n` 合并为一条 system 字符串，非 system 消息按原 role 转为 `{ role, content: [{ type: 'text', text }] }`。
 
 ### 4.2 消息数组型模板
 
-逐条渲染数组：`system` 与 `user` 消息中的变量都按 §3 替换（渲染不分 role）；规范要求 system 正文不引用原文变量，但渲染层不强制拦截——用户模板（字符串型与数组型）的 system 若写 `{{originalPrompt}}`、`{{direction}}` 等变量，用户文本会被插值进 system 消息（残余风险见 `07-security-nfr.md` §5）。
+逐条渲染数组：用户模板的 `system` 消息已在加载阶段（`parseTemplate`）禁止引用 `originalPrompt`、`direction`、`lastOptimizedPrompt`、`iterateInput` 任一变量（违规整份跳过并记入 `errors[]`），确保用户可控文本只进入非 `system` 消息（`07-security-nfr.md` §5）。
 
 ```
 <evidence>
@@ -195,7 +195,7 @@ messages = [
 | `name` / `description` 双语非空                                                                                                                                             | 跳过     |
 | `mode` 为三枚举之一                                                                                                                                                         | 跳过     |
 | `content` 非空且结构合法（三种形态之一；对象形态要求 `zh`、`en` 两组都存在且各 1–8 条消息；每条消息 `role` 为三枚举之一，正文取 `content`，缺省时取 `text` 别名，1–32 KiB） | 跳过     |
-| 变量名在允许集合内（`originalPrompt` / `lastOptimizedPrompt` / `iterateInput` / `direction`）                                                                               | 跳过     |
+| 变量名在允许集合内（`originalPrompt` / `lastOptimizedPrompt` / `iterateInput` / `direction`），且 `system` 消息不得引用这四个用户变量                                       | 跳过     |
 | 文件大小 ≤ 64 KiB（读前 `stat.size` 预检、读后复核）且正文合计 ≤ 64 KiB                                                                                                     | 跳过     |
 | `mode=iterate` 必须包含 `lastOptimizedPrompt` 与 `iterateInput`                                                                                                             | 跳过     |
 
