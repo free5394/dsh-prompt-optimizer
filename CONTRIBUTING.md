@@ -108,12 +108,13 @@ git merge --ff-only origin/main
 
 ## 目录结构
 
-| 路径                                                    | 内容                                                                                           |
-| ------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `src/server`                                            | 服务端：HTTP 路由、优化流程、探针                                                              |
-| `src/client`                                            | 浏览器端：卡片、配置表单、API 封装                                                             |
-| `src/shared`                                            | 两端共享：事件、渲染、配置、错误                                                               |
-| `test`                                                  | `node:test` 测试，`*.test.ts`；jsdom 环境统一走 `test/jsdom.ts`（见下）                        |
-| `scripts`                                               | 构建脚本、门禁自检（清单见上文「门禁脚本」表）、`format-md.mjs`、`quality-probe.mjs`、宿主探针 |
-| `docs/spec`、`docs/development/plans`                   | 编号体系的产品规格与执行计划                                                                   |
-| `docs/development/reviews`、`docs/development/analysis` | 审核记录与勘察结论                                                                             |
+| 路径                                                    | 内容                                                                                                               |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `src/server`                                            | 服务端：HTTP 路由、优化流程、探针                                                                                  |
+| `src/client`                                            | 浏览器端：卡片、配置表单、API 封装                                                                                 |
+| `src/shared`                                            | 两端共享：事件、渲染、配置、错误                                                                                   |
+| `test`                                                  | `node:test` 测试，`*.test.ts`；jsdom 环境统一走 `test/jsdom.ts`（见 `docs/ops/gates.md`「jsdom 测试的 DOM 全局」） |
+| `scripts`                                               | 构建脚本、门禁自检（清单见上文「门禁脚本」表）、`format-md.mjs`、`quality-probe.mjs`、宿主探针                     |
+| `docs/spec`、`docs/development/plans`                   | 编号体系的产品规格与执行计划                                                                                       |
+| `docs/ops`                                              | 低频操作细则：宿主界面探针、门禁/格式/提交细则（按需读，平时不必加载）                                             |
+| `docs/development/reviews`、`docs/development/analysis` | 审核记录与勘察结论                                                                                                 |
