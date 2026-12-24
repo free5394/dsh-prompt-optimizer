@@ -257,4 +257,4 @@
   - 删除历史区每组外框 `.dsh-po-history`（边框 + 圆角 + hover 底）—— 历史列表天然是多项列表，外框承担分组语义，拆掉会动到恢复按钮布局与列表间距，超出仅调样式与布局的范围，否决。
 - **实现注记（2026-12-23）**：优化区复用 `RegionHead` 时传 `disclosure={false}`，不再渲染箭头节点（meta 仍为空占位节点）；「箭头改为真实 span」仅适用于原始区与历史区。三区互等断言以 `scripts/ui-probe-assert.ts` 现状为准。
 - **实现注记（2026-12-24）**：`min-height: 160px` 例外与 `.dsh-po-doc-md` 已随后续统一实现移除——三区正文均不设 min-height，`.dsh-po-doc-md` 已删除，探针不再单列 160 px 判定。
-- **关联**：修改计划 `docs/development/plans/20261220-235400-000-plan-三区样式统一.md`；实现见 `src/client/card/Region.tsx`（`RegionHead`）、`src/client/styles.ts`（`.dsh-po-textbox`）、`scripts/ui-probe-assert.ts`（`assertRegionsEqual` / `assertBodiesEqual`）。
+- **关联**：修改计划 `docs/dev/plans/20261220-235400-000-plan-三区样式统一.md`；实现见 `src/client/card/Region.tsx`（`RegionHead`）、`src/client/styles.ts`（`.dsh-po-textbox`）、`scripts/ui-probe-assert.ts`（`assertRegionsEqual` / `assertBodiesEqual`）。

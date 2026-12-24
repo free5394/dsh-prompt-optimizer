@@ -1,8 +1,8 @@
 # 计划文档模板
 
-写 `docs/development/plans/` 下的计划前，先填「高风险实现假设」这一格：不验证就可能让整轮白做的实现假设，逐条用最小脚本在 5 分钟内验一次，再落笔。
+写 `docs/dev/plans/` 下的计划前，先填「高风险实现假设」这一格：不验证就可能让整轮白做的实现假设，逐条用最小脚本在 5 分钟内验一次，再落笔。
 
-**这一格是机检的**：`scripts/check-plan-probes.mjs` 会扫本分支新增的 `docs/development/plans/*.md`，缺块直接判失败。二选一：
+**这一格是机检的**：`scripts/check-plan-probes.mjs` 会扫本分支新增的 `docs/dev/plans/*.md`，缺块直接判失败。二选一：
 
 - 确无高风险假设 → 写 `<!-- risk-probe: none -->`
 - 有假设 → 写 `<!-- risk-probe: table -->`，紧跟下面那张四列表，**每行四列都要填、不留「【待填】」**

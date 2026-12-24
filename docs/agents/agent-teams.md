@@ -1,12 +1,12 @@
 # AgentTeams
 
-多代理并行跑一条实现任务时用 AgentTeams（`agent_teams_*` 工具）。这个仓库里它是「一条计划 → 实现 / 验证 / 评审」的执行外壳：计划的来源永远是 `docs/development/plans/` 里那份文档，不是聊天记录里的口头约定。
+多代理并行跑一条实现任务时用 AgentTeams（`agent_teams_*` 工具）。这个仓库里它是「一条计划 → 实现 / 验证 / 评审」的执行外壳：计划的来源永远是 `docs/dev/plans/` 里那份文档，不是聊天记录里的口头约定。
 
 ## 派单前
 
-- **成员按轴拆，不按文件拆**：实现（`engineer`）、真实宿主验证（`verifier`）、只读评审（`reviewer`）。评审沿用 `docs/agents/code-review.md` 的两轴模板，`docs/development/plans/**` 不在评审范围。
+- **成员按轴拆，不按文件拆**：实现（`engineer`）、真实宿主验证（`verifier`）、只读评审（`reviewer`）。评审沿用 `docs/agents/code-review.md` 的两轴模板，`docs/dev/plans/**` 不在评审范围。
 - **任务合同写全四格**：`objective`（要做出什么）、`acceptance`（怎么算做到）、`verify`（可执行的验证命令）、`inScope`（允许改哪些路径）。缺一格就会被调度器判为合同不完整。
-- **`inScope` 一律取全量 diff**：从计划里列的文件清单和 `git diff --name-only <base>..HEAD` 取并集，把 `docs/development/plans/**` 直接写进去——文档同步往往是修复项的一部分。
+- **`inScope` 一律取全量 diff**：从计划里列的文件清单和 `git diff --name-only <base>..HEAD` 取并集，把 `docs/dev/plans/**` 直接写进去——文档同步往往是修复项的一部分。
 - 计划文档没定的事不要塞进任务描述让成员自己猜；缺信息就先回人类确认，再派单。
 - **大文件不整读，按可提交切片推进**：派单提示词要写明这条。`src/client/Card.tsx` 这类千行文件整读会耗尽输出预算（2026-12-16 跨相位样式稳定团队两次首答都是 `MAX_TOKENS`）：先 `grep` 定位，再用 `read(offset, limit≤80)` 只读当前需要的段落；改一处能独立成立就落一个 commit，不要把所有改动堆到最后一刻。
 - **计划落笔前先做 5 分钟工具可行性探针**：高风险实现假设按 `docs/agents/plan-template.md` 的「高风险实现假设」格，先跑最小脚本再写计划——不要等实施才发现工具做不到（跨相位样式稳定 D9 原假设 `page.route` 可流式 fulfill，实际改用 `page.addInitScript` 包 `fetch`）。
