@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 校验 `docs/development/plans/` 下**新增**的计划文档带「高风险实现假设」格。
+ * 校验 `docs/dev/plans/` 下**新增**的计划文档带「高风险实现假设」格。
  *
  * 起因：2026-12-21 复盘。`docs/agents/plan-template.md` 早就要求落笔前填这一格，但它是
  * 靠自觉的散文约定——23 份计划里只有 3 份真填了。三区样式统一那轮跳过了它，代价是三处
@@ -15,7 +15,7 @@
  * 2. 选 `table` 时表必须至少一行数据，且四列都不为空、不留「【待填】」。
  *
  * 为什么只查新增：存量 20 份补不动也不该补——那是历史产物，改它们只会制造噪音提交。
- * 边界取「与本分支共同祖先相比新增的 `docs/development/plans/*.md`」，这样 rebase / cherry-pick
+ * 边界取「与本分支共同祖先相比新增的 `docs/dev/plans/*.md`」，这样 rebase / cherry-pick
  * 不会把老文档重新判一遍。
  *
  * 不覆盖：假设填得对不对、探针是否真跑了——那是评审的事，机器判不了。
@@ -36,7 +36,7 @@ import {
 const root = rootFromArgv(repoRootFromHere())
 
 /** 计划文档目录（仓库相对 POSIX）。 */
-const PLAN_DIR = 'docs/development/plans/'
+const PLAN_DIR = 'docs/dev/plans/'
 
 /** 机器可读块。 */
 const MARKER = /<!--\s*risk-probe:\s*(none|table)\s*-->/g
@@ -61,41 +61,22 @@ function addedPlans() {
   if (base === null) return null
   // `-z` + `core.quotePath=false`：中文路径默认会被转成八进制转义并加引号，
   // 那样 `.endsWith('.md')` 永远为假、整条检查静默变成空转（本脚本第一版就栽在这里）。
+  // `-M` 开启重命名检测：目录整体搬移时搬移后的计划是 R（重命名）而不是 A，不会被
+  // `--diff-filter=A` 误判成新增；不传 pathspec 限定目录，否则重命名检测看不到旧侧路径。
   const result = gitAt(root, [
     '-c',
     'core.quotePath=false',
     'diff',
     '--name-only',
     '-z',
+    '-M',
     '--diff-filter=A',
     `${base}...HEAD`,
-    '--',
-    PLAN_DIR,
   ])
   if (result.status !== 0) return null
   return (result.stdout ?? '')
     .split('\0')
-    .filter((path) => path.endsWith('.md'))
-    .filter((path) => {
-      // 目录整体搬移会让 `--diff-filter=A` 把这些存量计划当成「新增」：改名/搬移
-      // 不算新写一份计划，按搬移前的路径排除（只补到同一次 diff 限定的范围）。
-      const old = gitAt(root, [
-        '-c',
-        'core.quotePath=false',
-        'diff',
-        '--name-only',
-        '--diff-filter=DA',
-        `${base}...HEAD`,
-        '--',
-        oldPlanPath(path),
-      ])
-      return old.status !== 0 || (old.stdout ?? '').trim() === ''
-    })
-}
-
-/** 计划文档搬到 docs/development/plans/ 之前的历史路径。 */
-function oldPlanPath(path) {
-  return path.replace('/development/plans/', '/plans/')
+    .filter((path) => path.startsWith(PLAN_DIR) && path.endsWith('.md'))
 }
 
 /** 解析 `table` 块下方那张表；返回 `{ rows, header, problems }`。 */

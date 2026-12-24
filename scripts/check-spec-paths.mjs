@@ -19,7 +19,7 @@
  *   说明计划已落地、标记过期，直接报错要求移除标记——否则陈旧标记永远无人回收。
  * - 路径带行号后缀（`src/index.ts:42`、`src/index.ts#L42`）：剥掉后缀再判。
  *
- * 只看 `docs/spec/`：那是随代码一起演进的活规格。`docs/development/plans/`、`docs/development/reviews/` 是某一次工作的记录，其中的路径反映当时状态，不该被后来者改写。
+ * 只看 `docs/spec/`：那是随代码一起演进的活规格。`docs/dev/plans/`、`docs/dev/reviews/` 是某一次工作的记录，其中的路径反映当时状态，不该被后来者改写。
  */
 
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
