@@ -75,7 +75,7 @@ interface MessageTemplate {
 
 `iterate` 模式没有独立的「原文」概念：继续优化时，客户端把**当前显示版本的当前文本（含就地编辑）**作为 `prompt`，把继续优化设置界面里的「优化方向」作为 `direction`（`06-ui.md` §14）。主下拉不展示 `iterate` 模板；`mode=iterate` 只由继续优化发起。
 
-> 本期迭代模板范围：**只提供内置 `iterate-general`（「通用迭代模板」）一项**，继续优化设置界面以单项下拉呈现；用户自定义的 `mode=iterate` 模板延后到后续版本（明确不做）。延期只约束卡片界面：`/templates` 仍会返回用户自定义的 `mode=iterate` 模板（`builtin:false`），`POST /optimize` 显式传 `templateId` + `mode:'iterate'` 也可命中——服务端未拦截、界面不展示。此外，主卡片已无常驻「优化方向」输入（FR-13），`direction` 只来自继续优化设置界面。
+> **【当前实现限制】**迭代模板范围：只提供内置 `iterate-general`（「通用迭代模板」）一项，继续优化设置界面以单项下拉呈现；用户自定义的 `mode=iterate` 模板延期（明确不做）。延期只约束卡片界面：`/templates` 仍会返回用户自定义的 `mode=iterate` 模板（`builtin:false`），`POST /optimize` 显式传 `templateId` + `mode:'iterate'` 也可命中——服务端未拦截、界面不展示。此外，主卡片已无常驻「优化方向」输入（FR-13），`direction` 只来自继续优化设置界面。
 
 **渲染规则**：
 
