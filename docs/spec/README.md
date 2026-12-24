@@ -116,6 +116,21 @@
 - 新增或修改 `docs/spec/templates/*.md` 元数据或增删模板时，由变更作者同步 `05-templates.md` 与 `test/templates-sync.test.ts`。
 - 跨文档改名或删除编号时，须扫全 `docs/spec/**/*.md`（含 `templates/`）。
 
+### 单一事实源归属表
+
+为收敛跨文档重复真相（S-02），下列核心主题只在一个主文档定义正文；其余处若为 `check-spec-*` 门禁要求的镜像表则注明“镜像同步”，否则只保留一句摘要与链接：
+
+| 主题                         | 唯一权威主文档                              | 受门禁守护的镜像位置                                    | 其他文档写法            |
+| ---------------------------- | ------------------------------------------- | ------------------------------------------------------- | ----------------------- |
+| 需求 ID 与优先级             | `01-requirements.md`                        | —                                                       | 链接 `FR-xx` / `NFR-xx` |
+| 状态迁移与异常边界           | `02-flows.md` §8–§9                         | `scripts/check-spec-card-transitions.mjs`（仅相位词表） | 链接 `TM-xx` / `E-xx`   |
+| 配置项与状态模型             | `03-data-model.md` §1–§2                    | `check-spec-config.mjs`、`check-spec-card-state.mjs`    | 摘要 + 链接             |
+| HTTP 字段、SSE 帧与错误码    | `04-api.md` §3–§6                           | `check-spec-errors.mjs`（仅项数）                       | 摘要 + 链接             |
+| 模板结构、变量与安全拦截     | `05-templates.md`                           | `test/templates-sync.test.ts`                           | 摘要 + 链接             |
+| UI 布局、阈值与双语文案      | `06-ui.md` §2–§8                            | `check-locale-keys.mjs`、`check-styles-spec.mjs`        | 摘要 + 链接             |
+| 安全隐私、性能目标与许可隔离 | `07-security-nfr.md`                        | —                                                       | 摘要 + 链接             |
+| Node 与 peer 版本矩阵        | `package.json`（文档主述 `04-api.md` §9.1） | `check-spec-host-deps.mjs`                              | 摘要 + 链接             |
+
 ### 门禁覆盖边界（验什么 / 不验什么）
 
 以下列出各 `check-spec-*` 与 `check-locale-keys` 门禁的机械边界，避免将“门禁绿灯”误读为“全量规格一致”：
@@ -154,3 +169,4 @@
 | 2026-12-24 | 量化不可判定条款并拆分快照（B-06…B-08、M-06、M-08）：量化 toast/flash/触达区/跨相位布局阈值，修正 `AC-03`/`TC-20` 对齐 `computeLayout`，明确 `direction` UTF-16 `maxLength` 限制，校准 `06` §8 与 `GLOSSARY.md`「区域头」/「探针锚点」，以 `【当前实现限制】` 显式分层（不改 `src/`/`test/`） |
 | 2026-12-24 | 补齐高风险沉默区与零守护门禁（S-01、S-03、S-05）：`parseTemplate` 加载期拦截 `system` 消息引用用户变量，`check-spec-paths.mjs` 扩大扫描 `docs/spec/templates/*.md`，补 `ErrorBoundary`/`trapTabFocus`/`icon.png`/128 KiB 单测，补充 `04` §5.3 `/reload` 失败表并更新 `05`/`07`/`08` §6        |
 | 2026-12-24 | 收口 S-08/S-04/S-07 与沉默区尾项：`README.md` §6 补门禁覆盖边界表与 PR DoD；`00`/`01` 补历史空号说明；`08` §2.3 补 TC 类别列；`09` ADR-001 标注仓外包名与版本；`04`/`02`/`07` 补未知字段、`502`/`499` 分叉、异常输出、压测规模与评测夹具脱敏条款                                              |
+| 2026-12-24 | 收敛 S-02 重复事实源与评审检查项：`README.md` §6 增设单一事实源归属表；`docs/agents/code-review.md` Spec 轴增加「是否新增无门禁守护的重复真相」必查项                                                                                                                                         |
