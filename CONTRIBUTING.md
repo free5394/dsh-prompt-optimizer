@@ -6,9 +6,9 @@
 
 按目的找：
 
-- **要开工** → [环境要求](#环境要求)、[常用命令](#常用命令)、[目录结构](#目录结构)
-- **要改门禁、配置或规格，或验证宿主行为** → [门禁脚本](#门禁脚本)、[门禁自检](#门禁自检)、[格式边界](#格式边界)、[加依赖](#加依赖)、[宿主界面探针](#宿主界面探针)
-- **要评审、提交或合入** → [评审](#评审)、[提交时会发生什么](#提交时会发生什么)、[CI 与合入](#ci-与合入)
+- **要开工** → [环境要求](#环境要求)、[在 worktree 里开工前先装依赖](#在-worktree-里开工前先装依赖)、[常用命令](#常用命令)、[目录结构](#目录结构)
+- **要改门禁、配置或规格，或验证宿主行为** → [门禁脚本](#门禁脚本)、[宿主界面探针](#宿主界面探针)；细则按需读 [docs/ops/gates.md](docs/ops/gates.md) 与 [docs/ops/host-probe.md](docs/ops/host-probe.md)
+- **要评审、提交或合入** → [提交与评审](#提交与评审)；钩子、CI 与加依赖细则见 [docs/ops/gates.md](docs/ops/gates.md)
 
 ## 环境要求
 
@@ -18,9 +18,9 @@
 | pnpm | `12.26.0`（见 `packageManager`，建议用 corepack 对齐）           |
 | 系统 | Windows 需 Git for Windows 提供的 `sh.exe`（husky 钩子靠它执行） |
 
-**为什么 devDependencies 里有宿主包**：`@deepseek-ai/dsh-tools` 运行时需要一组宿主 peer（`dsh-llm`、`dsh-agent`、`dsh-session`、`dsh-scope`、`dsh-system-prompt`、`dsh-user-approval`、`cordis`）。这些包由宿主在运行时解析，插件本身不打包它们；但测试要 `import` 插件入口（如 `test/probe-routes.test.ts`）时，Node 没有宿主 loader，只能靠 devDependencies 把它们装齐。它们是**测试用依赖**，不改变插件的 peer 声明。宿主侧的解析链路（为什么 profile 的 `node_modules` 里没有这些包、插件却 import 得到）见 `docs/development/analysis/dsh-plugin-api.md` §1.1。
+为什么 devDependencies 里有宿主包、格式边界与加依赖细则见 [docs/ops/gates.md](docs/ops/gates.md)。
 
-### 在 worktree 里开工前先装依赖
+## 在 worktree 里开工前先装依赖
 
 `git worktree add` 只复制被跟踪的文件，**不带 `node_modules`**。新开的 worktree 里直接跑 `pnpm run verify` 会从 `format:check` 一路报缺包，或者更糟——`oxlint`、`tsc` 通过 `npx` 临时下载了别的版本，报出一堆与仓库无关的错。第一步永远是：
 
@@ -28,28 +28,18 @@
 pnpm install
 ```
 
-装完再跑门禁。同理，worktree 里也不共享 `.scratch/`、`dist/`、`.husky/_`（钩子由 `pnpm install` 的 `prepare` 重新生成）。
+装完再跑门禁。worktree 里也不共享 `.scratch/`、`dist/`、`.husky/_`（钩子由 `pnpm install` 的 `prepare` 重新生成）。
 
-**没网或不想装时**：软链一个已装好的同级 worktree 的 `node_modules`（`ln -s ../<另一个 worktree>/node_modules node_modules`）。这一步**必须**先确认 `.gitignore` 里有一行**无斜杠**的 `node_modules`——带斜杠的 `node_modules/` 只匹配目录、不匹配符号链接，一次 `git add -A` 就会把它带进索引（2026-12-20 实测，之后另用一次提交才从树里移除）。
-
-**开工前先把 worktree 快进到 `origin/main`。** worktree 的检出点是创建那一刻的 `main`，之后 `main` 再往前走，worktree 不会自己跟上——读到的是旧树。2026-12-08 就是这样读了落后 30 个提交的 `Card.tsx`，半小时后才发现白读一遍。装依赖后、动手前先做这一步：
+**开工前先把 worktree 快进到 `origin/main`**：worktree 的检出点停在创建时的 `main`，之后 `main` 再往前走，worktree 不会自己跟上：
 
 ```sh
 git fetch origin
 git merge --ff-only origin/main
 ```
 
-`--ff-only` 是关键：分支上已有本地提交时它会显式失败，这时停下来确认，不要改用 `git rebase` 或 `git reset` 去凑——改写历史是另一件事，得单独决定。要让 worktree 与 `main` 脱钩（长期特性分支），就跳过这一步，改用 `git show origin/main:<path>` 读最新版本。
+`--ff-only` 是关键：分支上已有本地提交时它会显式失败，这时停下来确认，不要改用 `git rebase` 或 `git reset` 去凑（历史改写另议）。
 
-装好后一律走 `pnpm run` / `pnpm exec`，不要用 `npx`：worktree 的上级目录里可能有别人的 `node_modules`，`npx` 会解析到错误位置（实测报 `MODULE_NOT_FOUND`）。例如格式化用 `pnpm exec prettier --write <file>`，不要用 `npx prettier`。
-
-**临时脚本放 `.scratch/`，不要写在仓库根。** `.scratch/` 已在 `.gitignore` 与 `.prettierignore` 里；写成 `.tmp-xxx.cjs` 这类仓库根文件时，一次忘记删除就会让 `verify:full` 的 `format:check` 直接失败（2026-12-07 实测发生过）。
-
-**带反引号、正则或 `$` 的脚本不要用 `node -e`。** PowerShell 会吞掉反引号，脚本报 `SyntaxError: Unterminated regexp literal`，看着像语法错、其实是引号被吃掉（2026-12-07 至少踩了两次）。写成 `.scratch/x.cjs` 再 `node .scratch/x.cjs`。
-
-**改文件不要用 `-replace` / `.Replace()` 拼多行串。** PowerShell 的替换串里 `` `r`n `` 不一定被解释，`-replace` 还按正则会误伤元字符；用 `.Replace()` 时缩进与行尾只要差一个字符就静默不命中，看起来「改了但没生效」。要改源码或夹具，优先用编辑器的定点替换；批量实验写成 `.scratch/x.cjs` 用 Node 读写，一次 `.scratch/x.cjs` 调用内完成「改 → 跑 → 还原」，别拆成多次 shell 调用（中间态被下次调用覆盖时很难查）。
-
-**不要按行号切片改代码。** `Select-String` 的 `LineNumber` 是 1-based、数组索引是 0-based，差一位就删错行；再把整段 `Set-Content` 写回去，缩进与尾随换行也一并变形。2026-12-08 实测三次误删，其中一次删掉了组件的收尾标签与括号，靠 `test:one` 才暴露。改源码一律 read 定位 + 定点替换；要整段重写就先 read 全文，别从切片结果拼。
+装好后一律走 `pnpm run` / `pnpm exec`，不要用 `npx`：worktree 的上级目录里可能有别人的 `node_modules`，`npx` 会解析到错误位置（实测报 `MODULE_NOT_FOUND`）。临时脚本放 `.scratch/`，不要写在仓库根（`.scratch/` 已在 `.gitignore` 与 `.prettierignore` 里）。软链 `node_modules`、PowerShell 引号/替换陷阱与按行号切片的教训见 [docs/ops/gates.md](docs/ops/gates.md)「worktree 依赖与脚本陷阱」。
 
 ## 常用命令
 
@@ -74,68 +64,14 @@ git merge --ff-only origin/main
 
 `pnpm run verify` 是唯一需要记住的基线命令：本地钩子、CI 与人工验收都以它为基础。步骤顺序以 `package.json` 里 `verify` 的定义为准（本文与 `AGENTS.md` 只做摘要，改顺序请只改 `package.json`，避免多处漂移）。`pre-push` 跑 `verify:full`（`verify` + 门禁自检），与 CI 完整序列一致。代码与 Markdown 是两套格式化；不确定改了哪类时跑 `pnpm run format:all`，只读校验用 `pnpm run format:all:check`。
 
-`verify` 里的测试用 `test:dot`：通过时只输出进度点，失败时仍打印完整断言与位置。`pnpm test` 与它同参数（同为 dot reporter），想逐条看用例名用 `pnpm run test:list`；只想跑一个文件用 `pnpm run test:one test/<name>.test.ts`（不要直接 `node --test`：`.ts` 里的 JSON 导入会报 `ERR_IMPORT_ATTRIBUTE_MISSING`，`.tsx` 还会报 `ERR_UNKNOWN_FILE_EXTENSION`）。三条命令都带 `--test-timeout=30000`：挂死的用例会在 30 秒后变成一条明确的失败，而不是拖到十几分钟再抛 `RangeError`。
+测试命令的 reporter 差异、失败排查与 jsdom 预加载细节见 [docs/ops/gates.md](docs/ops/gates.md)「测试报告与失败排查」「jsdom 测试的 DOM 全局」。
 
-`test:one` 的默认 reporter 在失败时就会打出 `AssertionError` 的 message 与 actual/expected 对照，不需要另加 reporter 开关（2026-12-08 用一条故意失败的夹具实测：输出含断言标记、实际值、期望值与源码位置）。看不到断言原文，问题出在管道末端——`Select-Object -First N` / `-Last N` 会把中间的失败段切掉，只剩无关残片。查失败时把输出整段写文件再 grep，不要截断：`pnpm run test:one test/x.test.ts *> .scratch/out.txt` 然后 `Select-String -Path .scratch/out.txt -Pattern "AssertionError" -Context 0,6`。
+## 提交与评审
 
-实测记录（2026-12-08，夹具只有一行断言 `assert.equal('actual-value', 'expected-value', '断言原文标记 PROBE-MESSAGE-42')`，跑完即删；任何人可以照着重跑）：
-
-```
-not ok 1 - 故意失败
-  error: 'actual-value' !== 'expected-value'
-      AssertionError: 断言原文标记 PROBE-MESSAGE-42
-        + actual-value
-        - expected-value
-        at TestContext.<anonymous> (file:///.../.scratch/fail.test.ts:5:10)
-```
-
-`verify:full` 在 `verify` 之后追加 `probe:quality`，与 CI 的完整序列一致；改过门禁脚本或 `.oxlintrc.json` 时必须跑它，否则「检查器自己失效」不会被发现。
-
-### jsdom 测试的 DOM 全局
-
-`react-dom` 在**模块求值那一刻**就判定 `canUseDOM`；判定失败会退回 IE9 的 `propertychange` polyfill 分支，在 `focusin`/`focusout` 上调用 jsdom 不提供的 `attachEvent`/`detachEvent`，每次输入都往 stderr 刷 `TypeError`。
-
-测试命令都用 `--import ./test/jsdom.ts` 预加载 `test/jsdom.ts`：它在任何测试文件之前执行，把 `window`、`document` 与常用构造函数装到全局，顺序问题不存在。`test/jsdom.ts` 同时被测试文件当句柄导入（`import { dom } from './jsdom.ts'`），预加载已执行过时那次导入是 no-op；保留它可让直接 `node --test test/x.test.ts` 也能拿到 DOM。
-
-不要改成「靠 import 声明顺序」：顺序被打乱后测试**仍然全绿**，只是噪音回来，而 `verify` 只跑 dot reporter 会把噪音吞掉——退化不可见。
-
-## 提交时会发生什么
-
-**pre-commit** 只处理暂存文件（`lint-staged.config.mjs`）：先 `oxlint --fix` 修可修项，再 `prettier --write` 收口格式，改好的内容会被重新暂存。
-
-- 纯格式问题：自动修好，提交继续。
-- 语义类问题（如 `eqeqeq` 的 `==`、`no-var`）：不可自动修，直接拦下并打印位置；手动改完重新 `git add` 再 `git commit`。
-- 钩子未生效（`git config --get core.hooksPath` 为空）：跑一次 `pnpm exec husky`。
-
-**commit-msg** 判「一个提交一类事」的路径类别（`scripts/check-commit-scope.mjs`）：`docs` 类提交不得含 `test/**`、`src/**`，`test` 类不得含 `docs/**`、`src/**`。`feat`/`fix`/`refactor` 不约束——规格回写与源码同提交是本仓库常态；`Merge`/`Revert`/`fixup!`/`squash!` 与复合类主题（`docs(spec)+chore(gate):`）放行。
-
-- `rebase`/`cherry-pick`/`revert`/`am` 回放复用既有提交信息、钩子照跑，脚本在检出进行中的回放状态时直接放行：历史里已有混类提交（`docs(spec)` 夹带一行测试断言），对回放重判会凭空拦住 rebase。
-- 判定用 `git rev-parse --git-path <marker>`，**不要拼 `.git/<marker>`**：worktree 里 `.git` 是文件，拼出来的路径永远不存在（实测据此误判「rebase 状态消失」）。残留的 `rebase-merge/` 用 `git rebase --quit` 清理，别手删。
-- `rebase --continue` 每次落提交都要跑 `pre-commit`，可能卡数十秒：命令超时就把超时放大，不要 kill——被打断后 HEAD 会停在半途、`rebase-merge/` 留在 git dir 里。
-
-**pre-push** 先跑 `node scripts/check-repo-sanity.mjs`（仓库健康 fail-fast：不是工作区、`core.bare=true`、本地 `user.name=probe` 直接拒绝），再跑 `pnpm run verify:full`（门禁 + 门禁自检），任一环节失败就不推送。
-
-三个钩子入口都会先 `unset GIT_DIR GIT_WORK_TREE …` 清掉 git 传给钩子的定位变量：worktree 推送时 `GIT_DIR` 会压过 `cwd`，子进程里的 git 会越过临时目录命中真实仓库（2026-12-21 夹具泄漏事故）。`pre-commit`/`commit-msg` 保留 `GIT_INDEX_FILE`——`git commit -- <paths>` 的暂存清单在临时索引里；`pre-push` 连它一起清。
-
-不要用 `--no-verify` 绕过；确有必要时先在 PR 或提交说明里讲清原因。
-
-### 钩子安装会改一处 Git 配置
-
-`package.json` 的 `"prepare": "husky"` 会把**仓库级** `core.hooksPath` 指向 `.husky/_`。这是本仓库唯一会动 Git 配置的地方，且只影响当前克隆：
-
-- 不想装：`HUSKY=0 pnpm install`（CI 就是这么跑的）。
-- 想撤掉：`git config --unset core.hooksPath`；再从 `package.json` 删掉 `"prepare": "husky"`，最后删 `.husky/`。三步顺序反过来会留下失效的钩子路径。
-- 副作用披露与回滚方式写在规格 D16，此处是最短操作版。
-
-`git blame` 想跳过格式化提交，需要一次性配置忽略文件：
-
-```bash
-git config blame.ignoreRevsFile .git-blame-ignore-revs
-```
-
-## 评审
-
-代码评审（`/code-review`）分 Standards 与 Spec 两轴。需求文档改动（`docs/spec/`）的评审并入 Spec 轴；模板见 `docs/agents/code-review.md`。判断类标准（含测试区分度）集中在根目录 `CODING_STANDARDS.md`；机器可判定的部分由 `lint` 与 `verify` 覆盖，不在那里重复。
+- **pre-commit** 只处理暂存文件（`oxlint --fix` + `prettier --write`）；**commit-msg** 判「一个提交一类事」（`docs` 类提交不得含 `test/**`、`src/**`，`test` 类不得含 `docs/**`、`src/**`）；**pre-push** 先跑 `check-repo-sanity` 再跑 `verify:full`。不要用 `--no-verify` 绕过。
+- 钩子未生效（`git config --get core.hooksPath` 为空）时跑一次 `pnpm exec husky`；`core.hooksPath` 的副作用与回滚见 [docs/ops/gates.md](docs/ops/gates.md)。
+- 代码评审（`/code-review`）分 Standards 与 Spec 两轴。需求文档改动（`docs/spec/`）的评审并入 Spec 轴；模板见 `docs/agents/code-review.md`。判断类标准（含测试区分度）集中在根目录 `CODING_STANDARDS.md`；机器可判定的部分由 `lint` 与 `verify` 覆盖，不在那里重复。
+- 提交钩子底层细节、CI 序列、`gh pr checks` 排查与加依赖说明见 [docs/ops/gates.md](docs/ops/gates.md)。
 
 ## 门禁脚本
 
@@ -164,122 +100,11 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 | `check-evidence-coverage.mjs`     | 探针写进 `evidence.json` 的每个键都必须在配对的判定模块里被读到；历史欠账按探针登记在脚本里的 `RECORD_ONLY`，某个键一旦被判定要求同步删登记                                                                                                                                                                                                                                               | `evidence.running.heads` 这类键一直在采集、判定侧从不读：检查看着对、实际不生效（上一轮两区头不同帧只能靠人翻 PNG 才看出来）                                                                                          | —（`scripts/verify-ui.ts`）         |
 | `check-commit-scope.mjs`          | `.husky/commit-msg` 钩子（不进 lint 链）：`docs` 类提交不得含 `test/**`、`src/**`，`test` 类不得含 `docs/**`、`src/**`，删除与改名同样判（`--no-renames`）；回放、Merge、复合类主题放行                                                                                                                                                                                                   | 提交信息没有任何门禁看得见；实测 `docs(spec)` 提交夹带一行测试断言，全靠评审读 diff 才发现                                                                                                                            | —（`.husky/commit-msg`）            |
 
-## 门禁自检
-
-`pnpm run probe:quality` 在 `os.tmpdir()/dsh-quality-probe/<pid>/` 里造夹具（仓库之外，误落最多弄脏临时目录），逐层确认门禁真的拦得住，任何一项不合预期就退出码 1：逐项见 `scripts/quality-probe.mjs` 里的 `check(` 调用（夹具跑的是仓库自己的 `.prettierrc.json`、`.oxlintrc.json` 和继承根 `tsconfig.json` 的临时配置——验的是「配置能不能拦住问题」，不是工具自身的正确性）。
-
-三项仍无自动证据：`test` 与 `build`（输入是本仓库的测试与源码，造必失败的断言只能证明 `node --test` 自己会红）、`pre-commit` 只改暂存文件与 `commit-msg` 是否真被挂上、CI 命令序列——后两条要真跑 git 提交，属集成行为，靠流程与 CI 现场保证。`check-commit-scope.mjs` 的判据本身有夹具覆盖（显式给暂存清单，不读环境里的 git 状态）。夹具全在系统临时目录下（仓库外、不入库；`scripts/quality-probe.mjs` 的 `git` 子进程一律经 `check-lib.mjs` 的 `gitEnv`/`gitAt` 剥掉 `GIT_*`），跑完自删。夹具隔离层另有两项自检：以诱饵仓库当 `GIT_DIR` 运行夹具，断言夹具仍落在临时目录、诱饵 HEAD 不变。
-
-CI 在 `verify` 之后单独跑这一步，所以「门禁在 CI 上也能咬住」有证据，而不是只在本地口头确认；并再以 `GIT_DIR`/`GIT_WORK_TREE` 指向真实仓库的环境复跑一遍 `probe:quality`，断言 HEAD 与工作区未变（钩子环境端到端回归）。
-
 ## 宿主界面探针
 
-**一条命令**（worktree 里；会先检查浏览器，再依次准备 profile、启动宿主、取 token、跑 `verify:ui`，最后停宿主并 `remove` 插件）：
-
-```pwsh
-pnpm run verify:ui:host -- --profile po-<worktree 后缀> --port 3099
-```
-
-`--profile` 省略时按 worktree 目录名推导（`dsh-<后缀>` → `po-<后缀>`）；`--port` 默认 3099。脚本会先解析浏览器路径（找不到立即以退出码 2 报候选路径，不等宿主起完），再补齐 profile 的 `@deepseek-ai/dsh-web-app`（版本取 `dsh --version`，与宿主对齐）、bundles 与 `pnpm-workspace.yaml` 的 `dangerouslyAllowAllBuilds: true`，`pnpm install` 后从日志里取 token（不打印），`finally` 里停监听并带包名 `remove dsh-prompt-optimizer`（不删 profile 目录）。
-
-等价的手工步骤（排查脚本失败时逐段照做，`<DIR>` 是 worktree 绝对路径）：
-
-```pwsh
-dsh plugin --profile po-<worktree 后缀> add <DIR>          # 把该 profile 的安装指向本 worktree 的构建产物
-dsh --profile po-<worktree 后缀> --port 3099 --no-open     # 启动宿主，token 只在横幅里出现一次
-$env:DSH_UI_URL="http://127.0.0.1:3099/?token=<TOKEN>"; pnpm run verify:ui
-```
-
-端口被上一次的宿主占住（`EADDRINUSE`）时先收掉监听者，别换端口——`DSH_UI_URL` 与 PR 证据都按 3099 记：
-
-```pwsh
-Get-NetTCPConnection -LocalPort 3099 -State Listen | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }
-```
-
-`scripts/ui-*.mjs` 用本机浏览器打开真实宿主页面做验收，不进发布产物，也不进 `verify`（CI 上没有宿主与浏览器）。但**改过前端、服务端路由/宿主契约、验收脚本或其判定单测的推送必须过 `verify:ui`**（完整触发面见下方 `pre-push-ui-guard.ts` 条目）：
-
-```bash
-pnpm run build
-dsh plugin --profile po-<worktree 后缀> add .
-dsh --profile po-<worktree 后缀> --port 3099 --no-open
-DSH_UI_URL="http://127.0.0.1:3099/?token=<TOKEN>" pnpm run verify:ui
-```
-
-**后台起宿主时拿不到 token**：`?token=` 只在 `dsh` 的启动横幅里出现一次，横幅走 stdout，被后台任务的日志吞掉就再也拿不到。把 stdout 重定向到文件再读：
-
-```pwsh
-Start-Process -FilePath node.exe -ArgumentList '…\dsh\lib\bin.js','--profile','po-<worktree 后缀>','--port','3099','--no-open' -RedirectStandardOutput .scratch/host3099.log
-Select-String -Path .scratch/host3099.log -Pattern 'token='
-```
-
-token 由宿主的 `processLaunchToken()` 现生成、只写进横幅与 `authenticatedUrl()`，**没有配置文件可查**——不要在 `node_modules` 里搜它的来源（2026-12-08 实测白搜一轮）。前台交互 shell 里起宿主会被后续 `pre-push` 卡住，自动化一律走后台 + 重定向。
-
-**宿主一直停在 `waiting for services: webServer, connection`、3099 不监听、日志里也没提缺什么**：新建的 profile 只带 `dsh-base`，没有 `@deepseek-ai/dsh-web-app`，服务等不到就永远 pending（2026-12-15 实测；日志里没有「缺 bundle」这类字样，最容易往 token、端口、构建上白查一轮）。在 profile 的 `package.json` 里补依赖与 bundle，装完重启宿主。**版本必须与 `dsh --version` 一致**（2026-12-19 实测宿主 0.3.0-rc.4：写死 `0.2.2-rc.5` 会被判与宿主不兼容，`web-runtime` 整行被禁用，stderr 报 `disabling profile plugin row "web-runtime"`，宿主同样起不来）：
-
-```json
-{
-  "dependencies": {
-    "@deepseek-ai/dsh-web-app": "<dsh --version 的输出>"
-  },
-  "dsh": {
-    "profile": {
-      "bundles": ["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-web-app", "dsh-prompt-optimizer"]
-    }
-  }
-}
-```
-
-```pwsh
-cd ~/.dsh/profiles/po-<worktree 后缀>; pnpm install
-```
-
-本机还要在同一个 profile 的 `pnpm-workspace.yaml` 写 `dangerouslyAllowAllBuilds: true`：`koffi` 的原生构建默认被拦，装不上就还是停在同一处。这一行必须**顶格**写——带前导空格会被 YAML 当成上一行标量的续行，`pnpm install` 直接报 `ERR_PNPM_INVALID_SETTING` / `invalid boolean`（2026-12-19 实测）。
-
-- `pre-push` 的 `scripts/pre-push-ui-guard.ts` 用 `merge-base HEAD origin/main` 判改动面：命中 `src/client/**`、`src/index.ts`、`src/server/**`、`src/shared/api.ts`、`src/shared/probes.ts`、`scripts/ui-*`、`scripts/host-smoke*`、`scripts/verify-ui.ts`、`scripts/verify-ui-host.mjs`、`test/ui-probe-assert.test.ts`、`test/ui-config-assert.test.ts`、`test/host-smoke-assert.test.ts` 任一类时，有 `DSH_UI_URL` 就跑 `verify:ui`，没有则自动跑 `pnpm run verify:ui:host`（按 worktree 推导 profile，起宿主到停宿主一步完成）；确无宿主可用时 `DSH_UI_SKIP=1` 才放行，并在 PR 描述里写明「ui-probe 未跑」及原因。服务端也算进来的原因：界面探针把 `/templates` 拦截成桩响应，只改路由/鉴权时界面全绿（0.3.0-rc.4 移除 `connection.requestRejection` 就是这样漏掉的），`host-smoke` 才直连真实路由。
-- **worktree 里这条路径同样成立**：`add .` 装的就是当前 worktree 的构建产物，先 `pnpm run build` 再 `add`。profile 必须按 worktree 取名（`po-<worktree 后缀>`，例如 `po-65`），不要共用 `po-web`——共用会把上一个 worktree 的构建当成当前产物验收。跑完 `dsh plugin --profile po-<worktree 后缀> remove dsh-prompt-optimizer` 收口（不带包名会报 `ERR_PNPM_MUST_REMOVE_SOMETHING`）。
-- **瞬态相位（`READY`）要先把窗口撑开再采样**：首次打开的卡片在模板清单就绪后立即自动开始（`src/client/card/use-card-run.ts` 的自动开始分支），`READY` 可能只存在几十毫秒。探针若直接打开卡片再采 `READY` 的主按钮，会拿到空数组——`verify:ui:host` 曾在真实宿主首跑时因此失败（`readyPrimaryButtons` 为 `[]`，修复提交 `190ff55`）。做法：`page.route` 拦截首次 `**/dsh-prompt-optimizer/templates` 响应并延迟约 1.5 秒再 `fulfill`，同时 `waitForSelector` 等目标锚点（如 `[data-dsh-po-card] [data-dsh-po-action="start"]`）出现，再读 `readyPrimaryButtons` 与其他相位字段。断言侧对「必采相位字段缺失/为空」判失败，而不是让空值落成跳过。
-- **把「`verify:full` 全绿」当成本次工作的全部验收是错的**：`verify` 与 `verify:full` 只覆盖 `format` / `lint` / `typecheck` / `test` / `peers:check` / `build` 与门禁自检，不含真实宿主与浏览器。改过前端、服务端路由/宿主契约、验收脚本或其判定单测的推送，除 `verify:full` 外还必须跑 `verify:ui:host`（或带 `DSH_UI_URL` 的 `verify:ui`），并在 PR 描述里附上证据目录名（`.scratch/ui-probe/verify-<sha>/`）；确实无宿主可用而 `DSH_UI_SKIP=1` 放行时，在 PR 里写明「ui-probe 未跑」及原因。CI 只跑 `verify` + `probe:quality`，这条路径是真实宿主验收的唯一防线。
-- `verify:ui` = `build` + `ui-optimize-probe` + `ui-probe-assert` 判定 + `ui-config-probe` + `ui-config-assert` 判定 + `host-smoke` + `host-smoke-assert` 判定。探针只负责记录证据，**退出码由断言决定**（`scripts/ui-probe-assert.ts`）：首次打开未自动开始或自动开始超过一次、三区顺序或区域头样式不统一、优化区可折叠或带交互、历史区缺失/空态不对、结果为空或结果动作行缺「复制」「替换」「继续优化」、复制/替换不一致、关闭或中止后卡片仍在、空草稿打开卡片或缺少提示语、optimize 非 200，任一成立即 1。证据写到 `.scratch/ui-probe/verify-<sha>/evidence.json`；工作树有未提交改动时目录名为 `verify-<sha>-dirty-<内容哈希前 8 位>`（哈希含 `git status --porcelain` 与相对 HEAD 的完整 diff），避免脏树证据顶着旧 HEAD 的名字被误认成当前提交的证据。
-- **跨相位几何统一用相对共享锚点**：`getBoundingClientRect().top` 是视口绝对坐标，两态内容高度不同会让底部锚定的整张卡片平移（跨相位样式稳定实测：5 条 `top` 断言全正好差 90px，被误判为布局漂移）。比较前先减去 `[data-dsh-po-compare]` 的 `top`，把各节点 `top` 折算成相对 compare 顶的偏移，并固定视口与滚动位置；`left`/`width` 严格相等，折算后的 `top` 容差 ≤0.5px。做法见 `scripts/ui-optimize-probe.mjs` 的 `readCrossPhaseFrame()`。
-- 设置页由 `scripts/ui-config-assert.ts` 判定（06 §11 控件形态）：配置区没渲染、字段数不是 3 个、仍出现「指定模型」或「流式输出」字段/文案/控件（含已移除的流式输出字段与 toggle 开关形态字段）、默认模板退回 `<input>`、下拉缺「用户提示词/系统提示词」分组或分组顺序与卡片不一致、下拉混入 `iterate-*`、唯一的数字字段不是数字输入框（`input[type=number]` 数不等于 1，或出现 `input[type=range]`）、`maxInputChars` 越界仍能保存、保存后没有回写输入上限，任一成立即 1。证据写到同一目录的 `config-evidence.json`。**只记录不判定等于没验**——这条断言是补上「设置页控件形态改回文本框而门禁全绿」的缺口。
-- 真实宿主接口由 `scripts/host-smoke.mjs` + `scripts/host-smoke-assert.ts` 判定（纯 HTTP，不起浏览器）：未带会话访问 `/dsh-prompt-optimizer/templates` 与 `/dsh-prompt-optimizer/probe` 都应 401；用启动地址的 `?token=` 换会话 cookie 后，`/templates` 应 200 且 `templates.length > 0`（内置模板真的读得到），`/probe` 应 200 且 `webServer.register`、`connection.admit`、`llm.stream`、`agentDefaultModel.currentSelection`、`tools.register`、`schemastery.Config` 为 pass、`llmModels` 允许 fail，任一不成立即 1。证据写到同一目录的 `host-smoke-evidence.json`。**为什么需要它**：两条界面探针都会把 `/templates` 拦截成桩响应，真实路由 503 时界面照样全绿。
-- 手工逐项验收仍用原命令：
-
-```bash
-node scripts/ui-probe.mjs http://127.0.0.1:3080 .scratch/ui-probe
-node scripts/ui-config-probe.mjs http://127.0.0.1:3080 .scratch/ui-probe
-```
-
-- 浏览器路径按 `EDGE_PATH` → 常见 Microsoft Edge 安装位置 → Playwright 默认缓存里的 Chromium（`PLAYWRIGHT_BROWSERS_PATH` 可覆盖缓存根）解析，找不到时脚本以退出码 2 列出候选路径；换 Chrome 或缓存不在默认位置时把 `EDGE_PATH` 指向其可执行文件。
-- **容器 / 无 Edge 的机器**上，只要 Playwright 缓存（如 `~/.cache/ms-playwright/chromium-*/chrome-linux64/chrome`）存在，脚本会自动发现；仍找不到时再用 `EDGE_PATH` 指定，例如 `EDGE_PATH=/root/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome pnpm run verify:ui:host -- --profile po-<worktree 后缀> --port 3099`。
-- 宿主文案集中在脚本顶部的 `TEXT` 表；宿主改文案后用 `--text=<键>=<值>` 覆盖，`--text=<值>` 单独覆盖「继续」。
-- 证据写到 `outDir` 下的 `evidence.json`（或 `config-evidence.json`、`host-smoke-evidence.json`）与截图，只读操作，不改宿主数据。
-- `ui-probe` 覆盖卡片五态、原始提示词展开、错误分支、焦点陷阱与卡片/输入区重叠；`ui-config-probe` 覆盖配置表单字段、越界拒绝与保存，其证据由 `ui-config-assert` 判定控件形态（06 §11）。
-
-## 格式边界
-
-- 机器裁决代码与配置的风格：`.prettierrc.json`（无分号、单引号、行宽 100、多行结构补尾逗号）、`.prettierignore` 定义扫描面。
-- **两个忽略清单，改一个要同时想另一个。** `.prettierignore` 管代码与配置（它排除 `*.md` 与 `docs/`，所以 `pnpm run format` 不碰文档）；`.prettierignore.md` 只管 Markdown，且必须**自包含**——`--ignore-path` 会**替换**默认清单而不是追加，所以代码侧那几条要在它里面重抄一遍。新增一个该被两边都忽略的目录时，两个文件都得加，否则代码与文档的扫描面会分叉。
-- **Markdown 走同一条门禁，但只处理改到的文件。** `pnpm run format:md` 写入、`pnpm run format:md:check` 只读校验，`format:md:check` 已并入 `verify`，所以 `pre-push` 与 CI 都会跑。参数固定两个：`--prose-wrap preserve`（段落内换行一字不动）、`--embedded-language-formatting off`（围栏内示例代码不改），忽略清单是自包含的 `.prettierignore.md`，其中排除 `docs/spec/templates/`（模板正文与 `src/server/templates.ts` 手工同步）。
-- **`format:md` 默认全仓，给路径就只排这些文件**（`pnpm run format:md -- docs/spec/04-api.md`）。全仓重排是显式动作，不该是「排一下我改的文档」的副作用——2026-12-05 就因为写死的两个 glob 误改了两份无关文档。`pre-commit` 里由 `lint-staged` 直接调 `scripts/format-md.mjs`（暂存文件作为参数传入），参数只在 `FIXED_ARGS` 一处维护，两处排出同一种结果。
-- 没装格式化插件的编辑器靠 `.editorconfig` 对齐（缩进、换行、去尾随空白）。
-- 改格式规则的正确姿势：改 `.prettierrc.json`（Markdown 改 `scripts/format-md.mjs` 的 `FIXED_ARGS`——`format:md` 与 pre-commit 的 `lint-staged` 都从这里取参数，只有这一处）→ `pnpm run format` 或 `pnpm run format:md` → 单独的 `style:` 提交 → 把该提交在 `main` 上的 SHA 追加到 `.git-blame-ignore-revs`。
-- **`.git-blame-ignore-revs` 只写 `main` 上真实存在的提交。** 本仓库 PR 只允许 squash 合并，原提交 SHA 不会进 `main`；全量格式化合并后，另开一个小 PR 把 squash SHA 写进去。
-- 为什么这是一条 `CONTRIBUTING.md` 加规格、而不是 ADR：它是工具链配置的口径说明，不构成需要长期权衡的架构决定；`docs/adr/` 留给真正的架构选择（见规格 D25）。
-
-## CI 与合入
-
-- `.github/workflows/quality.yml` 在 push 到 `main` 与**指向 `main` 的** PR 上跑 `pnpm install --frozen-lockfile`（`HUSKY=0`，跳过钩子安装）、`node scripts/check-repo-sanity.mjs`（仓库健康检查）、`pnpm run verify`、`pnpm run probe:quality`（门禁自检），再以 `GIT_DIR`/`GIT_WORK_TREE` 指向真实仓库的环境复跑一遍 `pnpm run probe:quality`（模拟钩子环境，断言 HEAD 与工作区未变）。指向其它基线的 PR 不触发。
-- `gh pr checks <n>` 报 `no checks reported on the '…' branch` 不一定是工作流配错：PR 的 base 落后 `origin/main` 且 `mergeable=CONFLICTING` 时，GitHub 根本不创建 check run。先 `gh pr view <n> --json mergeable,mergeStateStatus`，是 `CONFLICTING` 就先 rebase 到 `origin/main` 再等 check（2026-12-08 实测，绕了半小时才发现）。
-- PR 合入前以 `quality` 通过为准；`main` 由人合并、只允许 squash。子代理与自动化的产出走 `dsh-*` / `feat/*` 分支 + PR，不直推 `main`（ruleset 仍允许普通快进推送，但不要这样做）。
-- 检出不用 `actions/checkout`：本仓库是 SHA-256 对象格式，它先 `git init`（sha1）再 fetch，直接失败。工作流改用 `git clone --depth=1 --branch`，原因写在 `.github/workflows/quality.yml` 的注释里。
-
-## 加依赖
-
-- 用 `pnpm add` / `pnpm add -D`，锁定文件一并提交；不要手改 `pnpm-lock.yaml`。
-- 运行时依赖要能进 `peerDependencies` 才算合理（本包发布产物只有 `dist/`）；纯工具链的包放 `devDependencies`。
-- `verify` 会跑 `pnpm run peers:check`（解析 `pnpm peers check --json`），`bad`、`missing`、`conflicts` 任一非空即失败；安装时出现 peer 警告不要只当日志看。
-- 新增依赖在 PR 里说明理由与体积影响。
+- 一条命令（worktree 里）：`pnpm run verify:ui:host -- --profile po-<worktree 后缀> --port 3099`；省略 `--profile` 时按 worktree 目录名推导（`dsh-<后缀>` → `po-<后缀>`），`--port` 默认 3099。
+- **`verify:full` 全绿不等于 UI 验收**：改过前端、服务端路由/宿主契约、验收脚本或其判定单测的推送必须另跑 `verify:ui:host`（或带 `DSH_UI_URL` 的 `verify:ui`）。
+- 手工步骤、token 获取、profile/版本对齐、`koffi` 构建、瞬态 `READY` 采样、跨相位几何折算与断言口径见 [docs/ops/host-probe.md](docs/ops/host-probe.md)。
 
 ## 目录结构
 

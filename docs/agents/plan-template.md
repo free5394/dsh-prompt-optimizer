@@ -20,7 +20,7 @@
 
 ## 开工前核对（执行 `/implement <plan>` 时）
 
-1. **先同步主线**：worktree 里 `git fetch origin && git merge --ff-only origin/main`；`--ff-only` 失败即停，不改用 rebase 或 reset 凑（见 `CONTRIBUTING.md`「在 worktree 里开工前先装依赖」）。
+1. **先同步主线**：worktree 里 `git fetch origin && git merge --ff-only origin/main`；`--ff-only` 失败即停，不改用 rebase 或 reset 凑（见 `CONTRIBUTING.md`「在 worktree 里开工前先装依赖」，脚本陷阱见 `docs/ops/gates.md`「worktree 依赖与脚本陷阱」）。
 2. **计划基线 ≠ 当前主线时做一次只读差异化核对**：`git diff <计划基线>..HEAD --stat`，并核对计划里写到的配置键、字段数、路由等结构化事实是否仍成立。基线就是计划文首写明的 commit，不在当前 `main` 历史上时尤其要核。
 3. **不再适用的条目改记为「已不适用（原因）」再开工**：缺哪些字段、对应断言或单测为什么落空，直接写在计划条目旁，不留给执行者凭记忆跳过，也不把计划文档悄悄改写成「实现说明」。
 4. **涉及配置键一致性时先跑自检**：`node scripts/check-spec-config.mjs`；涉及 `scripts/ui-*-probe.mjs` 或选择器写法时加 `node scripts/check-probe-selectors.mjs`（与「高风险实现假设」格同一口径）。
