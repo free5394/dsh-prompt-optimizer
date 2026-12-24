@@ -110,6 +110,27 @@
 - 疑似问题按现状记录并标待确认，不按「应该是」改写。
 - 未关闭项（`A-xx`、`Q-xx`）不得静默删除；关闭须给证据、日期与关闭人。
 
+### PR 完成定义（DoD）
+
+- 涉及行为、接口字段、错误码、配置项、文案或样式的改动，必须在同一 PR 同步对应主规格文档与 `08-acceptance.md` §6 验收绑定；否则评审阻塞。
+- 新增或修改 `docs/spec/templates/*.md` 元数据或增删模板时，由变更作者同步 `05-templates.md` 与 `test/templates-sync.test.ts`。
+- 跨文档改名或删除编号时，须扫全 `docs/spec/**/*.md`（含 `templates/`）。
+
+### 门禁覆盖边界（验什么 / 不验什么）
+
+以下列出各 `check-spec-*` 与 `check-locale-keys` 门禁的机械边界，避免将“门禁绿灯”误读为“全量规格一致”：
+
+| 门禁脚本                                  | 验什么                                                                                    | 不验什么                                                         |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `scripts/check-spec-paths.mjs`            | `docs/spec/**/*.md`（含 `templates/`）中 `src/`、`test/`、`scripts/` 路径真实存在         | 不验 `docs/` 前缀路径、仓外宿主源码路径与行号内容                |
+| `scripts/check-spec-config.mjs`           | `CONFIG_KEYS` 键集合在 `03` §1、`01` FR-24、`06` §11 的一致性                             | 不验默认值语义、UI 提示文案与保存期校验逻辑                      |
+| `scripts/check-spec-errors.mjs`           | 错误码项数 `N`（`03` §5、`04` §6、`00`/`01`）一致                                         | 不验具体码名、HTTP 状态码映射与 locale 文案键                    |
+| `scripts/check-spec-card-state.mjs`       | `CardState` / `PendingRun` / `DraftSnapshot` 字段与 `CardPhase` 对齐 `src/shared/card.ts` | 不验 `OptimizeRequestBody`、`ResultVersion`、`OptimizationGroup` |
+| `scripts/check-spec-card-transitions.mjs` | 6 个相位词表在 `02` §8 与 `src/shared/card.ts` 对得上                                     | 不验具体事件迁移条件、副作用与异常分支                           |
+| `scripts/check-locale-keys.mjs`           | 词典键登记、中英双语值与 `06` §7 一致、无死键、`t()` 字面量键存在                         | 不验动态拼接键、跨键语义与文案是否符合实际交互                   |
+| `scripts/check-spec-tables.mjs`           | Markdown 表格无孤儿表头、无空行截断、无同按钮主次矛盾                                     | 不验单元格内容准确性与跨表一致性                                 |
+| `scripts/check-spec-host-deps.mjs`        | Node 范围与 5 个 peer 版本矩阵对齐 `package.json`                                         | 不验宿主运行期 API 签名变化                                      |
+
 ## 7. 写作约定
 
 - 规格只描述可验证的行为、结构与契约；实现片段标注「仅用于说明，不用于实现」。
@@ -132,3 +153,4 @@
 | 2026-12-24 | 清理失效/错指引用并核验基线哈希（M-05、M-07、M-09…M-12）：标注 SHA-256 基线 commit，移除 `docs/specs/` 反引号、`US-01/08` 中 `FR-34`、`08` §6 中 `AC-49`，修正 `02` `FR-02`/`TM-16`/E-05/E-15、`06` §14 限定语、`07` §7 语病、`09` ADR-008/011/012 历史引用（不改 `src/`/`test/`）            |
 | 2026-12-24 | 量化不可判定条款并拆分快照（B-06…B-08、M-06、M-08）：量化 toast/flash/触达区/跨相位布局阈值，修正 `AC-03`/`TC-20` 对齐 `computeLayout`，明确 `direction` UTF-16 `maxLength` 限制，校准 `06` §8 与 `GLOSSARY.md`「区域头」/「探针锚点」，以 `【当前实现限制】` 显式分层（不改 `src/`/`test/`） |
 | 2026-12-24 | 补齐高风险沉默区与零守护门禁（S-01、S-03、S-05）：`parseTemplate` 加载期拦截 `system` 消息引用用户变量，`check-spec-paths.mjs` 扩大扫描 `docs/spec/templates/*.md`，补 `ErrorBoundary`/`trapTabFocus`/`icon.png`/128 KiB 单测，补充 `04` §5.3 `/reload` 失败表并更新 `05`/`07`/`08` §6        |
+| 2026-12-24 | 收口 S-08/S-04/S-07 与沉默区尾项：`README.md` §6 补门禁覆盖边界表与 PR DoD；`00`/`01` 补历史空号说明；`08` §2.3 补 TC 类别列；`09` ADR-001 标注仓外包名与版本；`04`/`02`/`07` 补未知字段、`502`/`499` 分叉、异常输出、压测规模与评测夹具脱敏条款                                              |

@@ -14,7 +14,7 @@
 
 - **状态**：已接受
 - **日期**：2026-12-04
-- **背景**：需求要求把优化结果「替换回输入框」。曾假设宿主不提供写 `composer` draft 的能力、只能复制到剪贴板。经源码勘察，`conversation.input.left` 槽位的 `standardProps` 直接提供 `inputActions: InputActions`，其中 `setDraft(text)` 可整段替换草稿（`dsh-client-ui-conversation/src/client/contract/input.ts:282`，实现 `input/facade.ts:229-237`），并合并 undo 历史、光标落结尾。
+- **背景**：需求要求把优化结果「替换回输入框」。曾假设宿主不提供写 `composer` draft 的能力、只能复制到剪贴板。经源码勘察，`conversation.input.left` 槽位的 `standardProps` 直接提供 `inputActions: InputActions`，其中 `setDraft(text)` 可整段替换草稿（外部宿主包 `@deepseek-ai/dsh-client-ui-conversation` `0.2.2-rc.5`：`dsh-client-ui-conversation/src/client/contract/input.ts:282`，实现 `input/facade.ts:229-237`），并合并 undo 历史、光标落结尾。
 - **决策**：采用 `props.inputActions.setDraft(resultText)` 作为替换实现，单次调用，整段替换。
 - **后果**：
   - 正面：无需 DOM hack，替换进入宿主 undo 栈，`Ctrl+Z` 可撤销。

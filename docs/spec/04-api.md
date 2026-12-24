@@ -115,7 +115,7 @@
 | `direction`  | `string`                          | 仅 `mode=iterate` 时必填 | `trim()` 后 ≤ 500 字符（码点）                      | 优化方向，只来自继续优化设置界面；新建组不发送该字段；`mode=iterate` 时 `trim()` 后为空返回 `E_BAD_REQUEST`；非 `iterate` 时可为空或仅空白，`trim()` 后的值作为 `direction` 变量参与模板渲染；`trim()` 后按码点计数，超 500 字符返回 `E_BAD_REQUEST`                                                                                              |
 | `stream`     | `boolean`                         | 否                       | 默认 `true`                                         | `false` 时返回一次性 JSON，用于客户端降级                                                                                                                                                                                                                                                                                                         |
 
-**客户端版本概念不进入请求**：优化组、版本号、`baseVersionId`、历史组都只存在于客户端 `CardState`。服务端每次只看到 `prompt` / `mode` / `templateId` / `direction`；继续优化时由客户端把当前显示版本的当前文本（含就地编辑）放入 `prompt`，固定 `mode=iterate`，`templateId` 取「通用迭代模板」（`iterate-general`，本轮唯一迭代模板）。**新建优化组不发送 `direction`**（卡片已无常驻方向输入，FR-13）；`direction` 只由继续优化设置界面的方向输入产生。
+**客户端版本概念不进入请求**：优化组、版本号、`baseVersionId`、历史组都只存在于客户端 `CardState`。服务端每次只看到 `prompt` / `mode` / `templateId` / `direction` / `stream`；**请求体中的未知多余字段会被服务端静默忽略**（不报 `400`、`src/server/optimize.ts` `checkOptimizeBody`）。继续优化时由客户端把当前显示版本的当前文本（含就地编辑）放入 `prompt`，固定 `mode=iterate`，`templateId` 取「通用迭代模板」（`iterate-general`，本轮唯一迭代模板）。**新建优化组不发送 `direction`**（卡片已无常驻方向输入，FR-13）；`direction` 只由继续优化设置界面的方向输入产生。
 
 ### 4.2 流式响应（默认）
 
@@ -413,7 +413,7 @@ async function optimize(req: OptimizeRequest, signal: AbortSignal, on: StreamHan
 }
 ```
 
-`toFailure` 读取统一错误体并映射为卡片错误：非 2xx 时 `code` 取响应体中的合法错误码，缺失或非法则按 HTTP 状态码映射（`codeForStatus`：401/403 → `E_AUTH`、409 → `E_NO_MODEL`、413 → `E_TOO_LONG`、≥500 → `E_INTERNAL`、其余 → `E_BAD_REQUEST`），`retryable` 取 `ERROR_RETRYABLE[code]`。失败落地位置：已有当前优化组时停留 `DONE` 并显示错误横幅，无当前组时进入 `ERROR`。客户端对连接层异常（`fetch` 拒绝、无响应体）与 `AbortError` 分别处理：用户停止走 `stopped` 收尾；其余非 `ApiFailure` 异常在卡片内按 `E_INTERNAL` 派发失败，不冒泡到组件错误边界。`E_MODEL_FAILED` 覆盖上游失败、流在 `done` 之前结束与 SSE 解析失败。
+`toFailure` 读取统一错误体并映射为卡片错误：非 2xx 时 `code` 取响应体中的合法错误码，缺失或非法则按 HTTP 状态码映射（`codeForStatus`：401/403 → `E_AUTH`、409 → `E_NO_MODEL`、413 → `E_TOO_LONG`、≥500 → `E_INTERNAL`、其余 → `E_BAD_REQUEST`；注：`502` → `E_INTERNAL`、`499` → `E_BAD_REQUEST` 为无响应体兜底时的刻意分叉，不按 `ERROR_STATUS` 逆查），`retryable` 取 `ERROR_RETRYABLE[code]`。失败落地位置：已有当前优化组时停留 `DONE` 并显示错误横幅，无当前组时进入 `ERROR`。客户端对连接层异常（`fetch` 拒绝、无响应体）与 `AbortError` 分别处理：用户停止走 `stopped` 收尾；其余非 `ApiFailure` 异常在卡片内按 `E_INTERNAL` 派发失败，不冒泡到组件错误边界。`E_MODEL_FAILED` 覆盖上游失败、流在 `done` 之前结束与 SSE 解析失败。
 
 ## 12. 与其他文档的关系
 
