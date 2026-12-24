@@ -36,7 +36,7 @@
   "template.group.user": "User prompts",
   "template.group.system": "System prompts",
   "direction.counter": "{count}/{max}",
-  "state.ready": "Choose Start to optimize again.",
+  "state.ready": "Click \"Optimize\" to start.",
   "state.running": "Generating…",
   "state.waiting": "Waiting for the model…",
   "state.stillGenerating": "Still generating…",
@@ -57,7 +57,7 @@
   "history.countLabel": "({count})",
   "history.empty": "No history yet",
   "history.restore": "Restore",
-  "history.readonly": "Restore to edit",
+  "history.readonly": "Restore to edit or continue",
   "action.optimize": "Optimize",
   "action.stop": "Stop",
   "action.copy": "Copy",
@@ -86,6 +86,6 @@
   "error.banner": "This run failed. Previous results were kept.",
   "error.boundary": "Plugin failed to load. Refresh the page.",
   "error.code": "Error code: {code}",
-  "error.templates": "Failed to load templates; the default template is in use",
+  "error.templates": "Failed to load templates; optimization is unavailable.",
   "state.emptyToast": "Type something first, then try again"
 }
