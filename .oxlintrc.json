@@ -28,7 +28,8 @@
     "eslint/prefer-const": "error",
     "typescript/ban-ts-comment": "error",
     // 安全硬判据（07 §4 输出处理、§6 隐私与数据留存、NFR-11 禁危险 API）：
-    // 纯文本渲染与不落盘承诺靠禁止注入与浏览器存储 API 兜底。
+    // 纯文本渲染与不落盘承诺靠禁止注入、控制台原始输出与浏览器存储 API 兜底。
+    "eslint/no-console": "error",
     "react/no-danger": "error",
     "eslint/no-eval": "error",
     "eslint/no-new-func": "error",
@@ -80,6 +81,7 @@
       // 探针与 jsdom 测试用 innerHTML 重置测试容器；生产源码不豁免。
       "files": ["**/scripts/**", "**/test/**"],
       "rules": {
+        "eslint/no-console": "off",
         "eslint/no-restricted-properties": [
           "error",
           {
