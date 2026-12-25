@@ -73,6 +73,20 @@
       {
         "property": "outerHTML",
         "message": "禁止 outerHTML：结果按纯文本渲染（07 §4）"
+      },
+      {
+        "property": "insertAdjacentHTML",
+        "message": "禁止 insertAdjacentHTML：结果按纯文本渲染（07 §4）"
+      },
+      {
+        "object": "document",
+        "property": "cookie",
+        "message": "禁止 document.cookie：卡片内容与鉴权凭据不得由脚本读写（07 §2/§6）"
+      },
+      {
+        "object": "document",
+        "property": "write",
+        "message": "禁止 document.write：结果按纯文本渲染（07 §4）"
       }
     ]
   },
