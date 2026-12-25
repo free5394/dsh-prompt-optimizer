@@ -111,4 +111,21 @@ describe('optimize_prompt 宿主契约', () => {
       },
     )
   })
+
+  it('上游抛出非 ToolFailure 异常时兜底为 HarnessError E_INTERNAL（S-10）', async () => {
+    const broken = createOptimizeTool({
+      ...deps(),
+      templates: () => {
+        throw new Error('unexpected crash')
+      },
+    })
+    await assert.rejects(
+      broken.execute({ prompt: '写清楚', mode: 'user' }, exec()),
+      (error: unknown) => {
+        assert.ok(error instanceof HarnessError)
+        assert.equal((error as HarnessError).code, 'E_INTERNAL')
+        return true
+      },
+    )
+  })
 })

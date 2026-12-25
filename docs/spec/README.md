@@ -2,7 +2,7 @@
 
 > 状态：active（索引与三层权威口径；经仓库主人批准）
 > 最后更新：2026-12-25
-> 事实基准：基线 commit `4bc8624b2f72e7f44b286596262abc2434c0af32dd5b3479a5fcc90147083e73`（SHA-256，短哈希 `4bc8624`），复核日期 2026-12-25
+> 事实基准：基线 commit `4bc8624b2f72e7f44b286596262abc2434c0af32dd5b3479a5fcc90147083e73`（SHA-256，短哈希 `4bc8624`；全目录源码事实基准以此为单源，其余篇引用本文件），复核日期 2026-12-25
 > 权威口径：本目录分三层——`active` 行为契约（权威，代码冲突须停下裁决）、`reference` 实现参考（随源码同步）、`archival` 历史留档（只读）；定义与冲突处理见 §1
 
 本目录是 `dsh-prompt-optimizer` 插件的规格与设计文档，遵循 SDD（Spec-Driven Development，规格驱动开发）。**产品已进入实现阶段：实现位于 `src/`、`test/`。本目录按三层权威组织：`active` 行为契约（权威）、`reference` 实现参考（派生/机检）、`archival` 历史留档（只读）；三层定义与冲突处理见 §1。** 技术细节仅以伪代码、接口签名、数据结构描述、示例片段呈现，以「仅用于说明，不用于实现」为总标注口径（不逐处重复标注）。
@@ -34,7 +34,7 @@
 | —    | [`README.md`](README.md)                       | `active`·索引与权威口径                       | 定位与权威关系、文档清单、阅读顺序、编号规则、覆盖矩阵、维护责任与触发矩阵、变更记录                                     |
 | 00   | [`00-overview.md`](00-overview.md)             | `active`·行为契约                             | 目标、运行环境、范围、不做清单、术语表、与上游关系、关键假设、变更记录                                                   |
 | 01   | [`01-requirements.md`](01-requirements.md)     | `active`·行为契约（FR 为历史编号）            | 用户故事、FR/NFR、优先级、待确认业务规则、漂移收敛记录                                                                   |
-| 02   | [`02-flows.md`](02-flows.md)                   | `active`·行为契约                             | 状态定义、主/自动开始/停止/继续优化/替换/关闭流程、TM-01..TM-34 状态迁移表、异常边界                                     |
+| 02   | [`02-flows.md`](02-flows.md)                   | `active`·行为契约                             | 状态定义、主/自动开始/停止/继续优化/替换/关闭流程、TM-01..TM-44 状态迁移表、异常边界                                     |
 | 03   | [`03-data-model.md`](03-data-model.md)         | `reference`·实现参考                          | 配置项、客户端 CardState/PendingRun/DraftSnapshot、渲染视图模型、SSE 帧、错误码、数据契约                                |
 | 04   | [`04-api.md`](04-api.md)                       | `reference`·实现参考                          | 通用约定、`/templates` `/optimize` `/reload` 路由、错误模型、工具契约、Config、包与宿主接口                              |
 | 05   | [`05-templates.md`](05-templates.md)           | `reference`·实现参考（模板正文为 `archival`） | 模板数据模型与归一化、内置清单、变量与渲染、双语策略、用户模板加载/校验、许可隔离                                        |
@@ -68,7 +68,7 @@
 | `D-xx`    | 决策与不做项                               | `00-overview.md` §3–§4                            | 历史编号，不复用                                                                                                                                         |
 | `AC-xx`   | 验收标准                                   | `08-acceptance.md` §1                             | 历史验收锚点，只增不复用；覆盖结论以 §6 为准                                                                                                             |
 | `TC-xx`   | 测试用例                                   | `08-acceptance.md` §2                             | 历史测试锚点，只增不复用                                                                                                                                 |
-| `TM-xx`   | 状态迁移（TM-01..TM-34）                   | `02-flows.md` §8                                  | 起始/终止相位词表由 `scripts/check-spec-card-transitions.mjs` 比对（词表级）                                                                             |
+| `TM-xx`   | 状态迁移（TM-01..TM-44）                   | `02-flows.md` §8                                  | 起始/终止相位词表由 `scripts/check-spec-card-transitions.mjs` 比对（词表级）                                                                             |
 | `ADR-xxx` | 架构决策记录                               | `09-adr.md`                                       | 编号一经分配不复用；决策理由不改写，偏差只写「实现注记」                                                                                                 |
 | `A-xx`    | 未定项与技术假设                           | `00-overview.md` §8                               | 原 `OQ-xx` 台账中仍有效的条目并入 §8；已定项写明口径，关闭不改号                                                                                         |
 | `Q-xx`    | 待确认业务规则                             | `01-requirements.md` §5                           | 原 `OQ-xx` 中涉及业务口径的条目并入此处                                                                                                                  |
@@ -136,9 +136,9 @@
 | 主题                         | 唯一权威主文档                              | 受门禁守护的镜像位置                                                                                                | 其他文档写法            |
 | ---------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ----------------------- |
 | 需求 ID 与优先级             | `01-requirements.md`                        | —                                                                                                                   | 链接 `FR-xx` / `NFR-xx` |
-| 状态迁移与异常边界           | `02-flows.md` §8–§9                         | `03-data-model.md` §5 错误码表（镜像同步）；`scripts/check-spec-card-transitions.mjs`（仅相位词表）                 | 链接 `TM-xx` / `E-xx`   |
+| 状态迁移与异常边界           | `02-flows.md` §8–§9                         | `scripts/check-spec-card-transitions.mjs`（仅相位词表）                                                             | 链接 `TM-xx` / `E-xx`   |
 | 配置项与状态模型             | `03-data-model.md` §1–§2                    | `check-spec-config.mjs`、`check-spec-card-state.mjs`                                                                | 摘要 + 链接             |
-| HTTP 字段、SSE 帧与错误码    | `04-api.md` §3–§6                           | `check-spec-errors.mjs`（仅项数）                                                                                   | 摘要 + 链接             |
+| HTTP 字段、SSE 帧与错误码    | `04-api.md` §3–§6                           | `03-data-model.md` §5 错误码表（镜像同步）；`check-spec-errors.mjs`（项数与码名集合）                               | 摘要 + 链接             |
 | 模板结构、变量与安全拦截     | `05-templates.md`                           | `test/templates-sync.test.ts`（仅内置 7 模板正文代码块）；`test/template-parse.test.ts`（加载期 `system` 变量拦截） | 摘要 + 链接             |
 | UI 布局、阈值与双语文案      | `06-ui.md` §2–§8                            | `check-locale-keys.mjs`、`check-styles-spec.mjs`                                                                    | 摘要 + 链接             |
 | 安全隐私、性能目标与许可隔离 | `07-security-nfr.md`                        | —                                                                                                                   | 摘要 + 链接             |
@@ -148,16 +148,16 @@
 
 以下列出各 `check-spec-*` 与 `check-locale-keys` 门禁的机械边界，避免将“门禁绿灯”误读为“全量规格一致”：
 
-| 门禁脚本                                  | 验什么                                                                                    | 不验什么                                                         |
-| ----------------------------------------- | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| `scripts/check-spec-paths.mjs`            | `docs/spec/**/*.md`（含 `templates/`）中 `src/`、`test/`、`scripts/` 路径真实存在         | 不验 `docs/` 前缀路径、仓外宿主源码路径与行号内容                |
-| `scripts/check-spec-config.mjs`           | `CONFIG_KEYS` 键集合在 `03` §1、`01` FR-24、`06` §11 的一致性                             | 不验默认值语义、UI 提示文案与保存期校验逻辑                      |
-| `scripts/check-spec-errors.mjs`           | 错误码项数 `N`（`03` §5、`04` §6、`00`/`01`）一致                                         | 不验具体码名、HTTP 状态码映射与 locale 文案键                    |
-| `scripts/check-spec-card-state.mjs`       | `CardState` / `PendingRun` / `DraftSnapshot` 字段与 `CardPhase` 对齐 `src/shared/card.ts` | 不验 `OptimizeRequestBody`、`ResultVersion`、`OptimizationGroup` |
-| `scripts/check-spec-card-transitions.mjs` | 6 个相位词表在 `02` §8 与 `src/shared/card.ts` 对得上                                     | 不验具体事件迁移条件、副作用与异常分支                           |
-| `scripts/check-locale-keys.mjs`           | 词典键登记、中英双语值与 `06` §7 一致、无死键、`t()` 字面量键存在                         | 不验动态拼接键、跨键语义与文案是否符合实际交互                   |
-| `scripts/check-spec-tables.mjs`           | Markdown 表格无孤儿表头、无空行截断、无同按钮主次矛盾                                     | 不验单元格内容准确性与跨表一致性                                 |
-| `scripts/check-spec-host-deps.mjs`        | Node 范围与 5 个 peer 版本矩阵对齐 `package.json`                                         | 不验宿主运行期 API 签名变化                                      |
+| 门禁脚本                                  | 验什么                                                                                                  | 不验什么                                                         |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `scripts/check-spec-paths.mjs`            | `docs/spec/**/*.md`（含 `templates/`）中 `src/`、`test/`、`scripts/` 路径真实存在（含命令字符串内路径） | 不验 `docs/` 前缀路径、仓外宿主源码路径与行号内容                |
+| `scripts/check-spec-config.mjs`           | `CONFIG_KEYS` 键集合在 `03` §1、`01` FR-24、`06` §11 的一致性                                           | 不验默认值语义、UI 提示文案与保存期校验逻辑                      |
+| `scripts/check-spec-errors.mjs`           | 错误码项数 `N` 与具体 `E_*` 码名集合（`03` §5、`04` §6、`00`/`01`）对齐 `ERROR_CODES`                   | 不验 HTTP 状态码映射与 locale 文案键                             |
+| `scripts/check-spec-card-state.mjs`       | `CardState` / `PendingRun` / `DraftSnapshot` 字段与 `CardPhase` 对齐 `src/shared/card.ts`               | 不验 `OptimizeRequestBody`、`ResultVersion`、`OptimizationGroup` |
+| `scripts/check-spec-card-transitions.mjs` | 6 个相位词表在 `02` §8 与 `src/shared/card.ts` 对得上                                                   | 不验具体事件迁移条件、副作用与异常分支                           |
+| `scripts/check-locale-keys.mjs`           | 词典键登记、中英双语值与 `06` §7 一致、无死键、`t()` 字面量键存在                                       | 不验动态拼接键、跨键语义与文案是否符合实际交互                   |
+| `scripts/check-spec-tables.mjs`           | Markdown 表格无孤儿表头、无空行截断、列数一致、无同按钮主次矛盾                                         | 不验单元格内容准确性与跨表一致性                                 |
+| `scripts/check-spec-host-deps.mjs`        | Node 范围与 5 个 peer 版本矩阵对齐 `package.json`                                                       | 不验宿主运行期 API 签名变化                                      |
 
 ## 7. 写作约定
 
@@ -187,3 +187,11 @@
 | 2026-12-24 | 调整 `NFR-10` 体积阈值口径：`dist/*.js` 运行时产物合计 ≤ 256 KiB（不含 `.d.ts`），并在 `scripts/build.mjs` 接入构建期自动校验，同步 `01`/`07`/`08`                                                                                                                                                 |
 | 2026-12-24 | 重定三层权威边界：`README.md` 明确 `active` 行为契约 / `reference` 实现参考 / `archival` 历史留档及冲突处理规则；`00`–`09` 与 `templates/` 页眉状态改为三档并标注受人工裁决章节；`AGENTS.md` 导航句同步；`09-adr.md` ADR-001 追加 dsh 0.3.x 基线复核实现注记（仅文档）                             |
 | 2026-12-25 | 批次 5 收口盲审 M-06、M-08、M-09、S-01、S-02：按单一事实源归属表收敛 8 类重复真相并补标 `03` §5 镜像；合并 TM-24/TM-31 并补全迁移与异常边界；补齐阈值常量、关闭三要素与 `AUD-` 审核号前缀；刷新基线至 `4bc8624`                                                                                    |
+
+## 已裁决暂缓清单（2026-12-25）
+
+以下建议项经维护者确认有意暂缓，而非遗漏，后续审核无需重复报错：
+
+- `S-01`：`03`–`07`、`README`、`08` §6 不铺开全量原子条款 ID，仅在高频跨篇规则保留单源锚点。
+- `S-10`：不扩展 `check-styles-spec.mjs` 规则，不新增 `00-overview.md` `D-*` 自动化评审门禁。
+- `.dsh-po-select` 在 `@media (pointer: coarse)` 下暂不扩至 44px 触达区（见 `06-ui.md` §12），留待移动端触控专项评估。

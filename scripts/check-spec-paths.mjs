@@ -45,13 +45,17 @@ function candidatePaths(line) {
   let match
   while ((match = CODE_SPAN.exec(line)) !== null) {
     const raw = match[1].trim()
-    if (!CHECKED_PREFIXES.some((prefix) => raw.startsWith(prefix))) continue
-    if (raw.includes('*')) continue
-    if (raw.endsWith('/')) continue
     // 免检标记只作用于紧跟其后的这一个 code span，不能顺手放过同一行里的真实路径。
     const trailingText = line.slice(match.index + match[0].length).split('`')[0]
     const marker = PLANNED_MARKERS.find((item) => trailingText.includes(item))
-    found.push({ path: raw.replace(LINE_SUFFIX, ''), marker })
+    // 按空白分词以覆盖 `pnpm run test:one test/foo.test.ts`、`node scripts/bar.mjs` 等命令内路径。
+    for (const part of raw.split(/\s+/)) {
+      const token = part.replace(/^['"]+|['",;]+$/g, '')
+      if (!CHECKED_PREFIXES.some((prefix) => token.startsWith(prefix))) continue
+      if (token.includes('*')) continue
+      if (token.endsWith('/')) continue
+      found.push({ path: token.replace(LINE_SUFFIX, ''), marker })
+    }
   }
   return found
 }

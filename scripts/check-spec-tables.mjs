@@ -83,12 +83,22 @@ function tableBlocks(lines) {
     return {
       start: block.start,
       end: block.start + block.lines.length - 1,
+      lines: block.lines,
       headerShape: cellText(header),
       hasDelimiter: delim,
       dataRows: block.lines.length - (delim ? 2 : 1),
       hasContent: block.lines.some((line) => !isBlank(line) && !isDelimiterRow(line)),
     }
   })
+}
+
+/** 按未转义竖线统计 GFM 表格一行的单元格数。 */
+function countCells(line) {
+  return line
+    .trim()
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split(/(?<!\\)\|/).length
 }
 
 /** 表头指纹：列数与各列文字，用来判「同一张表被劈成两半」。 */
@@ -118,8 +128,28 @@ function onlyFillers(lines, from, to) {
 function findProblems(lines) {
   const blocks = tableBlocks(lines)
   const problems = []
+  lines.forEach((line, index) => {
+    if (/^>\s*\|/.test(line.trimStart())) {
+      problems.push({
+        kind: 'quoted-table',
+        line: index + 1,
+        message: `第 ${index + 1} 行出现引用块包裹表格行（> | ... |），可能是表格中间插入引用注记导致 format:md 吞表`,
+      })
+    }
+  })
   blocks.forEach((block, index) => {
     if (!block.hasDelimiter) return
+    const expectedCols = countCells(block.lines[0])
+    for (let offset = 1; offset < block.lines.length; offset += 1) {
+      const actualCols = countCells(block.lines[offset])
+      if (actualCols !== expectedCols) {
+        problems.push({
+          kind: 'columns',
+          line: block.start + offset + 1,
+          message: `第 ${block.start + offset + 1} 行有 ${actualCols} 列，与表头 ${expectedCols} 列不一致`,
+        })
+      }
+    }
     const previous = blocks[index - 1]
     if (block.dataRows < 1) {
       // 只剩表头与分隔行：紧贴前一块时是它的续行尾巴（由前一块判），否则是一张空表头。
@@ -205,7 +235,7 @@ function main() {
     process.exit(1)
   }
   console.log(
-    `[check-spec-tables] ${files.length} 份规格表格完整：无孤儿表头、无被空行截断的表格、无同按钮主次矛盾`,
+    `[check-spec-tables] ${files.length} 份规格表格完整：无孤儿表头、无被空行截断的表格、列数一致、无同按钮主次矛盾`,
   )
 }
 

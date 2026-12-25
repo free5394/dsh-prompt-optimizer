@@ -7,7 +7,7 @@
  */
 
 import assert from 'node:assert/strict'
-import { statSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { describe, it } from 'node:test'
 
 import { apply, type HostContext } from '../src/index.ts'
@@ -90,8 +90,32 @@ describe('optimize_prompt 工具注册', () => {
 })
 
 describe('插件图标资源', () => {
-  it('icon/icon.png 存在且不超过 256 KiB（FR-26 / AC-28）', () => {
-    const size = statSync(new URL('../icon/icon.png', import.meta.url)).size
+  it('icon/icon.png 存在、不超过 256 KiB 且为正方形合法 PNG（FR-26 / AC-28）', () => {
+    const iconUrl = new URL('../icon/icon.png', import.meta.url)
+    const size = statSync(iconUrl).size
     assert.ok(size > 0 && size <= 256 * 1024, `icon.png 体积超出 256 KiB：${String(size)}`)
+    const bytes = readFileSync(iconUrl)
+    assert.deepEqual(
+      [...bytes.subarray(0, 8)],
+      [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+      'icon.png 必须为合法 PNG 魔数',
+    )
+    const width = bytes.readUInt32BE(16)
+    const height = bytes.readUInt32BE(20)
+    assert.ok(width > 0 && width === height, `icon.png 必须为正方形，实际 ${width}x${height}`)
+  })
+
+  it('package.json 导出与打包声明完整（04 §9.1）', () => {
+    const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
+      types?: string
+      exports?: Record<string, unknown>
+      files?: string[]
+      dsh?: { client?: unknown }
+    }
+    assert.equal(pkg.types, './dist/types/index.d.ts')
+    assert.ok(pkg.exports && '.' in pkg.exports && './icon' in pkg.exports)
+    assert.ok(Array.isArray(pkg.files) && pkg.files.includes('dist'))
+    assert.ok(pkg.files.includes('icon'))
+    assert.ok(pkg.dsh && 'client' in pkg.dsh)
   })
 })

@@ -1016,7 +1016,9 @@ test('DONE 顶部模板条常显模板下拉，只服务下一次优化', async 
   // 底部运行栏不再承载模板下拉（#87 D3 → R1 上提）。
   const runbar = document.querySelector('[data-dsh-po-runbar]')
   assert.equal(runbar?.contains(select), false, '模板下拉不应在底部运行栏内')
-  // 顶部模板条位于对照区（原始提示词）之前：常显于主体之上。
+  // 顶部模板条位于可滚动主体首行（随主体滚动），且在对照区之前（FR-46）。
+  const cardBody = document.querySelector('.dsh-po-card__body')
+  assert.equal(cardBody?.firstElementChild, templateBar, '模板条应为可滚动主体首行')
   const compare = document.querySelector('[data-dsh-po-compare]')
   assert.ok(compare !== null, '应有对照区')
   assert.equal(
@@ -2856,4 +2858,213 @@ test('卡片发出的 Accept-Language 取挂载时的语言快照，不随宿主
       Object.defineProperty(navigator, 'language', originalNavigatorLanguage)
     }
   }
+})
+
+test('FR-43 方向输入按未 trim 码点计数、按 trim 后码点校验，并兼容增补字符与纯空白拦截', async () => {
+  await mountDone('把这句话改得更礼貌', { t: tZh })
+  await clickAction('continueOptimize')
+
+  const textarea = document.querySelector<HTMLTextAreaElement>('#dsh-po-iterate-direction')
+  assert.ok(textarea !== null, '应有方向输入框')
+  assert.equal(textarea.maxLength, 500, '原生 maxLength 应为 500')
+
+  await act(async () => {
+    setInputValue(textarea, '   \n\t ')
+  })
+  assert.equal(findAction('iterateSubmit')?.disabled, true, '纯空白应禁用提交')
+
+  await act(async () => {
+    setInputValue(textarea, `${'a'.repeat(450)} `)
+  })
+  const counter = document.querySelector('.dsh-po-counter')
+  assert.ok(counter?.textContent?.includes('451/500') === true, '超过 450 应按未 trim 码点显示计数')
+  assert.equal(findAction('iterateSubmit')?.disabled, false, 'trim 后 450 码点应允许提交')
+
+  await act(async () => {
+    setInputValue(textarea, '😀'.repeat(250))
+  })
+  assert.equal(findAction('iterateSubmit')?.disabled, false, '250 个增补字符（500 UTF-16）应可提交')
+
+  await act(async () => {
+    setInputValue(textarea, 'a'.repeat(501))
+  })
+  assert.equal(findAction('iterateSubmit')?.disabled, true, '501 码点应禁用提交')
+})
+
+test('E-24 主卡片模板清单失败或为空时禁用下拉，不退化文本框也不显示 config.templateUnavailable', async () => {
+  globalThis.fetch = (async () =>
+    new Response(JSON.stringify({ code: 'E_INTERNAL', message: 'boom' }), {
+      status: 500,
+      headers: { 'content-type': 'application/json' },
+    })) as typeof fetch
+  await mount('把这句话改得更礼貌')
+  await waitFor(
+    () => document.body.textContent?.includes('error.templates') === true,
+    '加载失败提示',
+  )
+  const failSelect = document.querySelector<HTMLSelectElement>('select[data-dsh-po-template]')
+  assert.ok(failSelect !== null && failSelect.disabled, '加载失败时主卡片应渲染禁用 select')
+  assert.equal(document.querySelector('input#dsh-po-template'), null, '主卡片不得退化为文本框')
+  assert.equal(
+    document.body.textContent?.includes('config.templateUnavailable'),
+    false,
+    '主卡片不得使用设置页降级文案',
+  )
+
+  for (const root of roots.splice(0)) {
+    act(() => root.unmount())
+  }
+  document.body.innerHTML = '<div data-composer-card></div>'
+  globalThis.fetch = (async () =>
+    new Response(
+      JSON.stringify({ version: '0.1.0', templates: [], errors: [], templateDirExists: false }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    )) as typeof fetch
+  await mount('把这句话改得更礼貌')
+  await waitFor(
+    () =>
+      document.querySelector<HTMLSelectElement>('select[data-dsh-po-template]')?.disabled === true,
+    '空清单禁用下拉',
+  )
+  assert.equal(document.querySelector('input#dsh-po-template'), null, '空清单不得退化为文本框')
+  assert.equal(
+    document.body.textContent?.includes('config.templateUnavailable'),
+    false,
+    '空清单不得使用设置页降级文案',
+  )
+})
+
+test('结果中 URL 不可点击，仅 E_NO_MODEL 错误块渲染同源 /settings 链接', async () => {
+  await mountDone('把这句话改得更礼貌', { t: tZh }, '参考 https://example.com/path')
+  assert.equal(
+    document.querySelectorAll('[data-dsh-po-opt-region] a').length,
+    0,
+    '结果正文中的 URL 不得渲染为链接',
+  )
+
+  for (const root of roots.splice(0)) {
+    act(() => root.unmount())
+  }
+  document.body.innerHTML = '<div data-composer-card></div>'
+  stubFetch(() =>
+    Promise.resolve(
+      new Response(JSON.stringify({ code: 'E_NO_MODEL', message: '未配置模型' }), {
+        status: 409,
+        headers: { 'content-type': 'application/json' },
+      }),
+    ),
+  )
+  await mount('把这句话改得更礼貌', { t: tZh })
+  await waitFor(() => document.querySelector('[data-dsh-po-error]') !== null, 'E_NO_MODEL 错误块')
+  const link = document.querySelector<HTMLAnchorElement>('[data-dsh-po-error] a[href="/settings"]')
+  assert.ok(link !== null, 'E_NO_MODEL 应渲染固定同源 /settings 链接')
+  assert.equal(link.getAttribute('target'), '_blank', '应在独立标签页打开')
+  assert.equal(link.getAttribute('rel'), 'noreferrer', '应声明 noreferrer')
+})
+
+test('E_ABORTED 若异常落入 ERROR 错误块则兜底展示 error.internal 文案', async () => {
+  stubFetch(() =>
+    Promise.resolve(
+      new Response(JSON.stringify({ code: 'E_ABORTED', message: 'aborted' }), {
+        status: 499,
+        headers: { 'content-type': 'application/json' },
+      }),
+    ),
+  )
+  await mount('把这句话改得更礼貌', { t: tZh })
+  await waitFor(() => document.querySelector('[data-dsh-po-error]') !== null, 'E_ABORTED 错误块')
+  const errorBox = document.querySelector('[data-dsh-po-error]')
+  assert.ok(
+    errorBox?.textContent?.includes(zhMessages['error.internal'] ?? 'error.internal') === true,
+    'E_ABORTED 应兜底展示 error.internal 中文文案',
+  )
+})
+
+test('TC-15：草稿未 trim 超过 20000 码点时前端预检拦截，不发请求并显示 error.tooLong', async () => {
+  let optimizeCalls = 0
+  stubFetch(() => {
+    optimizeCalls += 1
+    return Promise.resolve(new Response('unexpected', { status: 500 }))
+  })
+  // 前后各带一个空格：未 trim 为 20001 码点，trim 后为 19999 码点，验证前端保守预检口径。
+  const draft = ` ${'a'.repeat(19_999)} `
+  await mount(draft, { t: tZh })
+  await waitFor(() => document.querySelector('[data-dsh-po-error]') !== null, 'TC-15 错误块')
+  assert.equal(optimizeCalls, 0, '前端超长预检拦截时不得发起 /optimize 请求')
+  const errorBox = document.querySelector('[data-dsh-po-error]')
+  assert.ok(
+    errorBox?.textContent?.includes(tZh('error.tooLong', { max: 20_000 })) === true,
+    'TC-15 错误块应展示 error.tooLong（含 20000 上限）',
+  )
+})
+
+test('M-17：历史组迭代版本 v2 的 tooltip 按所属组查基准，显示基于 v1', async () => {
+  await mountDone('原始提示词', { t: tZh }, '第一组 v1')
+  // 继续优化产生第一组 v2（baseVersionId 指向第一组 v1）
+  await clickAction('continueOptimize')
+  await waitFor(() => document.querySelector('#dsh-po-iterate-direction') !== null, '模态框')
+  const directionInput = document.querySelector<HTMLTextAreaElement>('#dsh-po-iterate-direction')
+  assert.ok(directionInput !== null, '应有方向输入框')
+  await act(async () => {
+    setInputValue(directionInput, '更简洁')
+  })
+  stubFetch(() =>
+    Promise.resolve(
+      new Response(
+        JSON.stringify({
+          requestId: 'req_iter',
+          templateId: 'iterate-general',
+          mode: 'iterate',
+          text: '第一组 v2',
+          durationMs: 10,
+          model: { provider: 'p', model: 'm' },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    ),
+  )
+  await clickAction('iterateSubmit')
+  await waitFor(
+    () =>
+      document.querySelectorAll('[data-dsh-po-opt-region] [data-dsh-po-versions] button').length ===
+      2,
+    '第一组出现 v2',
+  )
+  // 新建第二组，使第一组进入历史区
+  stubFetch(() =>
+    Promise.resolve(
+      new Response(
+        JSON.stringify({
+          requestId: 'req_g2',
+          templateId: 'user-basic',
+          mode: 'user',
+          text: '第二组 v1',
+          durationMs: 10,
+          model: { provider: 'p', model: 'm' },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    ),
+  )
+  await clickAction('optimize')
+  await waitFor(
+    () => document.querySelectorAll('[data-dsh-po-history-group]').length === 1,
+    '第一组进入历史',
+  )
+  const historySummary = document.querySelector<HTMLElement>('[data-dsh-po-history] > summary')
+  await act(async () => {
+    historySummary?.click()
+  })
+  const chips = [
+    ...document.querySelectorAll<HTMLButtonElement>(
+      '[data-dsh-po-history-group] [data-dsh-po-versions] button',
+    ),
+  ]
+  const v2 = chips.find((chip) => chip.textContent?.trim() === 'v2')
+  assert.ok(v2 !== undefined, '历史组应有 v2 chip')
+  assert.equal(
+    v2.getAttribute('title'),
+    tZh('version.tooltip.iterate', { n: 1 }),
+    '历史组 v2 的 tooltip 必须按所属组显示基于 v1',
+  )
 })

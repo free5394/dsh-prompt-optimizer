@@ -215,4 +215,28 @@ describe('parseTemplate', () => {
     assert.equal(template.content.zh[0]?.text, '{{ originalPrompt }} 与 {{originalPrompt}}')
     assert.equal(parseTemplate(userTemplate()).content.zh[0]?.role, 'system')
   })
+
+  it('拒绝全空白消息正文、按 UTF-8 字节计 32 KiB 上限，iterate 双变量按 zh ∪ en 判定（M-13）', () => {
+    rejects(
+      userTemplate({ content: [{ role: 'user', text: '   \n\t ' }] }),
+      /content\[0\]\.content 必须是非空字符串/,
+    )
+    // 「中」为 3 字节 UTF-8：10923 个 = 32769 字节 > 32768。
+    rejects(
+      userTemplate({ content: [{ role: 'user', text: '中'.repeat(10_923) }] }),
+      /content 单条消息不能超过 32768 字节/,
+    )
+    // zh 与 en 各自仅含一个变量，但并集包含两个迭代变量时允许通过。
+    assert.doesNotThrow(() =>
+      parseTemplate(
+        userTemplate({
+          mode: 'iterate',
+          content: {
+            zh: [{ role: 'user', text: '{{lastOptimizedPrompt}}' }],
+            en: [{ role: 'user', text: '{{iterateInput}}' }],
+          },
+        }),
+      ),
+    )
+  })
 })

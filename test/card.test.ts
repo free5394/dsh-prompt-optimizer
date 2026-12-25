@@ -646,3 +646,34 @@ describe('空输出 done', () => {
     assert.equal(selectedVersion(state)?.text, '第一版')
   })
 })
+
+describe('STOPPING 迟到帧与关闭（TM-17 / TM-37 / TM-41）', () => {
+  it('STOPPING 忽略迟到 done / delta / error 并保持 stopping', () => {
+    let state = reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 })
+    state = reduceCard(state, { type: 'stop' })
+    assert.equal(state.phase, 'stopping')
+
+    const afterDone = reduceCard(state, { type: 'done', text: '迟到', at: 2 })
+    assert.equal(afterDone.phase, 'stopping')
+    assert.equal(afterDone.groups.length, 0)
+
+    const afterDelta = reduceCard(state, { type: 'delta', text: '碎片' })
+    assert.equal(afterDelta.phase, 'stopping')
+    assert.equal(afterDelta.streamBuffer, '')
+
+    const afterError = reduceCard(state, { type: 'fail', code: 'E_MODEL_FAILED' })
+    assert.equal(afterError.phase, 'stopping')
+    assert.equal(afterError.errorCode, undefined)
+  })
+
+  it('STOPPING 收到 close 时进入 closed 并丢弃全部优化组', () => {
+    let state = reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 })
+    state = reduceCard(state, { type: 'done', text: '第一版', at: 2 })
+    state = reduceCard(state, { type: 'start', request: REQUEST, at: 3 })
+    state = reduceCard(state, { type: 'stop' })
+    state = reduceCard(state, { type: 'close' })
+    assert.equal(state.phase, 'closed')
+    assert.equal(state.groups.length, 0)
+    assert.equal(state.pendingRun, undefined)
+  })
+})

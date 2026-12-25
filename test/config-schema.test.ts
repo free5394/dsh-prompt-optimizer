@@ -30,4 +30,10 @@ describe('服务端 Config schema', () => {
     assert.equal('countdownSeconds' in resolved, false)
     assert.equal('stream' in resolved, false)
   })
+
+  it('maxInputChars 越界或非整数时由 schemastery 拒绝', () => {
+    for (const invalid of [999, 200_001, 1000.5]) {
+      assert.throws(() => new Config({ ...CONFIG_DEFAULTS, maxInputChars: invalid }))
+    }
+  })
 })

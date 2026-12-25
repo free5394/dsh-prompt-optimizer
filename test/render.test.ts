@@ -123,4 +123,33 @@ describe('内置模板', () => {
       ['user-basic', 'user-pro', 'user-plan'],
     )
   })
+
+  it('多条 system 消息合并时以 \\n\\n 分隔并计入 bytes（M-13）', () => {
+    const rendered = renderPrompt(
+      {
+        id: 'multi-sys',
+        name: { zh: '多系统', en: 'Multi sys' },
+        description: { zh: '说明', en: 'Desc' },
+        mode: 'user',
+        version: '1.0.0',
+        content: {
+          zh: [
+            { role: 'system', text: '第一段' },
+            { role: 'system', text: '第二段' },
+            { role: 'user', text: '{{originalPrompt}}' },
+          ],
+          en: [
+            { role: 'system', text: 'First' },
+            { role: 'system', text: 'Second' },
+            { role: 'user', text: '{{originalPrompt}}' },
+          ],
+        },
+      },
+      'zh',
+      { originalPrompt: 'abc' },
+    )
+    assert.equal(rendered.system, '第一段\n\n第二段')
+    // 多条 system 间以 \n\n 连接，bytes 必须计入该分隔符字节（2 字节，见 05-templates.md §4.1）。
+    assert.equal(rendered.bytes, Buffer.byteLength('第一段\n\n第二段', 'utf8') + 3)
+  })
 })

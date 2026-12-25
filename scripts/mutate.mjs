@@ -26,6 +26,7 @@
 import { spawnSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 import { abort, argValue, repoRootFromHere, runMain } from './check-lib.mjs'
 
@@ -123,7 +124,11 @@ function main() {
   writeFileSync(target, mutated, 'utf8')
   let status
   try {
-    const result = spawnSync('sh', ['-c', command], { stdio: 'inherit', cwd: repoRootFromHere() })
+    const result = spawnSync(command, {
+      stdio: 'inherit',
+      cwd: repoRootFromHere(),
+      shell: true,
+    })
     status = result.status
   } finally {
     // 还原放在 finally：命令被信号打断也要把文件放回去。
@@ -137,6 +142,9 @@ function main() {
   console.log(`[mutate] 已抓住（命令退出 ${String(status)}），工作区已还原`)
 }
 
-if (process.argv[1] !== undefined && import.meta.url === `file://${process.argv[1]}`) {
+if (
+  process.argv[1] !== undefined &&
+  import.meta.url === pathToFileURL(resolve(process.argv[1])).href
+) {
   runMain(main, 'mutate')
 }

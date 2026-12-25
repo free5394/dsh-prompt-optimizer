@@ -321,7 +321,7 @@ async function readCrossPhaseFrame() {
               left: footBox.left,
               width: footBox.width,
               height: footBox.height,
-              minHeight: window.getComputedStyle(foot).minHeight,
+              minHeight: Number.parseFloat(window.getComputedStyle(foot).minHeight),
             },
     }
     // 两帧的纵向锚点会受页面滚动/容器偏移影响：统一折算成相对 compare 顶的偏移再比较。

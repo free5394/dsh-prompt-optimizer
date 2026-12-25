@@ -177,7 +177,7 @@ describe('配置字段表', () => {
 })
 
 describe('错误码文案', () => {
-  it('每个展示型错误码的文案键中英齐全（E_ABORTED 静默丢弃）', () => {
+  it('每个展示型错误码的文案键中英齐全（E_ABORTED 无专属键，异常落卡片兜底 error.internal）', () => {
     const displayed = ERROR_CODES.filter((code) => code !== 'E_ABORTED')
     assert.deepEqual(
       [...displayed].sort(),

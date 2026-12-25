@@ -149,4 +149,25 @@ describe('toFailure 的状态码兜底', () => {
       )
     })
   }
+
+  it('流式响应 body 为 null 时抛 E_INTERNAL（S-10）', async () => {
+    mockFetch(
+      new Response(null, {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream; charset=utf-8' },
+      }),
+    )
+    await assert.rejects(
+      runOptimize(
+        { prompt: '原始提示词', mode: 'user', stream: true },
+        { onDelta: () => {}, onDone: () => {}, onError: () => {} },
+      ),
+      (error: unknown) => {
+        assert.ok(error instanceof ApiFailure)
+        assert.equal(error.code, 'E_INTERNAL')
+        assert.equal(error.retryable, ERROR_RETRYABLE.E_INTERNAL)
+        return true
+      },
+    )
+  })
 })

@@ -17,7 +17,7 @@ import { describe, it } from 'node:test'
 
 import { parseSse } from '../src/shared/sse.ts'
 import { CONFIG_DEFAULTS, type PromptOptimizerConfig } from '../src/shared/config.ts'
-import { MAX_BODY_BYTES } from '../src/shared/api.ts'
+import { MAX_BODY_BYTES, type OptimizeResultBody } from '../src/shared/api.ts'
 import { sendJson } from '../src/server/http.ts'
 import { BUILTIN_TEMPLATES } from '../src/server/builtin-templates.ts'
 import { createTemplateLibrary } from '../src/server/template-library.ts'
@@ -217,6 +217,42 @@ describe('POST /reload', () => {
     assert.equal(res.statusCode, 405)
     assert.equal(res.headers.allow, 'POST')
   })
+
+  it('缺少或非 JSON Content-Type 返回 400 E_BAD_REQUEST，空体带 JSON 头正常通过', async () => {
+    const noCtReq = new FakeRequest()
+    noCtReq.method = 'POST'
+    delete noCtReq.headers['content-type']
+    const noCtRes = new FakeResponse()
+    reloadHandler(deps())(
+      noCtReq as unknown as IncomingMessage,
+      noCtRes as unknown as ServerResponse,
+    )
+    assert.equal(noCtRes.statusCode, 400)
+    assert.equal((JSON.parse(noCtRes.body()) as { code: string }).code, 'E_BAD_REQUEST')
+
+    const textCtReq = new FakeRequest()
+    textCtReq.method = 'POST'
+    textCtReq.headers['content-type'] = 'text/plain'
+    const textCtRes = new FakeResponse()
+    reloadHandler(deps())(
+      textCtReq as unknown as IncomingMessage,
+      textCtRes as unknown as ServerResponse,
+    )
+    assert.equal(textCtRes.statusCode, 400)
+    assert.equal((JSON.parse(textCtRes.body()) as { code: string }).code, 'E_BAD_REQUEST')
+
+    const emptyBodyReq = new FakeRequest()
+    emptyBodyReq.method = 'POST'
+    emptyBodyReq.headers['content-type'] = 'application/json; charset=utf-8'
+    const emptyBodyRes = new FakeResponse()
+    reloadHandler(deps())(
+      emptyBodyReq as unknown as IncomingMessage,
+      emptyBodyRes as unknown as ServerResponse,
+    )
+    await emptyBodyRes.finished
+    assert.equal(emptyBodyRes.statusCode, 200)
+    assert.equal((JSON.parse(emptyBodyRes.body()) as { reloaded: boolean }).reloaded, true)
+  })
 })
 
 describe('POST /optimize', () => {
@@ -373,8 +409,17 @@ describe('POST /optimize', () => {
       stream: false,
     })
     assert.equal(res.statusCode, 200)
-    const body = JSON.parse(res.body()) as { usage?: { inputTokens?: number } }
-    assert.equal(body.usage?.inputTokens, 7)
+    const body = JSON.parse(res.body()) as OptimizeResultBody
+    const typed = {
+      requestId: body.requestId,
+      templateId: body.templateId,
+      mode: body.mode,
+      text: body.text,
+      durationMs: body.durationMs,
+      model: body.model,
+      usage: body.usage,
+    } satisfies OptimizeResultBody
+    assert.equal(typed.usage?.inputTokens, 7)
   })
 
   it('客户端断开后中止上游请求', async () => {
@@ -536,5 +581,80 @@ describe('工具与卡片一致', () => {
     assert.equal(value.text, body.text)
     assert.equal(value.templateId, body.templateId)
     assert.equal(value.mode, body.mode)
+  })
+})
+
+describe('路由边界与快照隔离（S-10）', () => {
+  it('llm.stream 同步抛错时返回 502 E_MODEL_FAILED', async () => {
+    const llm = (): LlmLike => ({
+      stream: () => {
+        throw new Error('sync boom')
+      },
+    })
+    const res = await post(optimizeHandler(deps({ llm })), {
+      prompt: '你好',
+      mode: 'user',
+      stream: false,
+    })
+    assert.equal(res.statusCode, 502)
+    assert.equal((JSON.parse(res.body()) as { code: string }).code, 'E_MODEL_FAILED')
+  })
+
+  it('非流式上游返回 aborted 分块时映射 499 E_ABORTED', async () => {
+    const llm = (): LlmLike => ({
+      stream: () => streamOf([{ type: 'finish', reason: { kind: 'aborted' } }]),
+    })
+    const res = await post(optimizeHandler(deps({ llm })), {
+      prompt: '你好',
+      mode: 'user',
+      stream: false,
+    })
+    assert.equal(res.statusCode, 499)
+    assert.equal((JSON.parse(res.body()) as { code: string }).code, 'E_ABORTED')
+  })
+
+  it('非 POST 方法 405 同时返回 JSON 错误体与 allow 头', () => {
+    const req = new FakeRequest()
+    req.method = 'GET'
+    const res = new FakeResponse()
+    optimizeHandler(deps())(req as unknown as IncomingMessage, res as unknown as ServerResponse)
+    assert.equal(res.statusCode, 405)
+    assert.equal(res.headers.allow, 'POST')
+    assert.equal((JSON.parse(res.body()) as { code: string }).code, 'E_BAD_REQUEST')
+  })
+
+  it('未知请求字段被忽略且流式 start/done 共用同一 requestId', async () => {
+    const llm = (): LlmLike => ({
+      stream: () =>
+        streamOf([
+          { type: 'text-delta', text: 'ok' },
+          { type: 'finish', reason: { kind: 'stop' } },
+        ]),
+    })
+    const res = await post(optimizeHandler(deps({ llm })), {
+      prompt: '你好',
+      mode: 'user',
+      stream: true,
+      extraUnknown: 'ignored',
+    })
+    assert.equal(res.statusCode, 200)
+    const frames = parseSse(res.body())
+    const startFrame = frames.find((f) => f.event === 'start')
+    const doneFrame = frames.find((f) => f.event === 'done')
+    assert.ok(startFrame !== undefined && doneFrame !== undefined)
+    const startId = (startFrame.data as { requestId: string }).requestId
+    const doneId = (doneFrame.data as { requestId: string }).requestId
+    assert.ok(startId.length > 0)
+    assert.equal(startId, doneId)
+  })
+
+  it('reload 重建索引不影响调用前已持有的模板快照（S-10）', () => {
+    const before = TEMPLATES.snapshot().templates.map((t) => t.id)
+    const reloaded = TEMPLATES.reload()
+    assert.equal(reloaded.count, 0)
+    assert.deepEqual(
+      TEMPLATES.snapshot().templates.map((t) => t.id),
+      before,
+    )
   })
 })

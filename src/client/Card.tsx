@@ -376,7 +376,6 @@ export function Card(props: CardProps) {
     }))
   }, [state.templates, t, mountedLanguage])
   const historyGroups = view.history
-  const versionBaseNumber = view.versionBaseNumber
   const resolvedIterateTemplate = view.iterateTemplate
   const iterateTemplateValue = view.iterateTemplateValue
   const canConfirmIterate = view.canConfirmIterate
@@ -630,7 +629,6 @@ export function Card(props: CardProps) {
               <HistoryRegion
                 t={t}
                 history={historyGroups}
-                versionBaseNumber={versionBaseNumber}
                 expanded={historyExpanded}
                 setExpanded={setHistoryExpanded}
                 locked={regionsLocked}

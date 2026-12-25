@@ -3,7 +3,7 @@
  */
 
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, it } from 'node:test'
@@ -408,5 +408,52 @@ describe('符号链接', () => {
       false,
     )
     assert.deepEqual(library.errors(), [])
+  })
+
+  it('不递归子目录、忽略非普通目录项、删除后自动卸载并支持双语 text 别名（M-14 / S-10）', () => {
+    const dir = templateDir()
+    const sub = join(dir, 'nested')
+    mkdirSync(sub)
+    writeTemplate(sub, 'deep.json', userTemplate({ id: 'user-deep' }))
+    mkdirSync(join(dir, 'fake-dir.json'))
+    writeTemplate(dir, 'alias.json', {
+      id: 'user-alias',
+      name: { zh: '别名示例', en: 'Alias example' },
+      description: { zh: '双语 text 别名。', en: 'Bilingual text alias.' },
+      mode: 'user',
+      content: {
+        zh: [{ role: 'user', text: '{{originalPrompt}}' }],
+        en: [{ role: 'user', text: '{{originalPrompt}}' }],
+      },
+    })
+    const library = createTemplateLibrary({ dir })
+    assert.equal(
+      library.list().some((item) => item.id === 'user-deep'),
+      false,
+    )
+    assert.equal(
+      library.list().some((item) => item.id === 'user-alias'),
+      true,
+    )
+    assert.deepEqual(library.errors(), [])
+    rmSync(join(dir, 'alias.json'))
+    assert.equal(
+      library.list().some((item) => item.id === 'user-alias'),
+      false,
+    )
+  })
+
+  it('重名模板告警只记一次（S-10）', () => {
+    const warnings: string[] = []
+    const dir = templateDir()
+    writeTemplate(dir, 'dup.json', userTemplate({ id: 'user-basic' }))
+    const library = createTemplateLibrary({
+      dir,
+      logger: { warn: (message) => warnings.push(message) },
+    })
+    library.list()
+    library.list()
+    assert.equal(warnings.length, 1)
+    assert.match(warnings[0] ?? '', /user-basic/)
   })
 })

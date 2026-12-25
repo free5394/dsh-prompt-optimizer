@@ -216,10 +216,15 @@ function readDoc() {
  * 文档里登记过的键：全文任意位置的反引号片段都算，不限于表格首列——规格正文引用
  * 某个键（「只在 `history.readonly` 时显示」）同样是登记。
  */
+/** DOM/运行时全局对象前缀：避免把 `` `document.documentElement.lang` `` 误判为文案键。 */
+const DOM_GLOBAL_PREFIXES = ['document.', 'window.', 'globalThis.']
+
 function collectDocumentedKeys(text) {
   const keys = new Set()
   for (const match of text.matchAll(/`([^`\n]+)`/g)) {
-    if (KEY_RE.test(match[1])) keys.add(match[1])
+    const token = match[1]
+    if (DOM_GLOBAL_PREFIXES.some((prefix) => token.startsWith(prefix))) continue
+    if (KEY_RE.test(token)) keys.add(token)
   }
   return keys
 }

@@ -32,7 +32,8 @@ export const ERROR_STATUS: Record<ErrorCode, number> = {
 /**
  * 客户端展示用的 locale 键。
  *
- * `E_ABORTED` 是内部信号，客户端静默丢弃、不展示（`04-api.md` §6），所以没有键。
+ * `E_ABORTED` 是内部取消信号，没有专属文案键；正常用户停止走 `stopped` 收尾，
+ * 若异常路径写入 `CardState.errorCode`，UI 兜底展示 `error.internal`（`04-api.md` §6）。
  */
 export const ERROR_I18N_KEY: Partial<Record<ErrorCode, string>> = {
   E_BAD_REQUEST: 'error.badRequest',

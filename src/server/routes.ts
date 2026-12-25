@@ -23,7 +23,7 @@ export interface RouteDeps extends OptimizeDeps {
   version: string
 }
 
-/** `/optimize` 只接受 JSON 请求体（`04-api.md` §1；也是 CSRF 约束之一）。 */
+/** `/optimize` 与 `/reload` 只接受 JSON 请求体（`04-api.md` §1、§5；也是 CSRF 约束之一）。 */
 const JSON_CONTENT_TYPE = /^application\/json\b/i
 
 /**
@@ -108,6 +108,10 @@ export function templatesHandler(deps: RouteDeps) {
 export function reloadHandler(deps: RouteDeps) {
   return (req: IncomingMessage, res: ServerResponse): void => {
     if (preflight(req, res, 'POST')) return
+    if (!JSON_CONTENT_TYPE.test(req.headers['content-type'] ?? '')) {
+      sendError(res, 'E_BAD_REQUEST', '只接受 Content-Type: application/json')
+      return
+    }
     const { count, errors } = deps.templates().reload()
     const body: ReloadResponse = { reloaded: true, count, errors }
     sendJson(res, 200, body)
