@@ -78,6 +78,8 @@ not ok 1 - 故意失败
 
 **pre-push** 先跑 `node scripts/check-repo-sanity.mjs`（仓库健康 fail-fast：不是工作区、`core.bare=true`、本地 `user.name=probe` 直接拒绝），再跑 `pnpm run verify:full`（门禁 + 门禁自检），任一环节失败就不推送。
 
+纯文档分支且紧接着要 push 时，本地中间检查优先只跑 `pnpm run format:md:check` 与相关 `check-*.mjs`，将全量 `verify:full` 留给 `pre-push` 一次完成（`pre-push` 与 CI 仍保持全量不变）。
+
 三个钩子入口都会先 `unset GIT_DIR GIT_WORK_TREE …` 清掉 git 传给钩子的定位变量：worktree 推送时 `GIT_DIR` 会压过 `cwd`，子进程里的 git 会越过临时目录命中真实仓库（2026-12-21 夹具泄漏事故）。`pre-commit`/`commit-msg` 保留 `GIT_INDEX_FILE`——`git commit -- <paths>` 的暂存清单在临时索引里；`pre-push` 连它一起清。
 
 不要用 `--no-verify` 绕过；确有必要时先在 PR 或提交说明里讲清原因。
