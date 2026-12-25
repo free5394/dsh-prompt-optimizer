@@ -17,7 +17,7 @@ import { describe, it } from 'node:test'
 
 import { parseSse } from '../src/shared/sse.ts'
 import { CONFIG_DEFAULTS, type PromptOptimizerConfig } from '../src/shared/config.ts'
-import { MAX_BODY_BYTES } from '../src/shared/api.ts'
+import { MAX_BODY_BYTES, type OptimizeResultBody } from '../src/shared/api.ts'
 import { sendJson } from '../src/server/http.ts'
 import { BUILTIN_TEMPLATES } from '../src/server/builtin-templates.ts'
 import { createTemplateLibrary } from '../src/server/template-library.ts'
@@ -409,8 +409,17 @@ describe('POST /optimize', () => {
       stream: false,
     })
     assert.equal(res.statusCode, 200)
-    const body = JSON.parse(res.body()) as { usage?: { inputTokens?: number } }
-    assert.equal(body.usage?.inputTokens, 7)
+    const body = JSON.parse(res.body()) as OptimizeResultBody
+    const typed = {
+      requestId: body.requestId,
+      templateId: body.templateId,
+      mode: body.mode,
+      text: body.text,
+      durationMs: body.durationMs,
+      model: body.model,
+      usage: body.usage,
+    } satisfies OptimizeResultBody
+    assert.equal(typed.usage?.inputTokens, 7)
   })
 
   it('客户端断开后中止上游请求', async () => {

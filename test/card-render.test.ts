@@ -2961,3 +2961,21 @@ test('结果中 URL 不可点击，仅 E_NO_MODEL 错误块渲染同源 /setting
   assert.equal(link.getAttribute('target'), '_blank', '应在独立标签页打开')
   assert.equal(link.getAttribute('rel'), 'noreferrer', '应声明 noreferrer')
 })
+
+test('E_ABORTED 若异常落入 ERROR 错误块则兜底展示 error.internal 文案', async () => {
+  stubFetch(() =>
+    Promise.resolve(
+      new Response(JSON.stringify({ code: 'E_ABORTED', message: 'aborted' }), {
+        status: 499,
+        headers: { 'content-type': 'application/json' },
+      }),
+    ),
+  )
+  await mount('把这句话改得更礼貌', { t: tZh })
+  await waitFor(() => document.querySelector('[data-dsh-po-error]') !== null, 'E_ABORTED 错误块')
+  const errorBox = document.querySelector('[data-dsh-po-error]')
+  assert.ok(
+    errorBox?.textContent?.includes(zhMessages['error.internal'] ?? 'error.internal') === true,
+    'E_ABORTED 应兜底展示 error.internal 中文文案',
+  )
+})
