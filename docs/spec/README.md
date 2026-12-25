@@ -15,16 +15,17 @@
 | ---------------- | ----------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
 | 行为契约（权威） | `active`    | 经人类批准的用户可观测行为、约束、非目标与验收不变量                     | `00-overview.md`、`01-requirements.md`、`02-flows.md`                                | 代码与契约不一致时**停下报告并列证据**，由人类裁决「修代码」还是「更新契约」；不得静默用现状覆盖契约，也不得为迁就旧代码改写条款 |
 | 实现参考（派生） | `reference` | 与源码一一对应的字段表、路由清单、文案表、错误码表、界面结构与样式约束等 | `03-data-model.md`、`04-api.md`、`05-templates.md`、`06-ui.md`、`07-security-nfr.md` | 源码与实现参考不一致：同 PR 判断并回写对齐；由既有 `check-spec-*` 与 `check-locale-keys` 机械校验                                |
-| 历史留档（只读） | `archival`  | ADR 决策理由论证、已按基线复核的历史验收锚点、与源码同步的内置模板留档   | `08-acceptance.md`、`09-adr.md`、`templates/`                                        | 不改写历史论证，只追加实现注记或取代关系；与源码偏差写「实现注记」                                                               |
+| 历史留档（只读） | `archival`  | ADR 决策理由论证、已按基线复核的历史验收锚点、与源码同步的内置模板留档   | `08-acceptance.md`、`09-adr.md`、`templates/`                                        | 不改写历史论证，只追加实现注记或取代关系；与源码偏差写「实现注记」（`08-acceptance.md` §6 为例外，见下）                         |
 
 - **不可协商安全约束**：`07-security-nfr.md` §2 鉴权与会话（fail-closed）、§4 输出处理（纯文本渲染）、§6 隐私与数据留存（不落盘承诺）与 `active` 层同等裁决——源码与其不一致时停下报告并列证据，由人类裁决，代理不得自行静默改写。其余 `reference` 段落随源码同步维护。
+- **`08-acceptance.md` §6 豁免**：`08-acceptance.md` 整体为 `archival`，但其 §6「自动化覆盖绑定」是随测试演进的 `reference` 附录——测试文件改名、拆分或新增断言时允许在同 PR 更新 §6（对应下方 PR DoD 的 §6 同步要求）；§6 之外的 AC/TC 条目与历史论证仍按 `archival` 只追加实现注记或取代关系。
 - **冲突处理规则**：
   - 当源码与 `reference` 层不一致：同 PR 判断并回写对齐。若回写会改动 `reference` 已有的规则表述，先核对 `08-acceptance.md` 中对应的 AC 与 §4 人工冒烟条目；冲突时按下面「`reference` 与 `archival` 验收条目冲突」处理。
   - 当源码与 `active` 层或 `07` 不可协商安全约束不一致：**停下报告并列证据**，由人类裁决是「修代码」还是「更新契约」，严禁代理自行静默改写 `active` 条款。
   - 当 `reference` 与 `archival` 验收条目（`08-acceptance.md` 的 AC/TC 与 §4 人工冒烟）冲突：验收条目是验收契约，按上一条处理；`archival` 只读，偏差写「实现注记」或取代关系。
 - **需求文档**：`docs/spec/` 是唯一需求文档来源，条目需求以 `01-requirements.md` 的 FR/NFR 编号为准（`active` 行为契约）；旧的独立需求文档与配套的需求门禁脚本已移除。
 - **已知缺口与待确认**：未定项与假设写在 `00-overview.md` §8（`A-xx`）与 `01-requirements.md` §5（`Q-xx`）；待确认项不假装已定；残余缺口与待确认事项只写进受影响篇并标待确认。
-- **历史留档**：`09-adr.md` 的 ADR 决策理由与 `08-acceptance.md` 的历史验收记录不改写，只追加实现注记或取代关系。
+- **历史留档**：`09-adr.md` 的 ADR 决策理由与 `08-acceptance.md` 的历史验收记录不改写，只追加实现注记或取代关系（`08-acceptance.md` §6 为例外，见上）。
 
 ## 2. 文档清单
 
@@ -40,10 +41,10 @@
 | —    | [`templates/`](templates/) 下 7 份内置模板正文 | `archival`·历史留档（与源码逐字同步）         | `user-basic` `user-pro` `user-plan` `system-basic` `system-format` `system-analytical` `iterate-general`                 |
 | 06   | [`06-ui.md`](06-ui.md)                         | `reference`·实现参考                          | 入口、卡片布局、状态按钮矩阵、三区、键盘焦点、文案表、样式约束、模板选择、设置页、响应式、国际化、继续优化界面、单源索引 |
 | 07   | [`07-security-nfr.md`](07-security-nfr.md)     | `reference`·实现参考（§2/§4/§6 不可协商）     | 信任模型、鉴权、输入限额、输出处理、Prompt Injection 防护、隐私、许可隔离、错误边界、性能、日志、威胁清单、与 NFR 对应   |
-| 08   | [`08-acceptance.md`](08-acceptance.md)         | `archival`·历史验收留档（已按基线复核）       | AC/TC 回归锚点、历史需求可追溯矩阵、人工冒烟清单、判定规则、§6 自动化覆盖绑定                                            |
+| 08   | [`08-acceptance.md`](08-acceptance.md)         | `archival`·历史验收留档（已按基线复核）       | AC/TC 回归锚点、历史需求可追溯矩阵、人工冒烟清单、判定规则、§6 自动化覆盖绑定（`reference` 附录）                        |
 | 09   | [`09-adr.md`](09-adr.md)                       | `archival`·历史决策留档（含实现注记）         | ADR-001…ADR-013 的决策理由、状态与取代关系、实现注记                                                                     |
 
-> 说明：`templates/` 下 7 份模板正文的标题、id、mode、变量与源码 `src/server/builtin-templates.ts` 逐字同步，由 `test/templates-sync.test.ts` 校验；它们的页眉标为 `archival`（历史留档，只读）。
+> 说明：`templates/` 下 7 份模板正文的正文代码块（中英各 system/user）与源码 `src/server/builtin-templates.ts` 逐字同步，由 `test/templates-sync.test.ts` 校验（只验 id 清单、4 个正文代码块文本与 `system`/`user` 角色顺序，不验页眉、标题、mode 与变量表）；它们的页眉标为 `archival`（历史留档，只读）。
 
 ## 3. 阅读顺序
 
@@ -58,21 +59,21 @@
 
 ## 4. 编号规则
 
-| 前缀      | 含义                                       | 定义位置                                          | 规则与约束                                                                      |
-| --------- | ------------------------------------------ | ------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `US-xx`   | 用户故事                                   | `01-requirements.md` §1                           | 历史编号，只增不复用                                                            |
-| `FR-xx`   | 功能需求（live 43 条）                     | `01-requirements.md` §2                           | `active` 行为契约；编号只增不复用、不重编号；`FR-34` 为已移除占位               |
-| `NFR-xx`  | 非功能需求（NFR-01…14）                    | `01-requirements.md` §3、`07-security-nfr.md` §12 | `active` 行为契约（`01`）；编号只增不复用                                       |
-| `S-xx`    | 场景/范围条目                              | `00-overview.md` §3                               | `active` 行为契约；与 `E_*` 错误码的映射由 `scripts/check-spec-errors.mjs` 校验 |
-| `D-xx`    | 决策与不做项                               | `00-overview.md` §3–§4                            | 历史编号，不复用                                                                |
-| `AC-xx`   | 验收标准                                   | `08-acceptance.md` §1                             | 历史验收锚点，只增不复用；覆盖结论以 §6 为准                                    |
-| `TC-xx`   | 测试用例                                   | `08-acceptance.md` §2                             | 历史测试锚点，只增不复用                                                        |
-| `TM-xx`   | 状态迁移（TM-01..TM-34）                   | `02-flows.md` §8                                  | 起始/终止相位词表由 `scripts/check-spec-card-transitions.mjs` 比对（词表级）    |
-| `ADR-xxx` | 架构决策记录                               | `09-adr.md`                                       | 编号一经分配不复用；决策理由不改写，偏差只写「实现注记」                        |
-| `A-xx`    | 未定项与技术假设                           | `00-overview.md` §8                               | 原 `OQ-xx` 台账中仍有效的条目并入 §8；已定项写明口径，关闭不改号                |
-| `Q-xx`    | 待确认业务规则                             | `01-requirements.md` §5                           | 原 `OQ-xx` 中涉及业务口径的条目并入此处                                         |
-| `E-xx`    | 异常与边界场景                             | `02-flows.md` §9                                  | 与 `E_*` 错误码区分：`E-xx` 是场景，`E_*` 是错误码                              |
-| `E_*`     | 错误码（如 `E_ABORTED`、`E_MODEL_FAILED`） | `03-data-model.md` §5、`04-api.md` §6             | 与源码 `ERROR_CODES` 的码集合由 `scripts/check-spec-errors.mjs` 比对            |
+| 前缀      | 含义                                       | 定义位置                                          | 规则与约束                                                                                                                                               |
+| --------- | ------------------------------------------ | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `US-xx`   | 用户故事                                   | `01-requirements.md` §1                           | 历史编号，只增不复用                                                                                                                                     |
+| `FR-xx`   | 功能需求（live 43 条）                     | `01-requirements.md` §2                           | `active` 行为契约；编号只增不复用、不重编号；`FR-34` 为已移除占位                                                                                        |
+| `NFR-xx`  | 非功能需求（NFR-01…14）                    | `01-requirements.md` §3、`07-security-nfr.md` §12 | `active` 行为契约（`01`）；编号只增不复用                                                                                                                |
+| `S-xx`    | 场景/范围条目                              | `00-overview.md` §3                               | `active` 行为契约；`00` S-09 的「N 个错误码」计数由 `scripts/check-spec-errors.mjs` 校验（只验项数与 `03`/`04` 错误码表行数，不验 S-xx 与 `E_*` 的映射） |
+| `D-xx`    | 决策与不做项                               | `00-overview.md` §3–§4                            | 历史编号，不复用                                                                                                                                         |
+| `AC-xx`   | 验收标准                                   | `08-acceptance.md` §1                             | 历史验收锚点，只增不复用；覆盖结论以 §6 为准                                                                                                             |
+| `TC-xx`   | 测试用例                                   | `08-acceptance.md` §2                             | 历史测试锚点，只增不复用                                                                                                                                 |
+| `TM-xx`   | 状态迁移（TM-01..TM-34）                   | `02-flows.md` §8                                  | 起始/终止相位词表由 `scripts/check-spec-card-transitions.mjs` 比对（词表级）                                                                             |
+| `ADR-xxx` | 架构决策记录                               | `09-adr.md`                                       | 编号一经分配不复用；决策理由不改写，偏差只写「实现注记」                                                                                                 |
+| `A-xx`    | 未定项与技术假设                           | `00-overview.md` §8                               | 原 `OQ-xx` 台账中仍有效的条目并入 §8；已定项写明口径，关闭不改号                                                                                         |
+| `Q-xx`    | 待确认业务规则                             | `01-requirements.md` §5                           | 原 `OQ-xx` 中涉及业务口径的条目并入此处                                                                                                                  |
+| `E-xx`    | 异常与边界场景                             | `02-flows.md` §9                                  | 与 `E_*` 错误码区分：`E-xx` 是场景，`E_*` 是错误码                                                                                                       |
+| `E_*`     | 错误码（如 `E_ABORTED`、`E_MODEL_FAILED`） | `03-data-model.md` §5、`04-api.md` §6             | 与源码 `ERROR_CODES` 的码集合由 `scripts/check-spec-errors.mjs` 比对                                                                                     |
 
 > 表内伪代码与字段清单为说明性描述，不用于实现。
 
@@ -92,6 +93,7 @@
 | 安全、隐私、日志、性能与错误边界         | `07-security-nfr.md`；`08-acceptance.md` §6                                           | `src/client/ErrorBoundary.tsx`、`src/server/http.ts`、`src/server/host.ts`、`src/server/tool.ts`、`src/server/tool-host.ts`                                                                                 | `test/tool.test.ts`、`test/tool-host.test.ts`、`test/index.test.ts`                                                                                    |
 | 宿主接口、包清单、模型工具契约           | `04-api.md` §7、§9、§10；`00-overview.md` §2、§8                                      | `src/server/host.ts`、`src/server/tool.ts`、`src/server/tool-host.ts`、`package.json`、`cordis.patch.yml`                                                                                                   | `scripts/check-spec-host-deps.mjs`、`scripts/check-host-deps.mjs`、`scripts/check-peers.mjs`、`test/host-smoke-assert.test.ts`                         |
 | 界面样式、响应式、三区视觉不变量         | `06-ui.md` §5、§8、§12；`09-adr.md` ADR-013（含实现注记）                             | `src/client/styles.ts`、`src/client/card/Region.tsx`、`src/client/card-layout.ts`                                                                                                                           | `scripts/check-styles-spec.mjs`、`scripts/check-styles-indent.mjs`、`test/card-layout.test.ts`、`test/ui-probe-assert.test.ts`                         |
+| 语言与文案键                             | `06-ui.md` §7、§13；`01-requirements.md` FR-25                                        | `locale/zh.json`、`locale/en.json`、`src/client/locale.ts`、`src/client/api.ts`                                                                                                                             | `test/locale.test.ts`、`test/ui-language-assert.test.ts`、`scripts/ui-language-probe.mjs`（`verify:ui` 探针）                                          |
 | 验收与自动化覆盖绑定                     | `08-acceptance.md` §3、§6                                                             | `test/*.test.ts`                                                                                                                                                                                            | `pnpm run verify:full`（`verify` + `probe:quality`）                                                                                                   |
 | 漂移收敛与维护触发                       | 本文件 §6                                                                             | 基线 `d2a3dae` 的源码、locale、测试                                                                                                                                                                         | `pnpm run lint` 中的 `scripts/check-spec-*.mjs` 系列                                                                                                   |
 
@@ -122,7 +124,7 @@
 
 ### PR 完成定义（DoD）
 
-- 涉及行为、接口字段、错误码、配置项、文案或样式的改动，必须在同一 PR 同步对应主规格文档与 `08-acceptance.md` §6 验收绑定；否则评审阻塞。
+- 涉及行为、接口字段、错误码、配置项、文案或样式的改动，必须在同一 PR 同步对应主规格文档与 `08-acceptance.md` §6 验收绑定（§6 为随测试演进的 `reference` 附录，见 §1）；否则评审阻塞。
 - 新增或修改 `docs/spec/templates/*.md` 元数据或增删模板时，由变更作者同步 `05-templates.md` 与 `test/templates-sync.test.ts`。
 - 跨文档改名或删除编号时，须扫全 `docs/spec/**/*.md`（含 `templates/`）。
 
@@ -130,16 +132,16 @@
 
 为收敛跨文档重复真相（S-02），下列核心主题只在一个主文档定义正文；其余处若为 `check-spec-*` 门禁要求的镜像表则注明“镜像同步”，否则只保留一句摘要与链接：
 
-| 主题                         | 唯一权威主文档                              | 受门禁守护的镜像位置                                    | 其他文档写法            |
-| ---------------------------- | ------------------------------------------- | ------------------------------------------------------- | ----------------------- |
-| 需求 ID 与优先级             | `01-requirements.md`                        | —                                                       | 链接 `FR-xx` / `NFR-xx` |
-| 状态迁移与异常边界           | `02-flows.md` §8–§9                         | `scripts/check-spec-card-transitions.mjs`（仅相位词表） | 链接 `TM-xx` / `E-xx`   |
-| 配置项与状态模型             | `03-data-model.md` §1–§2                    | `check-spec-config.mjs`、`check-spec-card-state.mjs`    | 摘要 + 链接             |
-| HTTP 字段、SSE 帧与错误码    | `04-api.md` §3–§6                           | `check-spec-errors.mjs`（仅项数）                       | 摘要 + 链接             |
-| 模板结构、变量与安全拦截     | `05-templates.md`                           | `test/templates-sync.test.ts`                           | 摘要 + 链接             |
-| UI 布局、阈值与双语文案      | `06-ui.md` §2–§8                            | `check-locale-keys.mjs`、`check-styles-spec.mjs`        | 摘要 + 链接             |
-| 安全隐私、性能目标与许可隔离 | `07-security-nfr.md`                        | —                                                       | 摘要 + 链接             |
-| Node 与 peer 版本矩阵        | `package.json`（文档主述 `04-api.md` §9.1） | `check-spec-host-deps.mjs`                              | 摘要 + 链接             |
+| 主题                         | 唯一权威主文档                              | 受门禁守护的镜像位置                                                                                                | 其他文档写法            |
+| ---------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| 需求 ID 与优先级             | `01-requirements.md`                        | —                                                                                                                   | 链接 `FR-xx` / `NFR-xx` |
+| 状态迁移与异常边界           | `02-flows.md` §8–§9                         | `scripts/check-spec-card-transitions.mjs`（仅相位词表）                                                             | 链接 `TM-xx` / `E-xx`   |
+| 配置项与状态模型             | `03-data-model.md` §1–§2                    | `check-spec-config.mjs`、`check-spec-card-state.mjs`                                                                | 摘要 + 链接             |
+| HTTP 字段、SSE 帧与错误码    | `04-api.md` §3–§6                           | `check-spec-errors.mjs`（仅项数）                                                                                   | 摘要 + 链接             |
+| 模板结构、变量与安全拦截     | `05-templates.md`                           | `test/templates-sync.test.ts`（仅内置 7 模板正文代码块）；`test/template-parse.test.ts`（加载期 `system` 变量拦截） | 摘要 + 链接             |
+| UI 布局、阈值与双语文案      | `06-ui.md` §2–§8                            | `check-locale-keys.mjs`、`check-styles-spec.mjs`                                                                    | 摘要 + 链接             |
+| 安全隐私、性能目标与许可隔离 | `07-security-nfr.md`                        | —                                                                                                                   | 摘要 + 链接             |
+| Node 与 peer 版本矩阵        | `package.json`（文档主述 `04-api.md` §9.1） | `check-spec-host-deps.mjs`                                                                                          | 摘要 + 链接             |
 
 ### 门禁覆盖边界（验什么 / 不验什么）
 
@@ -159,7 +161,7 @@
 ## 7. 写作约定
 
 - 规格只描述可验证的行为、结构与契约；实现片段标注「仅用于说明，不用于实现」。
-- 引用仓库路径用反引号包裹，且必须真实存在（`scripts/check-spec-paths.mjs` 校验 `docs/spec/*.md` 中的 `src/`、`test/`、`scripts/` 路径；带 `:行号` 后缀会被剥离后校验）。
+- 引用仓库路径用反引号包裹，且必须真实存在（`scripts/check-spec-paths.mjs` 校验 `docs/spec/**/*.md`（含 `templates/`）中的 `src/`、`test/`、`scripts/` 路径；带 `:行号` 后缀会被剥离后校验）。
 - Markdown 表格必须有数据行、不得被空行截断（`scripts/check-spec-tables.mjs`）；表格单元格内的竖线需转义或改写。
 - 历史编号（FR/NFR/AC/TC/T/R）只作锚点；历史论证不改写，与当前实现的偏差写「实现注记」。
 - 现行行为契约只写 `docs/spec/`（`01-requirements.md` 的 `active` 条目）；需求来源不再散落他处。
