@@ -50,6 +50,7 @@ if (diff === null) {
 const PROBE_ASSERT_TESTS = new Set([
   'test/ui-probe-assert.test.ts',
   'test/ui-config-assert.test.ts',
+  'test/ui-language-assert.test.ts',
   'test/host-smoke-assert.test.ts',
 ])
 

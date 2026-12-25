@@ -1,7 +1,8 @@
 #!/usr/bin/env -S node --import tsx
 /**
- * 真实宿主验收的强制入口：跑 `ui-optimize-probe`、`ui-config-probe` 与纯 HTTP 的
- * `host-smoke`，再用 `ui-probe-assert` / `ui-config-assert` / `host-smoke-assert` 判定证据。
+ * 真实宿主验收的强制入口：跑 `ui-optimize-probe`、`ui-config-probe`、`ui-language-probe`
+ * 与纯 HTTP 的 `host-smoke`，再用 `ui-probe-assert` / `ui-config-assert` /
+ * `ui-language-assert` / `host-smoke-assert` 判定证据。
  *
  * 探针本身只记录；退出码由本脚本决定——证据有一条不成立就以 1 退出，避免「脚本跑完
  * 了、JSON 里全是 false、CI/人却都以为过了」。
@@ -28,6 +29,7 @@ import { resolve } from 'node:path'
 import { argValue, gitAt } from './check-lib.mjs'
 import { evaluateHostSmokeEvidence, type HostSmokeEvidence } from './host-smoke-assert.ts'
 import { evaluateConfigEvidence, type ConfigEvidence } from './ui-config-assert.ts'
+import { evaluateLanguageEvidence, type LanguageEvidence } from './ui-language-assert.ts'
 import {
   evaluateOptimizeEvidence,
   type AssertionResult,
@@ -188,6 +190,15 @@ async function main(): Promise<void> {
     label: '配置',
     evaluate: evaluateConfigEvidence,
   })
+  // 语言切换：入口按钮随宿主语言即时切换，已打开卡片保持挂载时整卡语言（08 §4 第 8 条）。
+  const language = judgeProbe<LanguageEvidence>({
+    url,
+    outDir,
+    script: 'scripts/ui-language-probe.mjs',
+    file: 'language-evidence.json',
+    label: '语言',
+    evaluate: evaluateLanguageEvidence,
+  })
   // 真实宿主接口冒烟：界面探针把 /templates 桩成固定响应，这里不带浏览器直连插件注册的路由，
   // 验证宿主准入、内置模板清单与 /probe 探针项（鉴权契约迁移时界面全绿、接口 503 的缺口）。
   const host = judgeProbe<HostSmokeEvidence>({
@@ -199,13 +210,13 @@ async function main(): Promise<void> {
     evaluate: evaluateHostSmokeEvidence,
   })
 
-  if (!optimize || !config || !host) {
+  if (!optimize || !config || !language || !host) {
     process.exitCode = 1
     return
   }
   console.log(
-    `[verify-ui] PASS 关键界面行为、设置页控件形态与真实宿主接口全部成立；证据 ${resolve(outDir, 'evidence.json')}、` +
-      `${resolve(outDir, 'config-evidence.json')}、${resolve(outDir, 'host-smoke-evidence.json')}`,
+    `[verify-ui] PASS 关键界面行为、设置页控件形态、语言切换与真实宿主接口全部成立；证据 ${resolve(outDir, 'evidence.json')}、` +
+      `${resolve(outDir, 'config-evidence.json')}、${resolve(outDir, 'language-evidence.json')}、${resolve(outDir, 'host-smoke-evidence.json')}`,
   )
 }
 
