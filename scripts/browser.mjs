@@ -178,3 +178,48 @@ export async function openProbePage({ launchOptions = {}, contextOptions, pageOp
   page.on('pageerror', (error) => logs.push(`pageerror: ${error.message}`))
   return { browser, page, logs }
 }
+
+/**
+ * 关掉启动阶段的阻塞对话框（如全新 profile 的「预览版说明」）：优先点 continueText 按钮，
+ * 找不到就点最后一个按钮；直到不再有对话框为止。返回关掉的对话框数量。
+ *
+ * 只在启动阶段、打开被测卡片/对话框之前调用——之后出现的对话框属于被测对象。
+ */
+export async function dismissBlockingDialogs(page, continueText = '继续', budgetMs = 30_000) {
+  const deadline = Date.now() + budgetMs
+  const firstDeadline = Date.now() + 5_000
+  let dismissed = 0
+  while (Date.now() < deadline) {
+    const dialog = page.locator('[role="dialog"]').first()
+    if ((await dialog.count()) === 0) {
+      if (dismissed > 0 || Date.now() > firstDeadline) break
+      await page.waitForTimeout(300)
+      continue
+    }
+    const buttons = dialog.locator('button')
+    const total = await buttons.count()
+    if (total === 0) {
+      await page.waitForTimeout(300)
+      continue
+    }
+    let index = total - 1
+    for (let i = 0; i < total; i += 1) {
+      const label = ((await buttons.nth(i).innerText()) || '').trim()
+      if (label === continueText) {
+        index = i
+        break
+      }
+    }
+    const before = await page.locator('[role="dialog"]').count()
+    try {
+      await buttons.nth(index).click({ timeout: 5_000 })
+    } catch {
+      await page.waitForTimeout(300)
+      continue
+    }
+    await page.waitForTimeout(400)
+    const after = await page.locator('[role="dialog"]').count()
+    if (after < before) dismissed += 1
+  }
+  return dismissed
+}

@@ -7,19 +7,32 @@
  *
  * 卡片是 modal，backdrop 盖住整页，只能用 DOM 打开宿主账号菜单；开设置对话框后其 backdrop
  * 在卡片之上、可正常点击，用对话框自己的关闭按钮关设置，不用 Escape（Card 的全局 Escape
- * 会顺带关卡片）。
+ * 会顺带关卡片）。插件元素一律走 `data-dsh-po-*` 锚点；宿主账号菜单与设置菜单项不在插件
+ * 锚点清单内，只能按宿主 aria-label / 菜单文案定位，文案走 TEXT 表（`--text` 可覆盖）。
  *
  * 用法：node scripts/ui-language-probe.mjs <baseUrl> [outDir] [--text=<键>=<值>]
  * 环境：EDGE_PATH 覆盖浏览器路径。
  */
 
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
-import { openProbePage, probeDir, readTextTable, requireBaseUrl } from './browser.mjs'
+import {
+  dismissBlockingDialogs,
+  openProbePage,
+  probeDir,
+  readTextTable,
+  requireBaseUrl,
+} from './browser.mjs'
 
 const baseUrl = requireBaseUrl()
 const outDir = probeDir('.scratch/ui-probe')
+
+/** 插件文案从 locale 词典取，探针不另抄一份整句。 */
+const ZH = JSON.parse(await readFile(new URL('../locale/zh.json', import.meta.url), 'utf8'))
+const EN = JSON.parse(await readFile(new URL('../locale/en.json', import.meta.url), 'utf8'))
+const ZH_REGION = ZH['result.optimizeRegion']
+const EN_REGION = EN['result.optimizeRegion']
 
 /** 宿主界面文案；宿主改文案时用 `--text=<键>=<值>` 覆盖。 */
 const TEXT = readTextTable({
@@ -58,68 +71,39 @@ const { browser, page, logs } = await openProbePage({
 })
 const evidence = {}
 
-/** 全新 profile 首跑会弹「预览版说明」，它把应用根节点置为 inert，卡片入口一律点不动。 */
-async function dismissBlockingDialogs(budgetMs = 30_000) {
-  const deadline = Date.now() + budgetMs
-  let dismissed = 0
-  while (Date.now() < deadline) {
-    const dialog = page.locator('[role="dialog"]').first()
-    if ((await dialog.count()) === 0) {
-      if (dismissed > 0) break
-      await page.waitForTimeout(500)
-      continue
-    }
-    const buttons = dialog.locator('button')
-    const total = await buttons.count()
-    if (total === 0) {
-      await page.waitForTimeout(500)
-      continue
-    }
-    let index = total - 1
-    for (let i = 0; i < total; i += 1) {
-      const label = ((await buttons.nth(i).innerText()) || '').trim()
-      if (label === TEXT.continue) {
-        index = i
-        break
-      }
-    }
-    const before = await page.locator('[role="dialog"]').count()
-    try {
-      await buttons.nth(index).click({ timeout: 5_000 })
-    } catch {
-      await page.waitForTimeout(300)
-      continue
-    }
-    await page.waitForTimeout(400)
-    const after = await page.locator('[role="dialog"]').count()
-    if (after < before) dismissed += 1
-  }
-  return dismissed
-}
-
-/** 卡片是 modal：用 DOM 点宿主账号菜单，再点菜单里的「设置」。 */
+/** 卡片是 modal：用 DOM 点宿主账号菜单，再点菜单里的「设置」；找不到就显性失败。 */
 async function openSettingsViaDom() {
-  await page.evaluate(
+  const openedMenu = await page.evaluate(
     ({ labels }) => {
       const re = new RegExp(labels.join('|'), 'i')
       const button = [...document.querySelectorAll('button')].find((one) =>
         re.test(one.getAttribute('aria-label') ?? ''),
       )
-      button?.click()
+      if (button === undefined) return false
+      button.click()
+      return true
     },
     { labels: [TEXT.accountMenu, TEXT.accountMenuEn] },
   )
+  if (!openedMenu) {
+    throw new Error(`未找到宿主账号菜单按钮（${TEXT.accountMenu} / ${TEXT.accountMenuEn}）`)
+  }
   await page.waitForTimeout(400)
-  await page.evaluate(
+  const clicked = await page.evaluate(
     ({ labels }) => {
       const re = new RegExp(`^(${labels.join('|')})$`)
       const item = [...document.querySelectorAll('[role="menuitem"]')].find((one) =>
         re.test((one.textContent ?? '').trim()),
       )
-      item?.click()
+      if (item === undefined) return false
+      item.click()
+      return true
     },
     { labels: [TEXT.settings, TEXT.settingsEn] },
   )
+  if (!clicked) {
+    throw new Error(`未找到宿主设置菜单项（${TEXT.settings} / ${TEXT.settingsEn}）`)
+  }
   await page.waitForTimeout(700)
 }
 
@@ -147,7 +131,7 @@ async function closeSettings() {
   await page.waitForTimeout(400)
 }
 
-/** 读取当前卡片文本并判断是否中文/英文（按 locale 词典的 key 文案，不写死整句）。 */
+/** 读取当前卡片文本、模板下拉选项与页面语言。 */
 async function cardSnapshot() {
   return page.evaluate(() => {
     const card = document.querySelector('[data-dsh-po-card]')
@@ -161,13 +145,52 @@ async function cardSnapshot() {
   })
 }
 
+/** 打开继续优化设置对话框、读它的整段文本，再关掉对话框。 */
+async function readIterateModal() {
+  await page.locator('[data-dsh-po-action="continueOptimize"]').click()
+  const modal = page.locator('[data-dsh-po-modal]')
+  await modal.waitFor({ timeout: 10_000 })
+  const text = await modal.innerText()
+  await page.locator('[data-dsh-po-action="closeIterate"]').click()
+  await modal.waitFor({ state: 'detached', timeout: 10_000 })
+  return text
+}
+
+/** 失败路径兜底：把 profile 的语言偏好切回中文，避免下一次起点落在英文。 */
+async function restoreChinese() {
+  if (evidence.langRestored !== undefined) return
+  try {
+    if ((await page.evaluate(() => document.documentElement.lang)).startsWith('zh')) return
+    const settingsDialog = page
+      .locator('[role="dialog"]')
+      .filter({ has: page.locator('button[aria-haspopup="menu"]') })
+    if ((await settingsDialog.count()) > 0) await closeSettings()
+    await openSettingsViaDom()
+    await pickLanguage(TEXT.english, TEXT.chinese)
+    await closeSettings()
+    await page.waitForTimeout(300)
+    evidence.labelRestored = await entry.getAttribute('aria-label')
+    evidence.langRestored = await page.evaluate(() => document.documentElement.lang)
+  } catch (error) {
+    console.error('[ui-language-probe] 复原中文失败', error)
+  }
+}
+
 const entry = page.locator('[data-dsh-po-entry]').first()
 const card = page.locator('[data-dsh-po-card]')
 
 try {
   await page.goto(baseUrl, { waitUntil: 'networkidle' })
   await page.waitForTimeout(800)
-  await dismissBlockingDialogs()
+  await dismissBlockingDialogs(page, TEXT.continue)
+
+  // 起点保证中文（上一轮失败可能把 preference 留成 en）；先恢复语言，再找工作区入口。
+  if (!(await page.evaluate(() => document.documentElement.lang)).startsWith('zh')) {
+    await openSettingsViaDom()
+    await pickLanguage(TEXT.english, TEXT.chinese)
+    await closeSettings()
+    await page.waitForTimeout(300)
+  }
 
   const chooseWorkspace = page.getByRole('button', { name: TEXT.workspace, exact: true })
   if (await chooseWorkspace.count()) {
@@ -175,14 +198,6 @@ try {
     const item = page.getByRole('menuitem', { name: TEXT.pluginTitle, exact: true })
     if (await item.count()) await item.first().click()
     await page.waitForTimeout(600)
-  }
-
-  // 起点保证中文（上一轮失败可能把 preference 留成 en）。
-  if (!(await page.evaluate(() => document.documentElement.lang)).startsWith('zh')) {
-    await openSettingsViaDom()
-    await pickLanguage(TEXT.english, TEXT.chinese)
-    await closeSettings()
-    await page.waitForTimeout(300)
   }
   evidence.startLang = await page.evaluate(() => document.documentElement.lang)
 
@@ -211,7 +226,8 @@ try {
   )
   const before = await cardSnapshot()
   evidence.langBefore = before.lang
-  evidence.cardBeforeZh = before.text.includes('优化工作区')
+  evidence.cardBeforeZh = before.text.includes(ZH_REGION) && !before.text.includes(EN_REGION)
+  evidence.optionsBeforeZh = before.options
 
   await openSettingsViaDom()
   await pickLanguage(TEXT.chinese, TEXT.english)
@@ -219,12 +235,19 @@ try {
   const after = await cardSnapshot()
   evidence.labelAfter = await entry.getAttribute('aria-label')
   evidence.langAfter = after.lang
-  evidence.cardAfterStillZh =
-    after.text.includes('优化工作区') && !after.text.includes('Optimize workspace')
+  evidence.cardAfterStillZh = after.text.includes(ZH_REGION) && !after.text.includes(EN_REGION)
+  evidence.optionsAfterZh = after.options
   await page.screenshot({ path: resolve(outDir, 'language-en-open.png'), fullPage: true })
 
   await closeSettings()
-  evidence.cardStillOpen = await card.count()
+  evidence.cardStillOpen = (await card.first().isVisible()) ? 1 : 0
+
+  const iterateAfter = await readIterateModal()
+  evidence.iterateAfterStillZh =
+    iterateAfter.includes(ZH['iterate.title']) &&
+    iterateAfter.includes(ZH['iterate.submit']) &&
+    !iterateAfter.includes(EN['iterate.title']) &&
+    !iterateAfter.includes(EN['iterate.submit'])
 
   await page.locator('[data-dsh-po-action="closeCard"]').click()
   await page.waitForTimeout(300)
@@ -233,10 +256,16 @@ try {
   await page.waitForTimeout(500)
   const reopened = await cardSnapshot()
   evidence.labelReopened = await entry.getAttribute('aria-label')
-  evidence.cardReopenedEn =
-    reopened.text.includes('Optimize workspace') && !reopened.text.includes('优化工作区')
+  evidence.cardReopenedEn = reopened.text.includes(EN_REGION) && !reopened.text.includes(ZH_REGION)
   evidence.optionsEn = reopened.options
   await page.screenshot({ path: resolve(outDir, 'language-en-reopened.png'), fullPage: true })
+
+  const iterateEn = await readIterateModal()
+  evidence.iterateReopenedEn =
+    iterateEn.includes(EN['iterate.title']) &&
+    iterateEn.includes(EN['iterate.submit']) &&
+    !iterateEn.includes(ZH['iterate.title']) &&
+    !iterateEn.includes(ZH['iterate.submit'])
 
   // 复原中文，避免把测试 profile 的 preference 留在英文。
   await page.locator('[data-dsh-po-action="closeCard"]').click()
@@ -250,6 +279,7 @@ try {
 } catch (error) {
   console.error('[ui-language-probe] ERROR', error)
   console.error(logs.slice(-20).join('\n'))
+  await restoreChinese()
   process.exitCode = 1
 } finally {
   const payload = JSON.stringify(evidence, null, 2)

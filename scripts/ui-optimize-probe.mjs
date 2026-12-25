@@ -13,7 +13,13 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
 import { normalizeDraftText } from '../src/shared/text.ts'
-import { openProbePage, probeDir, readTextTable, requireBaseUrl } from './browser.mjs'
+import {
+  dismissBlockingDialogs,
+  openProbePage,
+  probeDir,
+  readTextTable,
+  requireBaseUrl,
+} from './browser.mjs'
 
 const baseUrl = requireBaseUrl()
 const outDir = probeDir('.scratch/ui-optimize')
@@ -480,52 +486,10 @@ async function recordMockResponse() {
   })
 }
 
-/**
- * 全新 profile 首跑会弹「预览版说明」，它把应用根节点置为 inert，卡片入口一律点不动。
- * 这里只关掉挡路的对话框，并且只在启动阶段调用——之后出现的卡片对话框属于被测对象。
- */
-async function dismissBlockingDialogs(page, budgetMs = 30_000) {
-  const deadline = Date.now() + budgetMs
-  let dismissed = 0
-  while (Date.now() < deadline) {
-    const dialog = page.locator('[role="dialog"]').first()
-    if ((await dialog.count()) === 0) {
-      if (dismissed > 0) break
-      await page.waitForTimeout(500)
-      continue
-    }
-    const buttons = dialog.locator('button')
-    const total = await buttons.count()
-    if (total === 0) {
-      await page.waitForTimeout(500)
-      continue
-    }
-    let index = total - 1
-    for (let i = 0; i < total; i += 1) {
-      const label = ((await buttons.nth(i).innerText()) || '').trim()
-      if (label === TEXT.continue) {
-        index = i
-        break
-      }
-    }
-    const before = await page.locator('[role="dialog"]').count()
-    try {
-      await buttons.nth(index).click({ timeout: 5_000 })
-    } catch {
-      await page.waitForTimeout(300)
-      continue
-    }
-    await page.waitForTimeout(400)
-    const after = await page.locator('[role="dialog"]').count()
-    if (after < before) dismissed += 1
-  }
-  return dismissed
-}
-
 try {
   await page.goto(baseUrl, { waitUntil: 'networkidle' })
   await page.waitForTimeout(800)
-  await dismissBlockingDialogs(page)
+  await dismissBlockingDialogs(page, TEXT.continue)
 
   const chooseWorkspace = page.getByRole('button', { name: TEXT.workspace, exact: true })
   if (await chooseWorkspace.count()) {

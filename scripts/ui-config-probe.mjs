@@ -12,7 +12,13 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
-import { openProbePage, probeDir, readTextTable, requireBaseUrl } from './browser.mjs'
+import {
+  dismissBlockingDialogs,
+  openProbePage,
+  probeDir,
+  readTextTable,
+  requireBaseUrl,
+} from './browser.mjs'
 
 /** 模板清单接口；降级路径靠拦截它返回空清单来触发。 */
 const TEMPLATES_ROUTE = '**/dsh-prompt-optimizer/templates'
@@ -38,19 +44,7 @@ const evidence = {}
 
 /** 关掉引导弹窗、进「插件」页并打开本插件详情，返回配置区 locator。 */
 async function openConfig() {
-  for (let attempt = 0; attempt < 6; attempt += 1) {
-    const hasDialog = await page.evaluate(() => document.querySelector('[role="dialog"]') !== null)
-    if (!hasDialog) {
-      await page.waitForTimeout(500)
-      continue
-    }
-    await page.evaluate((continueText) => {
-      const dialog = document.querySelector('[role="dialog"]')
-      const buttons = dialog === null ? [] : [...dialog.querySelectorAll('button')]
-      ;(buttons.find((b) => b.textContent?.trim() === continueText) ?? buttons.at(-1))?.click()
-    }, TEXT.continue)
-    await page.waitForTimeout(700)
-  }
+  await dismissBlockingDialogs(page, TEXT.continue)
 
   await page.getByRole('button', { name: TEXT.pluginsTab, exact: true }).first().click()
   await page.waitForTimeout(1200)
