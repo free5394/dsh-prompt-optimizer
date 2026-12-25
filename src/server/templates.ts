@@ -157,5 +157,9 @@ export function renderPrompt(
     llmMessages.push({ role: message.role, content: [{ type: 'text', text }] })
   }
 
-  return { system: systemParts.join('\n\n'), messages: llmMessages, bytes }
+  const system = systemParts.join('\n\n')
+  if (systemParts.length > 1) {
+    bytes += (systemParts.length - 1) * 2
+  }
+  return { system, messages: llmMessages, bytes }
 }
