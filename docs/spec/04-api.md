@@ -14,8 +14,8 @@
 | 路由前缀 | `/dsh-prompt-optimizer`，客户端使用相对路径拼接，不写死 host 与端口                                                                                                                                                                                                                                                                                                                                |
 | 传输     | HTTP/1.1，请求与响应均为 UTF-8                                                                                                                                                                                                                                                                                                                                                                     |
 | 请求体   | `Content-Type: application/json`；整体 ≤ 256 KiB（防止超大 prompt 一次性读入内存）                                                                                                                                                                                                                                                                                                                 |
-| 响应缓存 | 业务响应（`/templates`、`/reload`、`/optimize`）均带 `Cache-Control: no-store`；探针 `/probe/stream` 为 `no-cache, no-transform`                                                                                                                                                                                                                                                                   |
-| 鉴权     | 5 条路由均以 `auth: 'required'` 注册，由宿主 WebServer 在进入 handler 前完成准入（无会话 401、无权限 403、宿主鉴权能力不可用 503），这些拒绝响应不经过插件统一错误体（§6「码表之外的状态」）；插件 handler 不再自检，3 条业务路由在方法不符时返回统一错误体 `405`，2 条探针路由的 405 为 `{ rejected, reason }` 自定义体                                                                           |
+| 响应缓存 | 业务响应（`/templates`、`/reload`、`/optimize`）与探针 `/probe` 均带 `Cache-Control: no-store`；探针 `/probe/stream` 为 `no-cache, no-transform`                                                                                                                                                                                                                                                   |
+| 鉴权     | 5 条路由均以 `auth: 'required'` 注册，由宿主 WebServer 在进入 handler 前完成准入（无会话 401、无权限 403、宿主鉴权能力不可用 503），这些拒绝响应不经过插件统一错误体（§6「码表之外的状态」）；插件 handler 不再自检，3 条业务路由在方法不符时返回统一错误体 `405`，2 条探针路由的 405 为 `{ rejected: 405, reason }` 自定义体                                                                      |
 | 跨源     | 不实现 CORS 响应头；仅接受同源请求                                                                                                                                                                                                                                                                                                                                                                 |
 | Cookie   | 依赖宿主 `HttpOnly` 会话 cookie（`dsh-auth-<hash>`，`Path=/`、`SameSite=Strict`），同源 `fetch` 自动携带，插件不读取也不写入 cookie                                                                                                                                                                                                                                                                |
 | 方法限制 | 仅允许表中列出的方法；其余方法返回 `405`，不做隐式兜底                                                                                                                                                                                                                                                                                                                                             |
@@ -100,6 +100,7 @@
 ### 4.1 请求体
 
 ```jsonc
+// 示例，非穷举（继续优化请求体；新建优化组不携带 direction）
 {
   "prompt": "帮我写一个周报",
   "mode": "iterate",
@@ -170,14 +171,14 @@ X-Accel-Buffering: no
 
 1. 宿主 WebServer 已按 `auth: 'required'` 完成准入（进入 handler 前）；插件侧从校验 `Content-Type` 开始。
 2. 校验 `Content-Type: application/json`（可带 `; charset=...` 参数）；不匹配 → `E_BAD_REQUEST`（CSRF 约束之一，先于读体；`POST /optimize` 与 `POST /reload` 均有此校验，`GET /templates` 无请求体不校验）。
-3. 读取并解析 JSON；请求体超过 256 KiB → `E_BAD_REQUEST`；非法 JSON → `E_BAD_REQUEST`。
+3. 读取并解析 JSON（I/O 读取错误按 `E_BAD_REQUEST` 拒绝）；请求体超过 256 KiB → `E_BAD_REQUEST`；非法 JSON → `E_BAD_REQUEST`。
 4. 校验字段类型、枚举、长度；`prompt` 按 `trim()` 后的**码点数**超过 `maxInputChars` → `E_TOO_LONG`（服务端权威上限；客户端预检按未 `trim()` 快照原文保守拦截）；`direction` 按 `trim()` 后的**码点数**超过 500 → `E_BAD_REQUEST`。
 5. 解析模板并渲染消息（内置 → 用户目录）：显式 `templateId` 找不到或 `mode` 不匹配 → `E_BAD_REQUEST`；未提供 `templateId` 时默认模板不匹配 → 按 §4.1 回退到内置声明顺序中同 `mode` 的首个模板。渲染后消息总字节超过 128 KiB → `E_TOO_LONG`。
 6. 解析模型：始终使用 `ctx.agentDefaultModel.currentSelection()`；`E_NO_MODEL` 有两种触发：「宿主没有可用的 llm 服务」（`ctx.llm` 缺失）、「未配置可用模型」（取不到模型路由）。
 7. `ctx.llm.stream(...)` 同步抛错 → 返回 502 统一错误体（尚未写 SSE 头，不发 `start`）。
 8. 写入 SSE 头，发 `start`。
 9. `ctx.llm.stream(...)` 逐段发 `delta`（`text-delta` 文本非空才发）；累计文本。
-10. 结束发 `done`；失败按 §6 映射后发 `error`；客户端中止则直接结束，不发终帧。
+10. `stream=false` 时走 `collectCompletion` 聚合完整文本并返回 `200 application/json`（`OptimizeResultBody`，失败返回对应状态码与统一错误体）；`stream=true` 时结束发 `done`、失败按 §6 映射后发 `error`、客户端中止则直接结束且不发终帧。
 
 ## 5. POST /reload
 
@@ -418,7 +419,8 @@ async function optimize(req: OptimizeRequestBody, signal: AbortSignal, on: Strea
     on.done({ requestId: body.requestId, text: body.text, durationMs: body.durationMs })
     return
   }
-  await readSse(res.body!, on)   // 按 §4.2 解析 event/data
+  if (res.body === null) throw new ApiFailure('E_INTERNAL', '响应体为空')
+  await readSse(res.body, on)   // 按 §4.2 解析 event/data
 }
 ```
 
