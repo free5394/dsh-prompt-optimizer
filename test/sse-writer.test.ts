@@ -246,4 +246,19 @@ describe('writeSseStream', () => {
       ['start', 'delta', 'done'],
     )
   })
+
+  it('单帧精确等于 65537 字节时触发 E_MODEL_FAILED 拒绝（S-10）', async () => {
+    const res = new FakeResponse()
+    const base = frame('delta', { requestId: 'req_test', text: '' })
+    const overLen = MAX_SSE_FRAME_BYTES + 1 - Buffer.byteLength(base, 'utf8')
+    write(res, streamOf([{ type: 'text-delta', text: 'x'.repeat(overLen) }]))
+    await FLUSH()
+
+    const frames = parseSse(res.body())
+    assert.deepEqual(
+      frames.map((item) => item.event),
+      ['start', 'error'],
+    )
+    assert.match(JSON.stringify(frames.at(-1)?.data), /E_MODEL_FAILED/)
+  })
 })

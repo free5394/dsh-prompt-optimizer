@@ -647,4 +647,14 @@ describe('路由边界与快照隔离（S-10）', () => {
     assert.ok(startId.length > 0)
     assert.equal(startId, doneId)
   })
+
+  it('reload 重建索引不影响调用前已持有的模板快照（S-10）', () => {
+    const before = TEMPLATES.snapshot().templates.map((t) => t.id)
+    const reloaded = TEMPLATES.reload()
+    assert.equal(reloaded.count, 0)
+    assert.deepEqual(
+      TEMPLATES.snapshot().templates.map((t) => t.id),
+      before,
+    )
+  })
 })
