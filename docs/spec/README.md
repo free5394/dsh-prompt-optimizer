@@ -148,16 +148,16 @@
 
 以下列出各 `check-spec-*` 与 `check-locale-keys` 门禁的机械边界，避免将“门禁绿灯”误读为“全量规格一致”：
 
-| 门禁脚本                                  | 验什么                                                                                    | 不验什么                                                         |
-| ----------------------------------------- | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| `scripts/check-spec-paths.mjs`            | `docs/spec/**/*.md`（含 `templates/`）中 `src/`、`test/`、`scripts/` 路径真实存在         | 不验 `docs/` 前缀路径、仓外宿主源码路径与行号内容                |
-| `scripts/check-spec-config.mjs`           | `CONFIG_KEYS` 键集合在 `03` §1、`01` FR-24、`06` §11 的一致性                             | 不验默认值语义、UI 提示文案与保存期校验逻辑                      |
-| `scripts/check-spec-errors.mjs`           | 错误码项数 `N`（`03` §5、`04` §6、`00`/`01`）一致                                         | 不验具体码名、HTTP 状态码映射与 locale 文案键                    |
-| `scripts/check-spec-card-state.mjs`       | `CardState` / `PendingRun` / `DraftSnapshot` 字段与 `CardPhase` 对齐 `src/shared/card.ts` | 不验 `OptimizeRequestBody`、`ResultVersion`、`OptimizationGroup` |
-| `scripts/check-spec-card-transitions.mjs` | 6 个相位词表在 `02` §8 与 `src/shared/card.ts` 对得上                                     | 不验具体事件迁移条件、副作用与异常分支                           |
-| `scripts/check-locale-keys.mjs`           | 词典键登记、中英双语值与 `06` §7 一致、无死键、`t()` 字面量键存在                         | 不验动态拼接键、跨键语义与文案是否符合实际交互                   |
-| `scripts/check-spec-tables.mjs`           | Markdown 表格无孤儿表头、无空行截断、无同按钮主次矛盾                                     | 不验单元格内容准确性与跨表一致性                                 |
-| `scripts/check-spec-host-deps.mjs`        | Node 范围与 5 个 peer 版本矩阵对齐 `package.json`                                         | 不验宿主运行期 API 签名变化                                      |
+| 门禁脚本                                  | 验什么                                                                                                  | 不验什么                                                         |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `scripts/check-spec-paths.mjs`            | `docs/spec/**/*.md`（含 `templates/`）中 `src/`、`test/`、`scripts/` 路径真实存在（含命令字符串内路径） | 不验 `docs/` 前缀路径、仓外宿主源码路径与行号内容                |
+| `scripts/check-spec-config.mjs`           | `CONFIG_KEYS` 键集合在 `03` §1、`01` FR-24、`06` §11 的一致性                                           | 不验默认值语义、UI 提示文案与保存期校验逻辑                      |
+| `scripts/check-spec-errors.mjs`           | 错误码项数 `N` 与具体 `E_*` 码名集合（`03` §5、`04` §6、`00`/`01`）对齐 `ERROR_CODES`                   | 不验 HTTP 状态码映射与 locale 文案键                             |
+| `scripts/check-spec-card-state.mjs`       | `CardState` / `PendingRun` / `DraftSnapshot` 字段与 `CardPhase` 对齐 `src/shared/card.ts`               | 不验 `OptimizeRequestBody`、`ResultVersion`、`OptimizationGroup` |
+| `scripts/check-spec-card-transitions.mjs` | 6 个相位词表在 `02` §8 与 `src/shared/card.ts` 对得上                                                   | 不验具体事件迁移条件、副作用与异常分支                           |
+| `scripts/check-locale-keys.mjs`           | 词典键登记、中英双语值与 `06` §7 一致、无死键、`t()` 字面量键存在                                       | 不验动态拼接键、跨键语义与文案是否符合实际交互                   |
+| `scripts/check-spec-tables.mjs`           | Markdown 表格无孤儿表头、无空行截断、列数一致、无同按钮主次矛盾                                         | 不验单元格内容准确性与跨表一致性                                 |
+| `scripts/check-spec-host-deps.mjs`        | Node 范围与 5 个 peer 版本矩阵对齐 `package.json`                                                       | 不验宿主运行期 API 签名变化                                      |
 
 ## 7. 写作约定
 
