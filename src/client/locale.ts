@@ -27,13 +27,28 @@ export const ZH = flatten(zh)
 /** 英文词典（第二基线）。 */
 export const EN = flatten(en)
 
-/** 无宿主 `t` 时的回退翻译；键缺失时返回键本身，便于发现漏配。 */
-export const fallbackTranslate: Translate = (key, params) => {
-  const template = ZH[key] ?? key
+type TranslateParams = Parameters<Translate>[1]
+
+function interpolate(template: string, params: TranslateParams): string {
   if (params === undefined) return template
   return template.replace(/\{(\w+)\}/g, (match, name: string) =>
     Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : match,
   )
+}
+
+/** 无宿主 `t` 时的回退翻译；键缺失时返回键本身，便于发现漏配。 */
+export const fallbackTranslate: Translate = (key, params) => interpolate(ZH[key] ?? key, params)
+
+/**
+ * 把宿主 `t` 在挂载时对全部已知键的译文冻结下来：宿主之后切换语言不再影响已挂载的卡片
+ * （08-acceptance §4 第 8 条）。
+ */
+export function snapshotTranslate(t: Translate): Translate {
+  const frozen: Record<string, string> = {}
+  for (const key of new Set([...Object.keys(ZH), ...Object.keys(EN)])) {
+    frozen[key] = t(key)
+  }
+  return (key, params) => interpolate(frozen[key] ?? key, params)
 }
 
 /** 组合宿主 `t` 与本地回退：宿主缺键时回退到中文词典。 */

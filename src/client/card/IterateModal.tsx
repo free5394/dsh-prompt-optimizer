@@ -17,13 +17,15 @@ import { createPortal } from 'react-dom'
 import type { TemplateSummary } from '../../shared/api.ts'
 import { DIRECTION_COUNTER_VISIBLE_AT, MAX_DIRECTION_CHARS } from '../../shared/api.ts'
 import { charCount } from '../../shared/text.ts'
-import { templateName, uiLanguage } from '../template-groups.ts'
+import { templateName } from '../template-groups.ts'
 import type { Translate } from '../types.ts'
 import { trapTabFocus } from './focus.ts'
 
 /** 模态框属性。 */
 export interface IterateModalProps {
   readonly t: Translate
+  /** 卡片挂载时快照的界面语言；模态框沿用该语言，不随宿主切换（08 §4 第 8 条）。 */
+  readonly language: 'zh' | 'en'
   /** 内置迭代模板；缺失时下拉退化成通用迭代组标题。 */
   readonly template: TemplateSummary | undefined
   readonly templateValue: string
@@ -41,9 +43,9 @@ const FOCUSABLE =
 
 /** 渲染「继续优化」模态框。 */
 export function IterateModal(props: IterateModalProps): ReactNode {
-  const { t, template, templateValue, direction, setDirection, directionRef, canSubmit } = props
+  const { t, template, templateValue, direction, setDirection, directionRef, canSubmit, language } =
+    props
   const panelRef = useRef<HTMLDivElement>(null)
-  const language = uiLanguage()
 
   const onPanelKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
     if (event.key !== 'Tab') return

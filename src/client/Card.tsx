@@ -32,6 +32,7 @@ import { HistoryRegion } from './card/HistoryRegion.tsx'
 import { computeLayout, type CardLayout } from './card-layout.ts'
 import type { ResultAction } from './ResultActions.tsx'
 import { groupTemplates, templateName, uiLanguage } from './template-groups.ts'
+import { snapshotTranslate } from './locale.ts'
 import type { InputActions, InputState, SnapshotSelectorHook, Translate } from './types.ts'
 
 /** 四处 2 秒回显的 id：本次结果与历史组各两个，互不干扰。 */
@@ -63,7 +64,7 @@ export function Card(props: CardProps) {
   const {
     anchor,
     inputActions,
-    t,
+    t: hostT,
     initialDraft,
     initialRev,
     initialTemplateId,
@@ -91,7 +92,9 @@ export function Card(props: CardProps) {
   // 历史区每组的本地选中版本（仅界面态，不改主状态）。
   const [historySelection, setHistorySelection] = useState<Record<string, string>>({})
   const [clock, setClock] = useState(() => Date.now())
-  const [language] = useState<'zh' | 'en'>(uiLanguage)
+  const [mountedLanguage] = useState<'zh' | 'en'>(uiLanguage)
+  // 挂载时冻结宿主译文：之后宿主切换语言不再重渲染已打开的卡片，也不重置卡片状态（08-acceptance §4 第 8 条）。
+  const [t] = useState<Translate>(() => snapshotTranslate(hostT))
   // 原始提示词 / 历史优化两区的折叠态（本地 UI 状态）：默认折叠；换相位与再次优化都不
   // 重置，重开卡片回到默认；运行期由 regionsLocked 锁定可交互性，不改写任何开合态。
   const [originalExpanded, setOriginalExpanded] = useState(false)
@@ -366,11 +369,11 @@ export function Card(props: CardProps) {
 
   const grouped = useMemo(() => {
     // 分组与排序口径与设置页下拉共用一份实现（06 §9/§11）。
-    return groupTemplates(state.templates, language).map((group) => ({
+    return groupTemplates(state.templates, mountedLanguage).map((group) => ({
       label: t(group.labelKey),
       items: group.items,
     }))
-  }, [state.templates, t, language])
+  }, [state.templates, t, mountedLanguage])
   const historyGroups = view.history
   const versionBaseNumber = view.versionBaseNumber
   const resolvedIterateTemplate = view.iterateTemplate
@@ -569,7 +572,7 @@ export function Card(props: CardProps) {
                   <optgroup key={item.label} label={item.label}>
                     {item.items.map((template) => (
                       <option key={template.id} value={template.id}>
-                        {templateName(template, language)}
+                        {templateName(template, mountedLanguage)}
                         {template.builtin ? '' : ` · ${t('template.custom')}`}
                       </option>
                     ))}
@@ -646,6 +649,7 @@ export function Card(props: CardProps) {
           {iterateOpen && state.phase === 'done' ? (
             <IterateModal
               t={t}
+              language={mountedLanguage}
               template={resolvedIterateTemplate}
               templateValue={iterateTemplateValue}
               direction={iterateDirection}
