@@ -2,7 +2,7 @@
 
 > 状态：active（索引与三层权威口径；经仓库主人批准）
 > 最后更新：2026-12-25
-> 事实基准：基线 commit `4bc8624b2f72e7f44b286596262abc2434c0af32dd5b3479a5fcc90147083e73`（SHA-256，短哈希 `4bc8624`），复核日期 2026-12-25
+> 事实基准：基线 commit `4bc8624b2f72e7f44b286596262abc2434c0af32dd5b3479a5fcc90147083e73`（SHA-256，短哈希 `4bc8624`；全目录源码事实基准以此为单源，其余篇引用本文件），复核日期 2026-12-25
 > 权威口径：本目录分三层——`active` 行为契约（权威，代码冲突须停下裁决）、`reference` 实现参考（随源码同步）、`archival` 历史留档（只读）；定义与冲突处理见 §1
 
 本目录是 `dsh-prompt-optimizer` 插件的规格与设计文档，遵循 SDD（Spec-Driven Development，规格驱动开发）。**产品已进入实现阶段：实现位于 `src/`、`test/`。本目录按三层权威组织：`active` 行为契约（权威）、`reference` 实现参考（派生/机检）、`archival` 历史留档（只读）；三层定义与冲突处理见 §1。** 技术细节仅以伪代码、接口签名、数据结构描述、示例片段呈现，以「仅用于说明，不用于实现」为总标注口径（不逐处重复标注）。
@@ -34,7 +34,7 @@
 | —    | [`README.md`](README.md)                       | `active`·索引与权威口径                       | 定位与权威关系、文档清单、阅读顺序、编号规则、覆盖矩阵、维护责任与触发矩阵、变更记录                                     |
 | 00   | [`00-overview.md`](00-overview.md)             | `active`·行为契约                             | 目标、运行环境、范围、不做清单、术语表、与上游关系、关键假设、变更记录                                                   |
 | 01   | [`01-requirements.md`](01-requirements.md)     | `active`·行为契约（FR 为历史编号）            | 用户故事、FR/NFR、优先级、待确认业务规则、漂移收敛记录                                                                   |
-| 02   | [`02-flows.md`](02-flows.md)                   | `active`·行为契约                             | 状态定义、主/自动开始/停止/继续优化/替换/关闭流程、TM-01..TM-34 状态迁移表、异常边界                                     |
+| 02   | [`02-flows.md`](02-flows.md)                   | `active`·行为契约                             | 状态定义、主/自动开始/停止/继续优化/替换/关闭流程、TM-01..TM-44 状态迁移表、异常边界                                     |
 | 03   | [`03-data-model.md`](03-data-model.md)         | `reference`·实现参考                          | 配置项、客户端 CardState/PendingRun/DraftSnapshot、渲染视图模型、SSE 帧、错误码、数据契约                                |
 | 04   | [`04-api.md`](04-api.md)                       | `reference`·实现参考                          | 通用约定、`/templates` `/optimize` `/reload` 路由、错误模型、工具契约、Config、包与宿主接口                              |
 | 05   | [`05-templates.md`](05-templates.md)           | `reference`·实现参考（模板正文为 `archival`） | 模板数据模型与归一化、内置清单、变量与渲染、双语策略、用户模板加载/校验、许可隔离                                        |
@@ -68,7 +68,7 @@
 | `D-xx`    | 决策与不做项                               | `00-overview.md` §3–§4                            | 历史编号，不复用                                                                                                                                         |
 | `AC-xx`   | 验收标准                                   | `08-acceptance.md` §1                             | 历史验收锚点，只增不复用；覆盖结论以 §6 为准                                                                                                             |
 | `TC-xx`   | 测试用例                                   | `08-acceptance.md` §2                             | 历史测试锚点，只增不复用                                                                                                                                 |
-| `TM-xx`   | 状态迁移（TM-01..TM-34）                   | `02-flows.md` §8                                  | 起始/终止相位词表由 `scripts/check-spec-card-transitions.mjs` 比对（词表级）                                                                             |
+| `TM-xx`   | 状态迁移（TM-01..TM-44）                   | `02-flows.md` §8                                  | 起始/终止相位词表由 `scripts/check-spec-card-transitions.mjs` 比对（词表级）                                                                             |
 | `ADR-xxx` | 架构决策记录                               | `09-adr.md`                                       | 编号一经分配不复用；决策理由不改写，偏差只写「实现注记」                                                                                                 |
 | `A-xx`    | 未定项与技术假设                           | `00-overview.md` §8                               | 原 `OQ-xx` 台账中仍有效的条目并入 §8；已定项写明口径，关闭不改号                                                                                         |
 | `Q-xx`    | 待确认业务规则                             | `01-requirements.md` §5                           | 原 `OQ-xx` 中涉及业务口径的条目并入此处                                                                                                                  |
@@ -136,9 +136,9 @@
 | 主题                         | 唯一权威主文档                              | 受门禁守护的镜像位置                                                                                                | 其他文档写法            |
 | ---------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ----------------------- |
 | 需求 ID 与优先级             | `01-requirements.md`                        | —                                                                                                                   | 链接 `FR-xx` / `NFR-xx` |
-| 状态迁移与异常边界           | `02-flows.md` §8–§9                         | `03-data-model.md` §5 错误码表（镜像同步）；`scripts/check-spec-card-transitions.mjs`（仅相位词表）                 | 链接 `TM-xx` / `E-xx`   |
+| 状态迁移与异常边界           | `02-flows.md` §8–§9                         | `scripts/check-spec-card-transitions.mjs`（仅相位词表）                                                             | 链接 `TM-xx` / `E-xx`   |
 | 配置项与状态模型             | `03-data-model.md` §1–§2                    | `check-spec-config.mjs`、`check-spec-card-state.mjs`                                                                | 摘要 + 链接             |
-| HTTP 字段、SSE 帧与错误码    | `04-api.md` §3–§6                           | `check-spec-errors.mjs`（仅项数）                                                                                   | 摘要 + 链接             |
+| HTTP 字段、SSE 帧与错误码    | `04-api.md` §3–§6                           | `03-data-model.md` §5 错误码表（镜像同步）；`check-spec-errors.mjs`（项数与码名集合）                               | 摘要 + 链接             |
 | 模板结构、变量与安全拦截     | `05-templates.md`                           | `test/templates-sync.test.ts`（仅内置 7 模板正文代码块）；`test/template-parse.test.ts`（加载期 `system` 变量拦截） | 摘要 + 链接             |
 | UI 布局、阈值与双语文案      | `06-ui.md` §2–§8                            | `check-locale-keys.mjs`、`check-styles-spec.mjs`                                                                    | 摘要 + 链接             |
 | 安全隐私、性能目标与许可隔离 | `07-security-nfr.md`                        | —                                                                                                                   | 摘要 + 链接             |

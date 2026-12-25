@@ -9,18 +9,18 @@
 
 ## 1. 通用约定
 
-| 项       | 约定                                                                                                                                                                                                                                                                                                                                |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 路由前缀 | `/dsh-prompt-optimizer`，客户端使用相对路径拼接，不写死 host 与端口                                                                                                                                                                                                                                                                 |
-| 传输     | HTTP/1.1，请求与响应均为 UTF-8                                                                                                                                                                                                                                                                                                      |
-| 请求体   | `Content-Type: application/json`；整体 ≤ 256 KiB（防止超大 prompt 一次性读入内存）                                                                                                                                                                                                                                                  |
-| 响应缓存 | 业务响应（`/templates`、`/reload`、`/optimize`）均带 `Cache-Control: no-store`；探针 `/probe/stream` 为 `no-cache, no-transform`                                                                                                                                                                                                    |
-| 鉴权     | 5 条路由均以 `auth: 'required'` 注册，由宿主 WebServer 在进入 handler 前完成准入（无会话 401、无权限 403、宿主鉴权能力不可用 503），这些拒绝响应不经过插件统一错误体（§6「码表之外的状态」）；插件 handler 不再自检，3 条业务路由在方法不符时返回统一错误体 `405`，2 条探针路由的 405 为 `{ rejected, reason }` 自定义体            |
-| 跨源     | 不实现 CORS 响应头；仅接受同源请求                                                                                                                                                                                                                                                                                                  |
-| Cookie   | 依赖宿主 `HttpOnly` 会话 cookie（`dsh-auth-<hash>`，`Path=/`、`SameSite=Strict`），同源 `fetch` 自动携带，插件不读取也不写入 cookie                                                                                                                                                                                                 |
-| 方法限制 | 仅允许表中列出的方法；其余方法返回 `405`，不做隐式兜底                                                                                                                                                                                                                                                                              |
-| 字符口径 | 服务端与可用性校验的「字符数」均按 Unicode 码点（`[...text].length`）计算；例外：继续优化方向输入框的浏览器 `maxLength=500` 按 UTF-16 码元硬截断（见 `06-ui.md` §14）                                                                                                                                                               |
-| 语言协商 | 客户端在 `GET /templates` 与 `POST /optimize` 上携带 `Accept-Language`（如 `zh-CN`、`en`）；服务端据此只选择**模板正文**的语言（`pickLanguage`：`zh` 开头取中文，其余与缺失一律回退 `en`）。`name` / `description` 在 `GET /templates` 始终双语返回，由客户端按界面语言选取。该头不影响错误文案——错误文案由客户端按 `code` 本地渲染 |
+| 项       | 约定                                                                                                                                                                                                                                                                                                                                                                                               |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 路由前缀 | `/dsh-prompt-optimizer`，客户端使用相对路径拼接，不写死 host 与端口                                                                                                                                                                                                                                                                                                                                |
+| 传输     | HTTP/1.1，请求与响应均为 UTF-8                                                                                                                                                                                                                                                                                                                                                                     |
+| 请求体   | `Content-Type: application/json`；整体 ≤ 256 KiB（防止超大 prompt 一次性读入内存）                                                                                                                                                                                                                                                                                                                 |
+| 响应缓存 | 业务响应（`/templates`、`/reload`、`/optimize`）均带 `Cache-Control: no-store`；探针 `/probe/stream` 为 `no-cache, no-transform`                                                                                                                                                                                                                                                                   |
+| 鉴权     | 5 条路由均以 `auth: 'required'` 注册，由宿主 WebServer 在进入 handler 前完成准入（无会话 401、无权限 403、宿主鉴权能力不可用 503），这些拒绝响应不经过插件统一错误体（§6「码表之外的状态」）；插件 handler 不再自检，3 条业务路由在方法不符时返回统一错误体 `405`，2 条探针路由的 405 为 `{ rejected, reason }` 自定义体                                                                           |
+| 跨源     | 不实现 CORS 响应头；仅接受同源请求                                                                                                                                                                                                                                                                                                                                                                 |
+| Cookie   | 依赖宿主 `HttpOnly` 会话 cookie（`dsh-auth-<hash>`，`Path=/`、`SameSite=Strict`），同源 `fetch` 自动携带，插件不读取也不写入 cookie                                                                                                                                                                                                                                                                |
+| 方法限制 | 仅允许表中列出的方法；其余方法返回 `405`，不做隐式兜底                                                                                                                                                                                                                                                                                                                                             |
+| 字符口径 | 服务端与可用性校验的「字符数」均按 Unicode 码点（`[...text].length`）计算；例外：继续优化方向输入框的浏览器 `maxLength=500` 按 UTF-16 码元硬截断（见 `06-ui.md` §14）                                                                                                                                                                                                                              |
+| 语言协商 | 客户端在 `GET /templates` 与 `POST /optimize` 上携带 `Accept-Language`（如 `zh-CN`、`en`）；仅服务端 `POST /optimize` 读取该头选择**模板正文**的语言（`pickLanguage`：`zh` 开头取中文，其余与缺失一律回退 `en`），`GET /templates` 忽略该头（不返回正文）。`name` / `description` 在 `GET /templates` 始终双语返回，由客户端按界面语言选取。该头不影响错误文案——错误文案由客户端按 `code` 本地渲染 |
 
 **为什么不用 Typert Remote**：第三方插件无法生成 `./typert` 与 `./remote` 产物，自建 HTTP 路由 + 同源 cookie 是当前版本唯一稳定通道（`09-adr.md` ADR-003）。
 
@@ -148,7 +148,7 @@ X-Accel-Buffering: no
 4. 固定每 15 秒发送一次注释帧 `: keep-alive\n\n`（不判断期间是否有数据），防止中间代理断流。
 5. `done` 与 `error` 互斥且只出现一次；出现后服务端关闭流。
 6. 客户端 `AbortController.abort()` 触发 `res.on('close')`（监听响应而非请求：Node 在请求体读完时就触发 `req` 的 `close`，用它判断断开会把每个请求刚发出就中止），服务端同步 `abort()` 上游 `ctx.llm.stream` 的 `signal`，直接结束响应，不补发 `done`，也不发 `error`。
-7. 客户端断开后服务端不得继续累积文本；已产生的 token 计费由宿主模型层决定，插件不做补偿。
+7. 流式 SSE 下客户端断开后服务端不得继续累积文本；非流式 `collectCompletion` 当前未传 `signal`，断开后仍累积至上游结束（返回前检查 `aborted` 后丢弃）。已产生的 token 计费由宿主模型层决定，插件不做补偿。
 
 ### 4.3 一次性响应（`stream=false`）
 
@@ -164,7 +164,7 @@ X-Accel-Buffering: no
 }
 ```
 
-`usage` 为可选字段，仅在宿主模型层回报用量时由服务端运行时返回（`src/server/routes.ts`），与 `done` 帧的 `usage` 同源（§4.2）；共享类型 `OptimizeResultBody`（`src/shared/api.ts`）当前未声明该字段。失败时返回对应 HTTP 状态码与统一错误体（§6），不返回 JSON 成功体。
+`usage` 为可选字段，仅在宿主模型层回报用量时由服务端运行时返回（`src/server/routes.ts`），与 `done` 帧的 `usage` 同源（§4.2），并已在 `OptimizeResultBody`（`src/shared/api.ts`）中声明（当前客户端消费时暂不透传 `usage`）。失败时返回对应 HTTP 状态码与统一错误体（§6），不返回 JSON 成功体。
 
 ### 4.4 服务端处理顺序
 
@@ -233,7 +233,7 @@ X-Accel-Buffering: no
 | `E_TOO_LONG`     | `413` | `prompt` 按 `trim()` 后的码点数超过 `maxInputChars`（服务端权威上限；客户端预检口径见 `01-requirements.md` NFR-03），或渲染后消息总字节超过 128 KiB                                                                                                                 | 否                          | `error.tooLong`                                                                                        |
 | `E_ABORTED`      | `499` | 服务端/工具内部取消（工具 `exec.signal` 中止），或上游流以 `finish.reason.kind === 'aborted'` 结束（流式经 `src/server/sse-writer.ts` 下发 `error(E_ABORTED)` 终帧，非流式未断开时 HTTP 499）。HTTP 卡片请求的用户停止由客户端 abort 收尾，服务端直接结束、不发终帧 | —（非错误，用户可重新开始） | —（无专属键；正常用户停止走 `stopped` 收尾，若异常写入 `CardState.errorCode` 则兜底 `error.internal`） |
 | `E_MODEL_FAILED` | `502` | 模型调用失败、`llm.stream` 同步抛错（502，不发 `start`）、上游 `error` 结束、流中断、SSE 解析失败、单帧 delta 输出超过 64 KiB                                                                                                                                       | 是（原样重发）              | `error.modelFailed`                                                                                    |
-| `E_INTERNAL`     | `500` | 插件内部未预期异常（兜底，不属于六类用户错误）；客户端连接层非 `ApiFailure` 异常在卡片内也回落此码                                                                                                                                                                  | 是                          | `error.internal`                                                                                       |
+| `E_INTERNAL`     | `500` | 插件内部未预期异常（兜底；7 个错误码 = 5 类常规错误 + `E_INTERNAL` 兜底（6 个专属文案键）+ `E_ABORTED` 内部取消信号（无专属键））；客户端连接层非 `ApiFailure` 异常在卡片内也回落此码                                                                               | 是                          | `error.internal`                                                                                       |
 
 **错误优先级**：鉴权（宿主 WebServer 准入，先于 handler）> 参数 > 长度 > 模板解析与渲染 > 模型解析 > 模型调用。例外：`prompt` 超长（413 `E_TOO_LONG`）先于 `direction` 超 500 字符与 `stream` 非布尔校验（后两项属参数校验，但按 `src/server/optimize.ts` 现行顺序在 `prompt` 长度检查之后执行；见 `test/optimize.test.ts`）。一次请求只返回第一个命中的错误。
 
