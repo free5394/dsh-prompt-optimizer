@@ -10,7 +10,13 @@
 pnpm run verify:ui:host -- --profile po-<worktree 后缀> --port 3099
 ```
 
+```bash
+pnpm run verify:ui:host -- --profile po-<worktree 后缀> --port 3099
+```
+
 `--profile` 省略时按 worktree 目录名推导（`dsh-<后缀>` → `po-<后缀>`）；`--port` 默认 3099。脚本会先解析浏览器路径（找不到立即以退出码 2 报候选路径，不等宿主起完），再补齐 profile 的 `@deepseek-ai/dsh-web-app`（版本取 `dsh --version`，与宿主对齐）、bundles 与 `pnpm-workspace.yaml` 的 `dangerouslyAllowAllBuilds: true`，`pnpm install` 后从日志里取 token（不打印），`finally` 里停监听并带包名 `remove dsh-prompt-optimizer`（不删 profile 目录）。
+
+排查失败时加 `--keep`：不停止宿主、不移除插件，保留现场给手工探针（带 token 的地址在 `.scratch/verify-ui-host.log`；用完自己收掉监听者并 `remove` 插件）。
 
 ## 等价的手工步骤
 
@@ -22,10 +28,20 @@ dsh --profile po-<worktree 后缀> --port 3099 --no-open     # 启动宿主，to
 $env:DSH_UI_URL="http://127.0.0.1:3099/?token=<TOKEN>"; pnpm run verify:ui
 ```
 
+```bash
+dsh plugin --profile po-<worktree 后缀> add <DIR>          # 把该 profile 的安装指向本 worktree 的构建产物
+dsh --profile po-<worktree 后缀> --port 3099 --no-open     # 启动宿主，token 只在横幅里出现一次
+DSH_UI_URL="http://127.0.0.1:3099/?token=<TOKEN>" pnpm run verify:ui
+```
+
 端口被上一次的宿主占住（`EADDRINUSE`）时先收掉监听者，别换端口——`DSH_UI_URL` 与 PR 证据都按 3099 记：
 
 ```pwsh
 Get-NetTCPConnection -LocalPort 3099 -State Listen | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }
+```
+
+```bash
+lsof -ti tcp:3099 -sTCP:LISTEN | xargs -r kill
 ```
 
 ## 哪些改动必须过 verify:ui
@@ -46,6 +62,11 @@ DSH_UI_URL="http://127.0.0.1:3099/?token=<TOKEN>" pnpm run verify:ui
 ```pwsh
 Start-Process -FilePath node.exe -ArgumentList '…\dsh\lib\bin.js','--profile','po-<worktree 后缀>','--port','3099','--no-open' -RedirectStandardOutput .scratch/host3099.log
 Select-String -Path .scratch/host3099.log -Pattern 'token='
+```
+
+```bash
+nohup dsh --profile po-<worktree 后缀> --port 3099 --no-open > .scratch/host3099.log 2>&1 &
+grep -o 'http://[^ ]*token=[^ ]*' .scratch/host3099.log
 ```
 
 token 由宿主的 `processLaunchToken()` 现生成、只写进横幅与 `authenticatedUrl()`，**没有配置文件可查**——不要在 `node_modules` 里搜它的来源（2026-12-08 实测白搜一轮）。前台交互 shell 里起宿主会被后续 `pre-push` 卡住，自动化一律走后台 + 重定向。
@@ -69,6 +90,10 @@ token 由宿主的 `processLaunchToken()` 现生成、只写进横幅与 `authen
 
 ```pwsh
 cd ~/.dsh/profiles/po-<worktree 后缀>; pnpm install
+```
+
+```bash
+cd ~/.dsh/profiles/po-<worktree 后缀> && pnpm install
 ```
 
 本机还要在同一个 profile 的 `pnpm-workspace.yaml` 写 `dangerouslyAllowAllBuilds: true`：`koffi` 的原生构建默认被拦，装不上就还是停在同一处。这一行必须**顶格**写——带前导空格会被 YAML 当成上一行标量的续行，`pnpm install` 直接报 `ERR_PNPM_INVALID_SETTING` / `invalid boolean`（2026-12-19 实测）。
@@ -98,3 +123,4 @@ node scripts/ui-language-probe.mjs http://127.0.0.1:3080 .scratch/ui-probe
 - 宿主文案集中在脚本顶部的 `TEXT` 表；宿主改文案后用 `--text=<键>=<值>` 覆盖，`--text=<值>` 单独覆盖「继续」。
 - 证据写到 `outDir` 下的 `evidence.json`（或 `config-evidence.json`、`language-evidence.json`、`host-smoke-evidence.json`）与截图，只读操作，不改宿主数据。
 - `ui-probe` 覆盖卡片五态、原始提示词展开、错误分支、焦点陷阱与卡片/输入区重叠；`ui-config-probe` 覆盖配置表单字段、越界拒绝与保存，其证据由 `ui-config-assert` 判定控件形态（06 §11）；`ui-language-probe` 覆盖宿主语言切换与卡片挂载语言快照（AC-27、08 §4 第 8 条）。
+- `UI_PROBE_REAL_MODEL=1` 关闭 optimize 的 mock SSE，走宿主真实模型联调（`ui-optimize-probe` 与 `ui-probe` 都认）；不设时默认打桩。真实模型慢且结果不确定，`verify:ui` 默认不打桩会超时/断言不稳，所以只在手工联调时设。
