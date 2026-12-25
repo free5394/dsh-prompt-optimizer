@@ -22,7 +22,6 @@ const HISTORY_REPLACED = 'history-replaced'
 export interface HistoryRegionProps {
   readonly t: Translate
   readonly history: CardViewModel['history']
-  readonly versionBaseNumber: CardViewModel['versionBaseNumber']
   readonly expanded: boolean
   readonly setExpanded: (next: boolean) => void
   /** 运行期锁定：折叠与条目操作一律禁用。 */
@@ -44,7 +43,6 @@ export function HistoryRegion(props: HistoryRegionProps): ReactNode {
   const {
     t,
     history,
-    versionBaseNumber,
     expanded,
     setExpanded,
     locked,
@@ -91,6 +89,10 @@ export function HistoryRegion(props: HistoryRegionProps): ReactNode {
             const item = entry.group
             const selected = entry.selectedId
             const selectedText = item.versions.find((each) => each.id === selected)?.text
+            const groupVersionBaseNumber = (baseVersionId: string | null): number | undefined => {
+              if (baseVersionId === null) return undefined
+              return item.versions.find((each) => each.id === baseVersionId)?.version
+            }
             return (
               <div key={item.id} className="dsh-po-history" data-dsh-po-history-group="">
                 <div className="dsh-po-group-title" data-dsh-po-group-title="">
@@ -102,7 +104,7 @@ export function HistoryRegion(props: HistoryRegionProps): ReactNode {
                     inline
                     disabled={locked}
                     t={t}
-                    versionBaseNumber={versionBaseNumber}
+                    versionBaseNumber={groupVersionBaseNumber}
                     onSelect={(versionId) => onSelectVersion(item.id, versionId)}
                   />
                   <button
