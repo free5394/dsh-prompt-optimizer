@@ -976,6 +976,31 @@ test('跨相位底部信息行 min-height < 20 → 失败', () => {
   )
 })
 
+test('跨相位底部信息行 min-height 非数值（字符串 / NaN）→ 失败', () => {
+  expectFail(
+    withCrossPhase({
+      done: {
+        foot: {
+          top: 436,
+          left: 32,
+          width: 456,
+          height: 34,
+          minHeight: '30px' as unknown as number,
+        },
+      },
+    }),
+    '有限数值',
+  )
+  expectFail(
+    withCrossPhase({
+      done: {
+        foot: { top: 436, left: 32, width: 456, height: 34, minHeight: Number.NaN },
+      },
+    }),
+    '有限数值',
+  )
+})
+
 test('跨相位 DONE 结果框高度差 41px → 失败', () => {
   expectFail(
     withCrossPhase({ done: { result: { top: 258, left: 32, width: 456, height: 201 } } }),
