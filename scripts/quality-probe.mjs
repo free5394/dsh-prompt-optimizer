@@ -27,7 +27,16 @@
  */
 
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, readFileSync, realpathSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -1735,6 +1744,36 @@ function main() {
   check('证据覆盖检查拦下没有判定模块的探针', rejects(/没有配套判定模块/, missingAssert))
 
   gate(bins.evidenceCoverageGate, [], '证据覆盖检查放行真实仓库', (result) => result.status === 0)
+
+  // 2026-12-25 复盘 #3：拦下引用块包裹表格行（> | ... |），防止表格中间插注记破坏表格。
+  const quotedTableRoot = mkdtempSync(join(workDir, 'quoted-table-'))
+  mkdirSync(join(quotedTableRoot, 'docs', 'spec'), { recursive: true })
+  writeFileSync(
+    join(quotedTableRoot, 'docs', 'spec', 'demo.md'),
+    ['| A | B |', '| --- | --- |', '> 注：不应插在表中间', '> | 1 | 2 |', ''].join('\n'),
+  )
+  gate(
+    bins.specTablesGate,
+    ['--root', quotedTableRoot],
+    '规格表格检查拦下「引用块包裹表格行」',
+    rejects(/引用块包裹表格行/),
+  )
+
+  // 2026-12-25 复盘 #4：scripts/*.mjs 不得再出现 Windows 失效的裸 file://${process.argv[1]} 或 spawnSync('sh', ...)。
+  const scriptDir = join(repoRoot, 'scripts')
+  const unsafeWin = []
+  for (const name of readdirSync(scriptDir)) {
+    if (!name.endsWith('.mjs') || name === 'quality-probe.mjs') continue
+    const text = readFileSync(join(scriptDir, name), 'utf8')
+    if (text.includes('`file://${process.argv[1]}`') || /spawnSync\(\s*['"]sh['"]/.test(text)) {
+      unsafeWin.push(name)
+    }
+  }
+  check(
+    '脚本跨平台检查拦截裸 file:// 入口与硬编码 sh',
+    unsafeWin.length === 0,
+    unsafeWin.length === 0 ? '' : `发现不安全写法：${unsafeWin.join(', ')}`,
+  )
 }
 
 let crashed = null

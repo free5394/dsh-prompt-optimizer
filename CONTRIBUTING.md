@@ -1,6 +1,6 @@
 # 贡献指南
 
-<!-- gate-counts: gates=19 probes=126 steps=6 -->
+<!-- gate-counts: gates=19 probes=128 steps=6 -->
 
 面向人类开发者的入口。规格写在 `docs/spec/`，实施计划写在 `docs/dev/plans/`，工程规范由 `AGENTS.md` 统一约束。
 
