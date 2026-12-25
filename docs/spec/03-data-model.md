@@ -5,22 +5,22 @@
 > 上游依赖：`01-requirements.md`、`02-flows.md`
 > 层级说明：§1–§7 为实现参考，与源码不一致时同 PR 判断并回写对齐；§6 持久化与 `07-security-nfr.md` §6 不落盘承诺对齐；§8 为文档导航。
 
-本文件定义插件的配置项、客户端卡片状态模型、SSE 帧格式与错误码。**所有 TypeScript 片段仅用于说明，不用于实现**（SDD 阶段不含可运行代码）。
+本文件定义插件的配置项、客户端卡片状态模型、SSE 帧格式与错误码。**所有 TypeScript 片段仅用于说明，不用于实现**（概念参考，实际实现见 `src/`）。
 
 ## 1. 配置项（Config）
 
-配置通过宿主 `schemastery` 的 `export const Config` 声明；每个字段必须带 `.volatile()` 才会进入宿主 `settings` 服务的可变表单，设置页由插件通过客户端 `plugins.bundle.config` 槽位注册的配置组件渲染（当前 peer 依赖 `dsh@>=0.3.0-rc.1 <0.4.0-0`；契约探针与 0.3.0-rc.4 变化见 `docs/spikes/host-contract-probes.md`）。全部为全局配置，不区分会话。
+配置通过宿主 `@deepseek-ai/schemastery` 的 `export const Config` 声明；每个字段必须带 `.volatile()` 才会进入宿主 `settings` 服务的可变表单，设置页由插件通过客户端 `plugins.bundle.config` 槽位注册的配置组件渲染（peer 范围见 `04-api.md` §9.1；契约探针与 0.3.0-rc.4 变化见 `docs/spikes/host-contract-probes.md`）。全部为全局配置，不区分会话。
 
 | 键                  | 类型     | 默认值                                | 取值约束                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | 生效时机                                         | 对应需求 |
 | ------------------- | -------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------ | -------- |
 | `defaultTemplateId` | `string` | `"user-basic"`                        | 预期为 `user` / `system` 模板 id；客户端表单保存期校验 `trim()` 非空，服务端 `src/server/confige-schema.ts` 为裸 `z.string()`（不 trim、不拒空串），缺失或指向 `iterate` 时在读取期回退。服务端解析（`TemplateLibrary.resolve`）：显式 `templateId` 仅在 id 命中且 `mode` 一致时返回，否则返回 `undefined`（**不回落**，路由映射为 `E_BAD_REQUEST`「模板不存在或与模式不匹配」）；未提供 `templateId` 时才先取配置值 `defaultTemplateId`（须 mode 相同），否则回退到内置声明顺序中同 `mode` 的首个模板（`user` → `user-basic`、`system` → `system-basic`、`iterate` → `iterate-general`）；`/templates` 的 `name.zh` 排序只影响展示，不参与回退（与现行 resolve 一致）。客户端打开卡片选初值（`pickDefaultTemplate`）：配置值（非 iterate）→ `user-basic` → 首个 `user` 模式模板 → 首个非 `iterate` 模板。两条链路都**不告警** | 打开卡片时（客户端初值）/ 每次请求（服务端解析） | FR-06    |
-| `templateDir`       | `string` | `"~/.dsh/prompt-optimizer/templates"` | 合法路径；不存在时视为空目录，不报错                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | 每次列模板 / 重扫时                              | FR-07    |
+| `templateDir`       | `string` | `"~/.dsh/prompt-optimizer/templates"` | 非空字符串路径（保存期由客户端 `trim()` 校验；目录不存在或无权限按空目录处理，不报错）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | 每次列模板 / 重扫时                              | FR-07    |
 | `maxInputChars`     | `number` | `20000`                               | `1000–200000` 的整数                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | 每次请求前                                       | NFR-03   |
 
 **校验规则**：
 
 - `maxInputChars` 越界或非整数由 schemastery 在保存时拒绝，并在设置页显示范围提示；客户端配置表单在保存前同样校验（`config-ops.ts`：空值提示必填，`maxInputChars` 须为 1000–200000 的整数），不合法时不调用 `form.mutate`。`defaultTemplateId` 与 `templateDir` 的非空校验由客户端表单执行，服务端 `src/server/confige-schema.ts` 为裸 `z.string()`。
-- 配置共 3 项；旧配置中残留的 `countdownSeconds`、`stream` 被忽略且不报错，不做迁移（`test/config-schema.test.ts` 覆盖服务端 `Config` schema 声明与读取忽略）。
+- 配置共 3 项；旧配置中残留的 `countdownSeconds`、`stream`、`modelOverride` 被忽略且不报错，不做迁移（`test/config-schema.test.ts` 覆盖服务端 `Config` schema 声明与读取忽略）。
 - 卡片内不提供任何配置修改入口（D-11）。
 
 ## 2. 客户端卡片状态模型（仅说明）
@@ -112,7 +112,7 @@ interface CardState {
 - `pendingRun.kind === 'new-group'` 时 `groupId` 与 `baseVersionId` 均为 `undefined`（未指定）；新组运行中旧当前组已进入历史，失败/停止都不回滚。
 - `pendingRun.kind === 'iterate'` 时 `groupId === activeGroupId`，`baseVersionId === selectedVersionId`（发起时固化）。
 - `errorCode` 在没有当前优化组时表示 `ERROR` 相位，已有当前组时表示 `DONE` 之上的错误横幅（FR-47）；本地预检拒绝（`reject`，无 `pendingRun`）同样按有无当前组落位。`ERROR` 态的「优化」按当时的 `templateId` / `mode` / 打开卡片时的快照原文重新拼装请求，不保留上一份请求体。
-- `stopped` 仅在 `DONE` 态表示「已停止」提示（继续优化被停止，或空输出回退）；新建组停止/失败不置位，下一次 `start` / `iterate` / `restoreGroup` 会清除。
+- `stopped` 仅在 `DONE` 态表示「已停止」提示（继续优化被停止，或空输出回退）；新建组停止/失败不置位，下一次 `start` / `iterate` / `restoreGroup` / `stopped` 会清除。
 - `templateId` / `mode` 是**下一次新建组**的参数，不是当前组参数；当前组参数以 `group.request` 为准。
 - 继续优化设置界面的迭代模板与方向输入是组件本地 UI 状态，不进入 `CardState`；提交时才生成 `PendingRun`。
 - `ResultVersion.text` 是该版本当前文本，`DONE` 态下本次优化可被就地编辑覆盖并置 `edited=true`；历史组不可编辑。编辑不改 `version`、不改 `phase`、不触发请求（ADR-010、FR-48）。
@@ -120,7 +120,7 @@ interface CardState {
 ## 3. 渲染视图模型（仅说明）
 
 ```ts
-// 仅用于说明，不用于实现
+// 仅用于说明，不用于实现（概念视图；源码实际类型为 src/client/card/card-view.ts 的 CardViewModel）
 
 interface CompareView {
   original: string;       // 原文全文，来自打开卡片时的草稿快照（只读、可折叠、默认折叠）
@@ -163,7 +163,7 @@ data: <json>
 
 ## 5. 错误码
 
-> 镜像同步：本表为 `04-api.md` §6 错误码表的镜像（`scripts/check-spec-errors.mjs` 校验项数与 `E_*` 码名集合），码名、HTTP 状态与语义以 `04-api.md` §6 为准。
+> 镜像同步：本表为 `04-api.md` §6 错误码表的精简镜像（`scripts/check-spec-errors.mjs` 校验项数与 `E_*` 码名集合）。码名、HTTP 状态（含 401/403/503/同步抛错/非流式 499）与终态细节均以 `04-api.md` §6 为唯一权威正文。
 
 | 错误码           | HTTP 状态 | 触发条件                                                                                                                                                                                                                                                          | 文案键                                                                           | 卡片状态                         | 可原样重发               |
 | ---------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | -------------------------------- | ------------------------ |
