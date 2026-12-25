@@ -583,3 +583,68 @@ describe('工具与卡片一致', () => {
     assert.equal(value.mode, body.mode)
   })
 })
+
+describe('路由边界与快照隔离（S-10）', () => {
+  it('llm.stream 同步抛错时返回 502 E_MODEL_FAILED', async () => {
+    const llm = (): LlmLike => ({
+      stream: () => {
+        throw new Error('sync boom')
+      },
+    })
+    const res = await post(optimizeHandler(deps({ llm })), {
+      prompt: '你好',
+      mode: 'user',
+      stream: false,
+    })
+    assert.equal(res.statusCode, 502)
+    assert.equal((JSON.parse(res.body()) as { code: string }).code, 'E_MODEL_FAILED')
+  })
+
+  it('非流式上游返回 aborted 分块时映射 499 E_ABORTED', async () => {
+    const llm = (): LlmLike => ({
+      stream: () => streamOf([{ type: 'finish', reason: { kind: 'aborted' } }]),
+    })
+    const res = await post(optimizeHandler(deps({ llm })), {
+      prompt: '你好',
+      mode: 'user',
+      stream: false,
+    })
+    assert.equal(res.statusCode, 499)
+    assert.equal((JSON.parse(res.body()) as { code: string }).code, 'E_ABORTED')
+  })
+
+  it('非 POST 方法 405 同时返回 JSON 错误体与 allow 头', () => {
+    const req = new FakeRequest()
+    req.method = 'GET'
+    const res = new FakeResponse()
+    optimizeHandler(deps())(req as unknown as IncomingMessage, res as unknown as ServerResponse)
+    assert.equal(res.statusCode, 405)
+    assert.equal(res.headers.allow, 'POST')
+    assert.equal((JSON.parse(res.body()) as { code: string }).code, 'E_BAD_REQUEST')
+  })
+
+  it('未知请求字段被忽略且流式 start/done 共用同一 requestId', async () => {
+    const llm = (): LlmLike => ({
+      stream: () =>
+        streamOf([
+          { type: 'text-delta', text: 'ok' },
+          { type: 'finish', reason: { kind: 'stop' } },
+        ]),
+    })
+    const res = await post(optimizeHandler(deps({ llm })), {
+      prompt: '你好',
+      mode: 'user',
+      stream: true,
+      extraUnknown: 'ignored',
+    })
+    assert.equal(res.statusCode, 200)
+    const frames = parseSse(res.body())
+    const startFrame = frames.find((f) => f.event === 'start')
+    const doneFrame = frames.find((f) => f.event === 'done')
+    assert.ok(startFrame !== undefined && doneFrame !== undefined)
+    const startId = (startFrame.data as { requestId: string }).requestId
+    const doneId = (doneFrame.data as { requestId: string }).requestId
+    assert.ok(startId.length > 0)
+    assert.equal(startId, doneId)
+  })
+})

@@ -2997,3 +2997,74 @@ test('TC-15：草稿未 trim 超过 20000 码点时前端预检拦截，不发�
     'TC-15 错误块应展示 error.tooLong（含 20000 上限）',
   )
 })
+
+test('M-17：历史组迭代版本 v2 的 tooltip 按所属组查基准，显示基于 v1', async () => {
+  await mountDone('原始提示词', { t: tZh }, '第一组 v1')
+  // 继续优化产生第一组 v2（baseVersionId 指向第一组 v1）
+  await clickAction('continueOptimize')
+  await waitFor(() => document.querySelector('#dsh-po-iterate-direction') !== null, '模态框')
+  const directionInput = document.querySelector<HTMLTextAreaElement>('#dsh-po-iterate-direction')
+  assert.ok(directionInput !== null, '应有方向输入框')
+  await act(async () => {
+    setInputValue(directionInput, '更简洁')
+  })
+  stubFetch(() =>
+    Promise.resolve(
+      new Response(
+        JSON.stringify({
+          requestId: 'req_iter',
+          templateId: 'iterate-general',
+          mode: 'iterate',
+          text: '第一组 v2',
+          durationMs: 10,
+          model: { provider: 'p', model: 'm' },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    ),
+  )
+  await clickAction('iterateSubmit')
+  await waitFor(
+    () =>
+      document.querySelectorAll('[data-dsh-po-opt-region] [data-dsh-po-versions] button').length ===
+      2,
+    '第一组出现 v2',
+  )
+  // 新建第二组，使第一组进入历史区
+  stubFetch(() =>
+    Promise.resolve(
+      new Response(
+        JSON.stringify({
+          requestId: 'req_g2',
+          templateId: 'user-basic',
+          mode: 'user',
+          text: '第二组 v1',
+          durationMs: 10,
+          model: { provider: 'p', model: 'm' },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    ),
+  )
+  await clickAction('optimize')
+  await waitFor(
+    () => document.querySelectorAll('[data-dsh-po-history-group]').length === 1,
+    '第一组进入历史',
+  )
+  const historySummary = document.querySelector<HTMLElement>('[data-dsh-po-history] > summary')
+  await act(async () => {
+    historySummary?.click()
+  })
+  const chips = [
+    ...document.querySelectorAll<HTMLButtonElement>(
+      '[data-dsh-po-history-group] [data-dsh-po-versions] button',
+    ),
+  ]
+  const v2 = chips.find((chip) => chip.textContent?.trim() === 'v2')
+  assert.ok(v2 !== undefined, '历史组应有 v2 chip')
+  assert.equal(
+    v2.getAttribute('title'),
+    tZh('version.tooltip.iterate', { n: 1 }),
+    '历史组 v2 的 tooltip 必须按所属组显示基于 v1',
+  )
+})
