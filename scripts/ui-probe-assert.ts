@@ -1123,10 +1123,16 @@ export function evaluateOptimizeEvidence(evidence: OptimizeEvidence): AssertionR
           ['运行期', runningFrame.foot],
           ['DONE', doneFrame.foot],
         ] as const) {
-          if (foot !== null && foot.minHeight < CROSS_PHASE_FOOT_MIN_HEIGHT) {
-            failures.push(
-              `${name}底部信息行 min-height 应 ≥${CROSS_PHASE_FOOT_MIN_HEIGHT}px：实际 ${foot.minHeight}`,
-            )
+          if (foot !== null) {
+            if (typeof foot.minHeight !== 'number' || !Number.isFinite(foot.minHeight)) {
+              failures.push(
+                `${name}底部信息行 min-height 应为有限数值（px）：实际 ${String(foot.minHeight)}`,
+              )
+            } else if (foot.minHeight < CROSS_PHASE_FOOT_MIN_HEIGHT) {
+              failures.push(
+                `${name}底部信息行 min-height 应 ≥${CROSS_PHASE_FOOT_MIN_HEIGHT}px：实际 ${foot.minHeight}`,
+              )
+            }
           }
         }
         if (runningFrame.result !== null && doneFrame.result !== null) {
