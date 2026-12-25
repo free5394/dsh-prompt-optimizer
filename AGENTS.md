@@ -8,12 +8,14 @@
 
 - `main` 受 ruleset `protect-main` 保护：禁止 force push、禁止删除、要求线性历史；普通快进推送仍允许。
 - 子代理与自动化产出的改动一律推到 `dsh-*` 或 `feat/*` 分支并开 PR，不直推 `main`；`main` 只由人类合并，且只允许 squash。worktree 的检出目录名就是它的分支名（`dsh-<worktree 后缀>`），直接推它，不必另起分支名。
+- **分支与暂存安全**：推送前先用 `git branch --show-current` 确认真实分支名（避免目录名与分支名不一致）；工作区含无关已暂存文件时，一律使用 `git commit --only -m ... -- <paths>` 拆分提交。
 - 发布标签 `v*` 受 ruleset `protect-release-tags` 保护：禁止移动、覆盖与删除。
 - **开工前先同步再读**：worktree 的检出点停在创建时的 `main`，读代码前先 `git fetch origin && git merge --ff-only origin/main`；`--ff-only` 失败即停，不改用 rebase。细节见 `CONTRIBUTING.md`「在 worktree 里开工前先装依赖」。
 
 ## 质量门
 
-- 一次跑全：`pnpm run verify:full`（`verify` + 门禁自检），与 CI 完整序列一致；步骤内容与顺序以 `package.json` 的 `verify` 为准。worktree 首次开工先装依赖、门禁命令与 `npx` 陷阱见 `CONTRIBUTING.md`「在 worktree 里开工前先装依赖」「常用命令」。改完一批文件、跑全量门禁前先执行 `pnpm run format:all`（约 2s），避免 `verify:full` 首跑在格式化上失败。
+- 一次跑全：`pnpm run verify:full`（`verify` + 门禁自检），与 CI 完整序列一致；步骤内容与顺序以 `package.json` 的 `verify` 为准。worktree 首次开工先装依赖、门禁命令与 `npx` 陷阱见 `CONTRIBUTING.md`「在 worktree 里开工前先装依赖」「常用命令」。中间批次优先用 `pnpm run format:changed`；跑全量门禁前执行 `pnpm run format:all`（约 2s），避免 `verify:full` 首跑在格式化上失败。
+- **规格表格注记**：不得在 Markdown 表格中间插入 `>` 引用块（`format:md` 会吞掉后续行），注记一律置表尾（由 `check-spec-tables.mjs` 守护）。
 - 提交粒度：一个 commit 只做一类事——行为修复、测试补强、文档/规格分开提交；不要把互不相关的改动压进同一个提交。
 - `pre-commit` 只处理暂存文件；`pre-push` 先跑 `check-repo-sanity` 再跑 `verify:full`；CI 的 `quality` job 先跑 `check-repo-sanity` 与 `verify`，再跑门禁自检，并用钩子环境（`GIT_DIR`/`GIT_WORK_TREE`）复跑一遍 `probe:quality`。
 - 脚本里的 git 子进程必须经 `scripts/check-lib.mjs` 的 `gitEnv`/`gitAt`/`gitResult`/`gitOutput`/`gitQuiet` 起（默认剥掉 `GIT_*` 定位变量，`gitRepoEnv` 额外保留 `GIT_INDEX_FILE`），不得直接 `spawnSync('git')` 继承环境；夹具必须放系统临时目录、git 失败必须抛错、`init` 后必须断言 `--show-toplevel` 等于夹具目录（2026-12-21 夹具泄漏事故）。
