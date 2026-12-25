@@ -128,6 +128,15 @@ function onlyFillers(lines, from, to) {
 function findProblems(lines) {
   const blocks = tableBlocks(lines)
   const problems = []
+  lines.forEach((line, index) => {
+    if (/^>\s*\|/.test(line.trimStart())) {
+      problems.push({
+        kind: 'quoted-table',
+        line: index + 1,
+        message: `第 ${index + 1} 行出现引用块包裹表格行（> | ... |），可能是表格中间插入引用注记导致 format:md 吞表`,
+      })
+    }
+  })
   blocks.forEach((block, index) => {
     if (!block.hasDelimiter) return
     const expectedCols = countCells(block.lines[0])
