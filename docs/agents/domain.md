@@ -11,7 +11,7 @@
 - 仓库根目录的 **`GLOSSARY.md`**。
 - **`docs/spec/09-adr.md`**：读与你要动的那块区域相关的 ADR。
 
-如果这些文件里有缺失的，就**直接继续，不必声张**。不要指出它们缺失，也不要建议预先创建。`/domain-modeling` 技能（经由 `/grill-with-docs` 和 `/improve-codebase-architecture` 到达）会在术语或决定真正确定下来时按需创建它们。
+如果其中某个文件尚未创建，先按当前仓库现状继续推进；术语或决定真正落定时，再由 `/domain-modeling`（经由 `/grill-with-docs` 和 `/improve-codebase-architecture` 到达）按需创建它们。
 
 ## 文件结构
 
@@ -20,7 +20,7 @@
 ```
 /
 ├── GLOSSARY.md
-├── docs/spec/09-adr.md        # ADR-001 … ADR-009 顺序编号
+├── docs/spec/09-adr.md        # ADR-001 起顺序编号
 └── src/
 ```
 
@@ -34,4 +34,4 @@
 
 如果你的产出与已有的 ADR 矛盾，明确说出来，而不是悄悄覆盖：
 
-> _与 ADR-0007（事件溯源的订单）矛盾，但值得重新讨论，因为……_
+> _与 ADR-007（结果只读）矛盾，但值得重新讨论，因为……_

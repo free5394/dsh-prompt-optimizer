@@ -14,21 +14,15 @@
 - **给议题写评论**：`gh issue comment <number> --body "..."`
 - **加标签 / 去标签**：`gh issue edit <number> --add-label "..."` / `--remove-label "..."`
 - **关闭**：先用 `gh issue comment <number> --body "..."` 把说明发出去，再执行 `gh issue close <number>`。对已经关闭的议题，`gh issue close --comment` 会把那条评论丢掉，但退出码仍然是 0。
-- **关票前勾选判据**：把正文里的验收判据逐条改成 `- [x] 判据原文`——做过的才勾，没做到的保持未勾并在评论里写明缺什么。`gh` 用 `gh issue edit <n> --body-file <文件>` 重写正文；`deck_issue_patch` 要带旧 `bodyDigest`。只写评论不动正文，界面上看不出哪几条已经过了。
+- **关票前勾选判据**：把正文里的验收判据逐条改成 `- [x] 判据原文`——做过的才勾，没做到的保持未勾并在评论里写明缺什么。`gh` 用 `gh issue edit <n> --body-file <文件>` 重写正文。只写评论不动正文，界面上看不出哪几条已经过了。
 
 从 `git remote -v` 推断仓库；在克隆目录里运行时，`gh` 会自动完成这件事。
 
-只往用户自己的仓库里建议题。不要往 `mattpocock/skills`（这些技能来自的那个仓库）里建，除非用户就是它的所有者。在 fork 里，`gh` 可能默认指向上游父仓库，所以在一次会话里第一次执行 `gh issue create` 之前，先用 `gh repo view --json nameWithOwner` 检查目标仓库；如果它不是用户的仓库，就跟用户确认。
+只往用户自己的仓库里建议题。在 fork 里，`gh` 可能默认指向上游父仓库，所以在一次会话里第一次执行 `gh issue create` 之前，先用 `gh repo view --json nameWithOwner` 检查目标仓库；如果它不是用户的仓库，就跟用户确认。
 
 ## PR 作为分诊入口
 
-**PR 作为请求入口：否。** _（如果这个仓库把外部 PR 当作功能请求，就把它设成 `yes`；`/triage` 会读这个开关。）_
-
-设成 `yes` 之后，PR 会和议题一样走同一套标签和状态，用的是一一对应的 `gh pr` 命令：
-
-- **读取 PR**：`gh pr view <number>`；然后看评论用 `gh pr view <number> --comments`（不在 TTY 里时，`--comments` 只打印评论、不打印正文）；看 diff 用 `gh pr diff <number>`。
-- **列出需要分诊的外部 PR**：`gh api --paginate 'repos/{owner}/{repo}/pulls?state=open' --jq '.[] | select(.author_association | IN("OWNER","MEMBER","COLLABORATOR") | not) | {number, title, author: .user.login, author_association, labels: [.labels[].name]}'`。
-- **评论 / 打标签 / 关闭**：`gh pr comment`、`gh pr edit --add-label`/`--remove-label`、`gh pr close`。
+**PR 作为请求入口：否。** 若以后需要把外部 PR 当作功能请求分诊，再改设 `yes` 并补齐 `gh pr` 列表与打标签流程。
 
 GitHub 的议题和 PR 共用一套编号，所以光写一个 `#42` 可能指其中任何一个：先用 `gh pr view 42` 解析，解析不到再回退到 `gh issue view 42`。
 
