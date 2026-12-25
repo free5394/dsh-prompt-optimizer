@@ -43,6 +43,8 @@ const TEXT = readTextTable({
   accountMenuEn: 'account menu',
   settings: '设置',
   settingsEn: 'Settings',
+  general: '通用设置',
+  generalEn: 'General',
   close: '关闭',
   closeEn: 'Close',
   chinese: '中文',
@@ -89,29 +91,42 @@ async function openSettingsViaDom() {
     throw new Error(`未找到宿主账号菜单按钮（${TEXT.accountMenu} / ${TEXT.accountMenuEn}）`)
   }
   await page.waitForTimeout(400)
-  const clicked = await page.evaluate(
+  const result = await page.evaluate(
     ({ labels }) => {
-      const re = new RegExp(`^(${labels.join('|')})$`)
-      const item = [...document.querySelectorAll('[role="menuitem"]')].find((one) =>
-        re.test((one.textContent ?? '').trim()),
-      )
-      if (item === undefined) return false
+      // dsh 0.3.0-rc.5 的账号菜单「设置」项会附带 shortcut（如「设置 Ctrl+,」或「设置Ctrl+,」），
+      // 仅按整串 ^(设置|Settings)$ 匹配会漏掉带快捷键的菜单项。
+      const re = new RegExp(`^(${labels.join('|')})(\\s|Ctrl|Cmd|Alt|Shift|⌘|⌃|$)`, 'i')
+      const items = [...document.querySelectorAll('[role="menuitem"]')]
+      const item = items.find((one) => re.test((one.textContent ?? '').trim()))
+      if (item === undefined) {
+        return { ok: false, seen: items.map((one) => (one.textContent ?? '').trim()) }
+      }
       item.click()
-      return true
+      return { ok: true, seen: [] }
     },
     { labels: [TEXT.settings, TEXT.settingsEn] },
   )
-  if (!clicked) {
-    throw new Error(`未找到宿主设置菜单项（${TEXT.settings} / ${TEXT.settingsEn}）`)
+  if (!result.ok) {
+    throw new Error(
+      `未找到宿主设置菜单项（${TEXT.settings} / ${TEXT.settingsEn}），实际 menuitem：${JSON.stringify(result.seen)}`,
+    )
   }
   await page.waitForTimeout(700)
+  // dsh 0.3.0-rc.5 登录态打开设置弹窗后默认停在「账号与余额」，需切到「通用设置」才能看到语言下拉。
+  const generalTab = page
+    .locator('[role="dialog"] button, [role="dialog"] [role="tab"]')
+    .filter({ hasText: new RegExp(`^(${TEXT.general}|${TEXT.generalEn})`, 'i') })
+    .first()
+  if ((await generalTab.count()) > 0) {
+    await generalTab.click()
+    await page.waitForTimeout(400)
+  }
 }
 
-/** 在设置对话框里把语言从 fromText 切到 toText。 */
+/** 在设置对话框里把语言从 fromText 切到 toText（不依赖 .last() 顺序，避免命中已挂载的其他 dialog）。 */
 async function pickLanguage(fromText, toText) {
-  const dialog = page.locator('[role="dialog"]').last()
-  const trigger = dialog
-    .locator('button[aria-haspopup="menu"]')
+  const trigger = page
+    .locator('[role="dialog"] button[aria-haspopup="menu"]')
     .filter({ hasText: fromText })
     .first()
   await trigger.click()
@@ -122,11 +137,18 @@ async function pickLanguage(fromText, toText) {
 
 /** 用设置对话框自己的关闭按钮关设置，不用 Escape（Card 的全局 Escape 会顺带关卡片）。 */
 async function closeSettings() {
-  const dialog = page.locator('[role="dialog"]').last()
-  const button = dialog
-    .locator('button')
-    .filter({ hasText: new RegExp(`^(${TEXT.close}|${TEXT.closeEn})$`) })
+  const dialog = page
+    .locator('[role="dialog"]')
+    .filter({ has: page.locator('button[aria-haspopup="menu"]') })
     .first()
+  const closeRe = new RegExp(`^(${TEXT.close}|${TEXT.closeEn})$`, 'i')
+  const byAria = dialog
+    .locator(`button[aria-label="${TEXT.close}"], button[aria-label="${TEXT.closeEn}"]`)
+    .first()
+  const button =
+    (await byAria.count()) > 0
+      ? byAria
+      : dialog.locator('button').filter({ hasText: closeRe }).first()
   await button.click()
   await page.waitForTimeout(400)
 }
