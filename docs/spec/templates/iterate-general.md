@@ -88,3 +88,5 @@ Apply the change described in evidence.iterateInput to evidence.lastOptimizedPro
 | 日期 | 版本 | 变更 |
 |---|---|---|
 | 2026-12-04 | 1.0.0 | 初版 |
+
+> **实现注记（2026-12-25）**：本模板仅在「继续优化设置界面」中使用（基准为当前显示版本含就地编辑文本），方向输入经 `trim()` 后按 Unicode 码点校验 1–500 字符、输入框 `maxLength=500` 按 UTF-16 码元硬截断（见 `01-requirements.md` FR-43 与 `06-ui.md` §14）。
