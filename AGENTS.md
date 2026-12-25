@@ -2,8 +2,9 @@
 
 ## 仓库现状（导航）
 
-- 产品已进入实现阶段：实现见 `src/` 与下方「代码地图」；唯一需求文档来源见 `docs/spec/`（阅读顺序先看 `docs/spec/README.md` 的「阅读顺序」，优先 `01-requirements.md` 与 `06-ui.md`；架构决定见 `09-adr.md`）。
-- 三层权威：`active` 行为契约是权威，`reference` 实现参考随源码同步，`archival` 历史留档只读；源码与 `active` 契约冲突时停下报告由人类裁决（详见 `docs/spec/README.md` §1）。
+- 本仓库是 DeepSeek Harness（DSH）的提示词优化插件（服务端 + 浏览器端）：用户与安装入口见 `README.md`，环境、命令与门禁脚本见 `CONTRIBUTING.md`；实现见 `src/` 与下方「代码地图」。
+- 唯一需求文档来源见 `docs/spec/`：阅读顺序先看 `docs/spec/README.md` 的「阅读顺序」，优先 `01-requirements.md` 与 `06-ui.md`；历史决策与理由见 `09-adr.md`。
+- 三层权威：`active` 行为契约是权威，`reference` 实现参考随源码同步，`archival` 历史留档只读；源码与 `active` 契约冲突时停下报告由人类裁决。`docs/spec/07-security-nfr.md` §2、§4、§6 的不可协商安全约束与 `active` 同等裁决（详见 `docs/spec/README.md` §1）。
 
 ## Git 与分支纪律
 
@@ -29,6 +30,11 @@
 
 仅列「文件 → 职责」定位信息，具体类名、字段、选择器与数值见 `docs/spec/`。
 
+- 入口：服务端 `src/index.ts`（配置 schema、业务路由、探针路由与模型工具注册）｜配置 schema `src/server/confige-schema.ts`｜浏览器端 `src/client/index.tsx`（注入样式、注册 locale、挂入口按钮与探针节点）。
+- 服务端：路由层 `src/server/routes.ts`｜请求校验与模型解析 `src/server/optimize.ts`｜卡片与模型工具共用的优化管线 `src/server/pipeline.ts`｜模板模型、目录扫描与内置正文 `src/server/templates.ts` / `src/server/template-library.ts` / `src/server/template-parse.ts` / `src/server/builtin-templates.ts`｜模型工具 `src/server/tool.ts` / `src/server/tool-host.ts`｜宿主契约探针 `src/server/probes.ts` / `src/server/prober-wiring.ts`｜SSE 写侧 `src/server/sse-writer.ts`。
+- 客户端（卡片之外）：设置页 `src/client/ConfigForm.tsx` 与纯逻辑 `src/client/config-ops.ts`｜入口按钮 `src/client/EntryButton.tsx`｜接口封装 `src/client/api.ts`｜文案 `src/client/locale.ts` 与 `locale/zh.json`、`locale/en.json`｜样式 `src/client/styles.ts`｜模板分组 `src/client/template-groups.ts`。
+- 共享：`src/shared/api.ts`（路由常量与契约类型）｜`src/shared/config.ts`（配置默认值）｜`src/shared/errors.ts`（错误码）｜`src/shared/render.ts`（模板变量渲染）｜`src/shared/sse.ts`（SSE 增量解析）｜`src/shared/probes.ts`（探针共享词汇）｜`src/shared/text.ts`（按 Unicode 码点计数）。
+- 内置模板正文：以 `docs/spec/templates/` 为准，`src/server/builtin-templates.ts` 同步，`test/templates-sync.test.ts` 逐字核对。
 - 优化卡片：状态机 `src/shared/card.ts`（纯 reducer，事件→状态）｜渲染 `src/client/Card.tsx`（组装）与 `src/client/card/` 下的交互块（`card-view.ts` / `use-card-run.ts` / 各区块组件）｜三区外壳与区域头 `src/client/card/Region.tsx`｜结果动作按钮组 `src/client/ResultActions.tsx`｜组件冒烟 `test/card-render.test.ts`（jsdom）。
 - 三区视觉与结果区口径（区域头三格结构、正文容器、只读框与编辑框的差异、动作行位置）一律以 `docs/spec/`（`01-requirements.md`、`06-ui.md`）与 `src/client/` 当前实现为准；类名、尺寸、锚点清单不在本文件复述——它们随样式重构改名，写在这里会立刻过期。
 - 版本与历史组：`src/client/card/VersionChips.tsx`（版本条）与 `src/client/card/HistoryRegion.tsx`（历史恢复区），行为需求见 `docs/spec/` 中 `01-requirements.md` 的 FR 条目与 `06-ui.md` 的结果区、历史区部分。
@@ -43,6 +49,7 @@
 - 验收与测试报告：`docs/dev/reports/`
 - 文件名命名规则统一为：`[yyyyMMdd-HHmmss-SSS]-{plan|review|analysis|retro|report}-<中文短名>.md`。
 - 写 `docs/dev/plans/` 前（填「高风险实现假设」格并做 5 分钟最小探针），或执行 `/implement <plan>` 开工前（做基线差异核对），先读 `docs/agents/plan-template.md`。
+- 改行为、接口字段、错误码、配置项、文案或样式前，按 `docs/spec/README.md` §6 的触发矩阵同步对应规格与 `docs/spec/08-acceptance.md` §6 验收绑定。
 - 领域词汇用根目录 `GLOSSARY.md`；命名议题、提案、测试时用那里定义的词。
 - 判断类编码与评审标准见根目录 `CODING_STANDARDS.md`（评审阶段读；能机器判定的规则不在此，见 `lint` 与 `verify`）。
 
