@@ -28,8 +28,10 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   componentDidCatch(error: unknown): void {
-    // 保留原始异常到控制台，便于定位是哪个组件抛的。
-    console.error('[dsh-prompt-optimizer] 卡片渲染异常', error)
+    // 仅记录错误类型名，不输出原始异常对象或其 message/栈，避免渲染值经控制台泄露（07 §6）。
+    const kind = error instanceof Error ? error.name : 'UnknownError'
+    // oxlint-disable-next-line eslint/no-console -- 渲染兜底仅输出固定前缀与不含敏感信息的错误类型名
+    console.error('[dsh-prompt-optimizer] 卡片渲染异常', kind)
   }
 
   render(): ReactNode {
