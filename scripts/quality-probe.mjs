@@ -1322,6 +1322,36 @@ function main() {
     (result) => result.status !== 0 && /test\/missing\.test\.ts/.test(result.output),
   )
 
+  const agentsPathDir = join(workDir, 'spec-agents-path')
+  mkdirSync(join(agentsPathDir, 'docs', 'spec'), { recursive: true })
+  writeFileSync(join(agentsPathDir, 'AGENTS.md'), '入口见 `src/missing-from-agents.ts`。\n', 'utf8')
+  gate(
+    bins.specPathsGate,
+    ['--root', agentsPathDir],
+    '规格路径检查拦下「AGENTS.md 点名的文件不存在」',
+    (result) => result.status !== 0 && /src\/missing-from-agents\.ts/.test(result.output),
+  )
+
+  const agentsSectionDir = join(workDir, 'spec-agents-section')
+  mkdirSync(join(agentsSectionDir, 'docs', 'spec'), { recursive: true })
+  mkdirSync(join(agentsSectionDir, 'docs', 'agents'), { recursive: true })
+  writeFileSync(
+    join(agentsSectionDir, 'docs', 'spec', '06-ui.md'),
+    '# UI\n\n## 3. 状态与按钮矩阵\n',
+    'utf8',
+  )
+  writeFileSync(
+    join(agentsSectionDir, 'docs', 'agents', 'sample.md'),
+    '参见 `06-ui.md` §99。\n',
+    'utf8',
+  )
+  gate(
+    bins.specPathsGate,
+    ['--root', agentsSectionDir],
+    '规格路径检查拦下「代理文档指向不存在的规格章节」',
+    (result) => result.status !== 0 && /06-ui\.md.*§99/.test(result.output),
+  )
+
   // 31–32. 规格状态模型：CardState 多出一个代码没有的字段要拦下，真实仓库放行
   const cardStateDrift = join(workDir, 'spec-card-state-drift')
   mkdirSync(join(cardStateDrift, 'docs', 'spec'), { recursive: true })
