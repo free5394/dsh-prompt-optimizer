@@ -327,6 +327,7 @@ X-Accel-Buffering: no
   "version": "0.1.0",
   "type": "module",
   "main": "./dist/index.js",
+  "types": "./dist/types/index.d.ts",
   "exports": {
     ".": "./dist/index.js",
     "./client": "./dist/client.js",
