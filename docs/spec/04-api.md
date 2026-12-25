@@ -47,6 +47,7 @@
 ### 3.2 响应 `200`
 
 ```jsonc
+// 示例，非穷举（仅列 user-basic；其余内置模板省略）
 {
   "version": "0.1.0",
   "templates": [
@@ -60,7 +61,7 @@
       "mode": "user",
       "builtin": true,
       "version": "1.0.0",
-      "variables": ["originalPrompt"]
+      "variables": ["originalPrompt", "direction"]
     }
   ],
   "errors": [
@@ -197,10 +198,11 @@ X-Accel-Buffering: no
 }
 ```
 
-| 字段     | 说明                                   |
-| -------- | -------------------------------------- |
-| `count`  | 重扫后**可用**的用户模板数（不含内置） |
-| `errors` | 被跳过的文件与原因；成功时为空数组     |
+| 字段       | 说明                                   |
+| ---------- | -------------------------------------- |
+| `reloaded` | 重扫完成恒为 `true`                    |
+| `count`    | 重扫后**可用**的用户模板数（不含内置） |
+| `errors`   | 被跳过的文件与原因；成功时为空数组     |
 
 **副作用**：仅重建内存中的用户模板索引，不改磁盘、不清缓存中的内置模板、不影响进行中的请求（进行中的请求已持有模板快照）。
 
@@ -278,10 +280,11 @@ X-Accel-Buffering: no
   "properties": {
     "text": { "type": "string", "description": "优化后的完整提示词" },
     "templateId": { "type": "string" },
-    "mode": { "type": "string" },
+    "mode": { "type": "string", "enum": ["user", "system", "iterate"] },
     "durationMs": { "type": "number" }
   },
-  "required": ["text", "templateId", "mode"]
+  "required": ["text", "templateId", "mode"],
+  "additionalProperties": false
 }
 ```
 
@@ -378,7 +381,7 @@ X-Accel-Buffering: no
 | `ctx.tools.register`                       | 经 `ctx.inject(['tools'])` 惰性注册 `optimize_prompt`                                | 稳定（0.3.0-rc.1 peer；`defineTool` 已导出）                                               |
 | `ctx.llm.stream`                           | 模型流式调用（经 `readService(ctx, 'llm')` 取服务）                                  | 稳定（`GenerateOptions` 含 `signal`）                                                      |
 | `ctx.agentDefaultModel.currentSelection()` | 读取默认模型（经 `readService(ctx, 'agentDefaultModel')` 取服务）                    | 稳定                                                                                       |
-| `ctx.logger`                               | 结构化日志（不写正文）                                                               | 稳定                                                                                       |
+| `ctx.logger`                               | 自由文本 `warn` 日志（不写正文；见 `07-security-nfr.md` §10）                        | 稳定                                                                                       |
 | `ctx.storageDomain`                        | **本期不使用**                                                                       | 预留：若后续需持久化历史                                                                   |
 
 ## 11. 客户端调用伪代码（仅用于说明，不用于实现）
@@ -395,9 +398,10 @@ async function listTemplates(): Promise<TemplateList> {
   return res.json()
 }
 
-async function optimize(req: OptimizeRequest, signal: AbortSignal, on: StreamHandlers) {
+async function optimize(req: OptimizeRequestBody, signal: AbortSignal, on: StreamHandlers) {
   const res = await fetch(`${base}/optimize`, {
     method: 'POST',
+    credentials: 'same-origin',
     headers: { 'content-type': 'application/json', accept: 'text/event-stream', 'accept-language': acceptLanguage() },
     body: JSON.stringify(req),
     signal,

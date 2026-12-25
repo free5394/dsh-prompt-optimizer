@@ -130,7 +130,7 @@ Rewrite evidence.originalPrompt into the six-section system prompt, with a compl
 - 字段：summary 必填，≤ 200 字；items 必填，1–20 条
 - 长度：≤ 2000 字符
 - 示例：{"summary":"...","items":["..."]}
-- 缺省处理：缺失字段输出 [待补充]
+- 缺省处理：缺失字段输出合法 JSON 值（字符串写 ""，数组写 []），或用字符串 "[待补充]" 占位
 # 初始化
 ...
 ```

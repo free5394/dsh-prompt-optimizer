@@ -50,7 +50,7 @@ type VersionKind = 'initial' | 'iterate';
 interface OptimizeRequest {
   prompt: string;                          // 新建组=打开卡片时冻结的草稿原文（不 trim）；继续优化=选中版本当前文本（含编辑）
   mode: 'user' | 'system' | 'iterate';
-  templateId: string;
+  templateId?: string;                     // 可选；缺省时服务端按模式回退默认模板（见 04-api.md §4.1）
   direction?: string;                      // 仅 mode=iterate 携带且必填（trim 后 1–500 字符）；新建组不携带该键（FR-13）
   stream?: boolean;                        // 可选，缺省 true
 }
@@ -158,7 +158,7 @@ data: <json>
 - `delta` 的 `text` 是增量，不是全量；客户端逐帧把 `text` 追加到 `streamBuffer`（卡片同一时刻只有一个在途请求，不按 `requestId` 做帧归属过滤）。
 - `done.text` 是完整结果，客户端以它为准覆盖累积值，避免丢帧导致的不一致；版本链的 `ResultVersion.text` 只取 `done.text`，不取累积缓冲。
 - 服务端每 15 秒发送一次 SSE 注释行 `: keep-alive`，防止中间层断连；客户端忽略注释行。
-- `stream=false` 时改为一次性 `application/json`：成功为 `{ requestId, text, templateId, mode, durationMs, model, usage? }`，失败为 `{ code, message, requestId? }`；字段定义见 `04-api.md` §4.3。`retryable` 仅存在于 SSE error 帧（`SseError`），非流式失败体不含该字段。客户端若收到非 SSE 响应，会把 JSON 结果按「`start` → 全文 `delta` → `done`」等价处理。
+- `stream=false` 时改为一次性 `application/json`：成功为 `{ requestId, text, templateId, mode, durationMs, model, usage? }`，失败为 `{ code, message, requestId? }`；字段定义见 `04-api.md` §4.3。`retryable` 仅存在于 SSE error 帧（`SseError`），非流式失败体不含该字段。客户端若收到非 SSE 响应，会把 JSON 结果按「`start` → 全文 `delta`（仅当 `text` 非空）→ `done`」等价处理。
 - 流在 `done` / `error` 帧之前结束、或 SSE 帧解析失败时，客户端按 `E_MODEL_FAILED` 处理；其他连接层异常（非 `ApiFailure`）在卡片内回落 `E_INTERNAL`（`retryable` 仅 `E_MODEL_FAILED` / `E_INTERNAL` 为 `true`）。
 
 ## 5. 错误码
