@@ -140,3 +140,5 @@ Rewrite evidence.originalPrompt into the six-section system prompt, with a compl
 | 日期 | 版本 | 变更 |
 |---|---|---|
 | 2026-12-04 | 1.0.0 | 初版 |
+
+> **实现注记（2026-12-25）**：第 4 节输出骨架示意 `{ "summary": string, "items": string[] }` 为概念类型表达，不代表运行时对模型输出执行 JSON schema 校验。

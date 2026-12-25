@@ -296,15 +296,16 @@ X-Accel-Buffering: no
 
 ### 7.4 与 HTTP 的差异
 
-| 项                            | HTTP `/optimize`                                 | 工具 `optimize_prompt`                                           |
-| ----------------------------- | ------------------------------------------------ | ---------------------------------------------------------------- |
-| 流式                          | 默认 SSE                                         | 不支持，内部聚合                                                 |
-| 超长判定                      | `E_TOO_LONG`（413）                              | 抛 `E_TOO_LONG`，文案同 HTTP                                     |
-| 默认模板                      | 配置 `defaultTemplateId`                         | 同左；未提供 `templateId` 且默认模板 `mode` 不匹配时按 §4.1 回退 |
-| 模板语言                      | 按 `Accept-Language` 协商（§1）                  | 没有该头，按正文是否含汉字选 `zh`，否则 `en`                     |
-| 取消                          | 客户端断开即中止上游，服务端静默结束（不发终帧） | 转发宿主 `exec.signal`，取消抛 `E_ABORTED`                       |
-| 结果用途                      | 卡片展示、复制、替换                             | 直接回给模型；不进入卡片                                         |
-| `mode=iterate` 的 `direction` | 必填，空则 `E_BAD_REQUEST`                       | 同左                                                             |
+| 项                            | HTTP `/optimize`                                 | 工具 `optimize_prompt`                                                         |
+| ----------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------ |
+| 流式                          | 默认 SSE                                         | 不支持，内部聚合                                                               |
+| 超长判定                      | `E_TOO_LONG`（413）                              | 抛 `E_TOO_LONG`，文案同 HTTP                                                   |
+| 默认模板                      | 配置 `defaultTemplateId`                         | 同左；未提供 `templateId` 且默认模板 `mode` 不匹配时按 §4.1 回退               |
+| 模板语言                      | 按 `Accept-Language` 协商（§1）                  | 没有该头，按正文是否含汉字（`[\u3400-\u4dbf\u4e00-\u9fff]`）选 `zh`，否则 `en` |
+| 取消                          | 客户端断开即中止上游，服务端静默结束（不发终帧） | 转发宿主 `exec.signal`，取消抛 `E_ABORTED`                                     |
+| 结果用途                      | 卡片展示、复制、替换                             | 直接回给模型；不进入卡片                                                       |
+| `durationMs` 计时起点         | 进入 `optimizeHandler` 调用前                    | 进入 `runOptimizeTool` 执行时                                                  |
+| `mode=iterate` 的 `direction` | 必填，空则 `E_BAD_REQUEST`                       | 同左                                                                           |
 
 ## 8. Config 结构
 
