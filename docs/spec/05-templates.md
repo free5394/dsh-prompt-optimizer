@@ -98,7 +98,7 @@ messages = [
 ]
 ```
 
-实际 `renderPrompt` 输出形态为 `{ system: string, messages: [{ role, content: [{ type: 'text', text }] }], bytes: number }`（见 `src/server/host.ts`），多条 `system` 消息按出现顺序以 `\n\n` 合并为一条 `system` 字符串；**当前实现 `bytes` 按每条消息渲染后 UTF-8 字节累加，未计入多条 `system` 间的 `\n\n` 分隔符字节**。
+实际 `renderPrompt` 输出形态为 `{ system: string, messages: [{ role, content: [{ type: 'text', text }] }], bytes: number }`（见 `src/server/host.ts`），多条 `system` 消息按出现顺序以 `\n\n` 合并为一条 `system` 字符串并计入 `bytes`（128 KiB 总上限含该分隔符字节）。
 
 原文**不应出现在 system 消息**，避免用户内容覆盖系统指令；system 消息只包含模板自身的固定规则。用户模板（字符串型与数组型）在加载阶段（`parseTemplate`）已强制拦截：`system` 消息若引用 `originalPrompt`、`direction`、`lastOptimizedPrompt`、`iterateInput` 任一变量，整份模板将被拒绝并记入 `errors[]`（见 `07-security-nfr.md` §5）。
 
