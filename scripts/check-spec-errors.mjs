@@ -20,16 +20,47 @@ import { abort, failProblems } from './check-lib.mjs'
 
 const repoRoot = rootFromArgv(repoRootFromHere())
 
-/** `ERROR_CODES` 的项数。 */
-function errorCodeCount(text) {
+/** `ERROR_CODES` 的码名列表。 */
+function errorCodes(text) {
   const m = text.match(/ERROR_CODES[^=]*=\s*\[([\s\S]*?)\]/)
   if (m === null) return null
-  return [...m[1].matchAll(/'([A-Z_]+)'/g)].length
+  return [...m[1].matchAll(/'([A-Z_]+)'/g)].map((item) => item[1])
 }
 
-/** 表格里以 `E_XXX` 开头的行数。 */
-function errorTableRows(block) {
-  return block.split('\n').filter((line) => /^\|\s*`E_[A-Z_]+`/.test(line)).length
+/** 表格里以 `E_XXX` 开头的码名列表。 */
+function errorTableCodes(block) {
+  const codes = []
+  for (const line of block.split('\n')) {
+    const m = line.match(/^\|\s*`(E_[A-Z_]+)`/)
+    if (m !== null) codes.push(m[1])
+  }
+  return codes
+}
+
+/** 对比某张错误码表与源码 `ERROR_CODES` 的项数与码名集合。 */
+function compareErrorTable(label, tableCodes, expectedCodes, problems) {
+  const n = expectedCodes.length
+  if (tableCodes.length !== n) {
+    problems.push(`${label} 错误码表 ${tableCodes.length} 行，源码 ERROR_CODES ${n} 项`)
+  }
+  const seen = new Set()
+  const dup = []
+  for (const code of tableCodes) {
+    if (seen.has(code)) dup.push(code)
+    seen.add(code)
+  }
+  if (dup.length > 0) {
+    problems.push(`${label} 错误码表存在重复项：${dup.join('、')}`)
+  }
+  const expectedSet = new Set(expectedCodes)
+  const missing = expectedCodes.filter((code) => !seen.has(code))
+  const extra = [...seen].filter((code) => !expectedSet.has(code))
+  if (missing.length > 0) {
+    problems.push(`${label} 缺少源码 ERROR_CODES 中的码：${missing.join('、')}`)
+  }
+  if (extra.length > 0) {
+    problems.push(`${label} 含源码 ERROR_CODES 不存在的码：${extra.join('、')}`)
+  }
 }
 
 /** 取命中正则的第一行。 */
@@ -47,8 +78,9 @@ function claimedCount(line) {
 function main() {
   const srcText = readOrNull(join(repoRoot, 'src', 'shared', 'errors.ts'))
   if (srcText === null) abort('[check-spec-errors] 读不到 src/shared/errors.ts')
-  const n = errorCodeCount(srcText)
-  if (n === null) abort('[check-spec-errors] src/shared/errors.ts 里找不到 ERROR_CODES 数组')
+  const codes = errorCodes(srcText)
+  if (codes === null) abort('[check-spec-errors] src/shared/errors.ts 里找不到 ERROR_CODES 数组')
+  const n = codes.length
 
   const problems = []
 
@@ -56,9 +88,7 @@ function main() {
   if (dataModel === null) abort('[check-spec-errors] 读不到 docs/spec/03-data-model.md')
   const sec5 = section(dataModel, '## 5. ')
   if (sec5 === null) abort('[check-spec-errors] 03-data-model.md 找不到「## 5.」小节')
-  const rows03 = errorTableRows(sec5)
-  if (rows03 !== n)
-    problems.push(`03-data-model §5 错误码表 ${rows03} 行，源码 ERROR_CODES ${n} 项`)
+  compareErrorTable('03-data-model §5', errorTableCodes(sec5), codes, problems)
 
   const api = readOrNull(join(repoRoot, 'docs', 'spec', '04-api.md'))
   if (api === null) {
@@ -68,8 +98,7 @@ function main() {
     if (sec6 === null) {
       problems.push('04-api.md 找不到「## 6.」小节')
     } else {
-      const rows04 = errorTableRows(sec6)
-      if (rows04 !== n) problems.push(`04-api §6 错误码表 ${rows04} 行，源码 ERROR_CODES ${n} 项`)
+      compareErrorTable('04-api §6', errorTableCodes(sec6), codes, problems)
     }
   }
 
@@ -91,10 +120,10 @@ function main() {
 
   failProblems(
     problems,
-    '[check-spec-errors] 错误码数量口径与 src/shared/errors.ts 不一致：统一成同一数字。',
+    '[check-spec-errors] 错误码口径（项数或码名集合）与 src/shared/errors.ts 不一致：统一后再提交。',
   )
   console.log(
-    `[check-spec-errors] 错误码口径一致：${n} 个（03 §5 / 04 §6 表行数与 00/01 表述对齐）`,
+    `[check-spec-errors] 错误码口径一致：${n} 个（03 §5 / 04 §6 项数与码名集合、00/01 表述均对齐）`,
   )
 }
 

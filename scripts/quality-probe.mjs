@@ -1299,6 +1299,20 @@ function main() {
     (result) => result.status === 0,
   )
 
+  const cmdPathDir = join(workDir, 'spec-cmd-path')
+  mkdirSync(join(cmdPathDir, 'docs', 'spec'), { recursive: true })
+  writeFileSync(
+    join(cmdPathDir, 'docs', 'spec', '08-acceptance.md'),
+    '运行 `pnpm run test:one test/missing.test.ts` 验证。\n',
+    'utf8',
+  )
+  gate(
+    bins.specPathsGate,
+    ['--root', cmdPathDir],
+    '规格路径检查拦下「命令字符串内路径不存在」',
+    (result) => result.status !== 0 && /test\/missing\.test\.ts/.test(result.output),
+  )
+
   // 31–32. 规格状态模型：CardState 多出一个代码没有的字段要拦下，真实仓库放行
   const cardStateDrift = join(workDir, 'spec-card-state-drift')
   mkdirSync(join(cardStateDrift, 'docs', 'spec'), { recursive: true })
@@ -1342,6 +1356,26 @@ function main() {
     ['--root', errDrift],
     '规格错误码检查拦下「表行数与 ERROR_CODES 不一致」',
     (result) => result.status !== 0 && /ERROR_CODES/.test(result.output),
+  )
+
+  const errNameDrift = join(workDir, 'spec-errors-name-drift')
+  mkdirSync(join(errNameDrift, 'docs', 'spec'), { recursive: true })
+  mkdirSync(join(errNameDrift, 'src', 'shared'), { recursive: true })
+  writeFileSync(
+    join(errNameDrift, 'src', 'shared', 'errors.ts'),
+    "export const ERROR_CODES = ['E_A', 'E_B'] as const\n",
+    'utf8',
+  )
+  writeFileSync(
+    join(errNameDrift, 'docs', 'spec', '03-data-model.md'),
+    '# 03\n\n## 5. 错误码\n\n| 码 | HTTP |\n| - | - |\n| `E_A` | 400 |\n| `E_WRONG` | 500 |\n\n## 6. 其它\n',
+    'utf8',
+  )
+  gate(
+    bins.specErrorsGate,
+    ['--root', errNameDrift],
+    '规格错误码检查拦下「行数相同但码名集合与 ERROR_CODES 不一致」',
+    (result) => result.status !== 0 && /E_B/.test(result.output) && /E_WRONG/.test(result.output),
   )
 
   gate(bins.specErrorsGate, [], '规格错误码检查放行真实仓库', (result) => result.status === 0)
@@ -1408,6 +1442,13 @@ function main() {
     '| b | 2 |',
   ])
   check('规格表格检查放行「两表之间夹正文」', accepts(tableProse))
+
+  const tableCols = writeSpecTable('mismatched-columns', [
+    '| 阶段 | 触发 | 动作 | 结果 |',
+    '| --- | --- | --- | --- |',
+    '| STOPPING | 收到迟到的 done | 忽略该帧 |',
+  ])
+  check('规格表格检查拦下「数据行列数与表头不一致」', rejects(/列不一致/, tableCols))
 
   // 02 §8 的状态迁移表与 card.ts 的 CardPhase：加了相位只改代码不改规格，或规格写了不存在的相位。
   const writeCardState = (name, phases, rows) => {
