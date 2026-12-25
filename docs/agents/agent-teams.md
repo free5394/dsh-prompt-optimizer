@@ -27,6 +27,6 @@
 
 ## 收口
 
-- 提交按类型拆（`feat` / `test` / `docs` / `refactor`），修复轮的提交单独成次，不压进原实现那个 commit（`.husky/commit-msg` 会判类别越界）。
-- 收口前跑一次 `pnpm run verify:full`；改过 `src/client/**`、`scripts/ui-*`、`test/ui-*` 还要 `verify:ui`（见 `docs/ops/host-probe.md`）。
+- 提交按类型拆（`feat` / `test` / `docs` / `refactor`），修复轮的提交单独成次；其中仅 `docs` 与 `test` 两类受 `scripts/check-commit-scope.mjs`（`.husky/commit-msg`）机械拦截，其余类别靠评审与提交习惯约束。
+- 收口前跑一次 `pnpm run verify:full`；改过前端、服务端契约、验收脚本或显式探针断言测试时还要跑 `verify:ui`（触发范围以 `scripts/pre-push-ui-guard.ts` 为准，见 `docs/ops/host-probe.md`）。
 - 交付时说清三件事：改了哪些文件、验证命令与结果、截图或证据路径。分支不自动推，等人类说推再推。

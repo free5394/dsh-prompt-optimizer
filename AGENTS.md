@@ -7,7 +7,7 @@
 ## Git 与分支纪律
 
 - `main` 受 ruleset `protect-main` 保护：禁止 force push、禁止删除、要求线性历史；普通快进推送仍允许。
-- 子代理与自动化产出的改动一律推到 `dsh-*` 或 `feat/*` 分支并开 PR，不直推 `main`；`main` 只由人类合并，且只允许 squash。worktree 的检出目录名就是它的分支名（`dsh-<worktree 后缀>`），直接推它，不必另起分支名。
+- 子代理与自动化产出的改动一律推到 `dsh-*` 或 `feat/*` 分支并开 PR，不直推 `main`；`main` 只由人类合并，且只允许 squash。
 - **分支与暂存安全**：推送前先用 `git branch --show-current` 确认真实分支名（避免目录名与分支名不一致）；工作区含无关已暂存文件时，一律使用 `git commit --only -m ... -- <paths>` 拆分提交。
 - 发布标签 `v*` 受 ruleset `protect-release-tags` 保护：禁止移动、覆盖与删除。
 - **开工前先同步再读**：worktree 的检出点停在创建时的 `main`，读代码前先 `git fetch origin && git merge --ff-only origin/main`；`--ff-only` 失败即停，不改用 rebase。细节见 `CONTRIBUTING.md`「在 worktree 里开工前先装依赖」。
@@ -21,7 +21,7 @@
 - 脚本里的 git 子进程必须经 `scripts/check-lib.mjs` 的 `gitEnv`/`gitAt`/`gitResult`/`gitOutput`/`gitQuiet` 起（默认剥掉 `GIT_*` 定位变量，`gitRepoEnv` 额外保留 `GIT_INDEX_FILE`），不得直接 `spawnSync('git')` 继承环境；夹具必须放系统临时目录、git 失败必须抛错、`init` 后必须断言 `--show-toplevel` 等于夹具目录（2026-12-21 夹具泄漏事故）。
 - 每个自检脚本各管什么、漏了会怎样：见 `CONTRIBUTING.md` 的「门禁脚本」表。改门禁、改配置、改规格前先读那张表；改 `docs/**` 前先读 `docs/ops/gates.md` §格式边界（Markdown 只由 `format:md` 管，`prettier` 忽略文档）。
 - 门禁自检：`pnpm run probe:quality` 造违规夹具逐层验证「拦得住」，CI 在 `verify` 之后跑它。
-- 改过 `src/client/**` 的推送由 `pre-push` 强制 `verify:ui`（未给 `DSH_UI_URL` 时自动跑 `pnpm run verify:ui:host`，或 `DSH_UI_SKIP=1` 显式跳过并在 PR 写明）；`pnpm run verify:ui:host -- --profile po-<worktree 后缀> --port 3099` 一条命令完成起宿主、取 token、`build` 与探针，细节见 `docs/ops/host-probe.md`，运行时证据记录在 `docs/spikes/host-contract-probes.md`。`scripts/ui-*-probe.mjs` 是验证前端行为的唯一入口，单测与 JSDOM 不覆盖宿主集成。写或改这类探针前先按 `CONTRIBUTING.md`「门禁脚本」表的 `check-probe-selectors.mjs` 行核对选择器写法：定位只用 `data-dsh-po-*` 或 `#dsh-po-config-*`，不得用 `.dsh-po-*` 类名。
+- 改过前端、服务端契约、验收脚本或显式探针断言测试的推送由 `pre-push` 强制 `verify:ui`（触发范围以 `scripts/pre-push-ui-guard.ts` 为准；未给 `DSH_UI_URL` 时自动跑 `pnpm run verify:ui:host`，或 `DSH_UI_SKIP=1` 显式跳过并在 PR 写明）；`pnpm run verify:ui:host -- --profile po-<worktree 后缀> --port 3099` 一条命令完成起宿主、取 token、`build` 与探针，细节见 `docs/ops/host-probe.md`，运行时证据记录在 `docs/spikes/host-contract-probes.md`。`scripts/ui-*-probe.mjs` 是验证前端行为的唯一入口，单测与 JSDOM 不覆盖宿主集成。写或改这类探针前先按 `CONTRIBUTING.md`「门禁脚本」表的 `check-probe-selectors.mjs` 行核对选择器写法。
 - 只跑单个测试文件用 `pnpm run test:one <文件>`（如 `pnpm run test:one test/card-render.test.ts`），省去全量 `test:dot`；改完一个模块先跑它再走全量门禁。
 
 ## 代码地图
