@@ -9,9 +9,9 @@
 
 - `main` 受 ruleset `protect-main` 保护：禁止 force push、禁止删除、要求线性历史；普通快进推送仍允许。
 - 子代理与自动化产出的改动一律推到 `dsh-*` 或 `feat/*` 分支并开 PR，不直推 `main`；`main` 只由人类合并，且只允许 squash。
-- **分支与暂存安全**：推送前先用 `git branch --show-current` 确认真实分支名（避免目录名与分支名不一致）；工作区含无关已暂存文件时，一律使用 `git commit --only -m ... -- <paths>` 拆分提交。
+- **分支与暂存安全**：推送前先用 `git branch --show-current` 确认真实分支名（避免目录名与分支名不一致）；工作区含无关已暂存文件时，一律使用 `git commit --only -m ... -- <paths>` 拆分提交，重放（`cherry-pick`/`rebase`）前先看 `git status`（隔离做法见 `docs/ops/gates.md`「worktree 依赖与脚本陷阱」）。
 - 发布标签 `v*` 受 ruleset `protect-release-tags` 保护：禁止移动、覆盖与删除。
-- **开工前先同步再读**：worktree 的检出点停在创建时的 `main`，读代码前先 `git fetch origin && git merge --ff-only origin/main`；`--ff-only` 失败即停，不改用 rebase。细节见 `CONTRIBUTING.md`「在 worktree 里开工前先装依赖」。
+- **开工前先同步再读**：worktree 的检出点停在创建时的 `main`，读代码前先 `git fetch origin && git merge --ff-only origin/main`；`--ff-only` 失败即停，不改用 rebase。若关联 PR 已合并，基于 `origin/main` 新建分支再继续。细节见 `CONTRIBUTING.md`「在 worktree 里开工前先装依赖」。
 
 ## 质量门
 
