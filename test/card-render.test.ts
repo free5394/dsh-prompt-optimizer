@@ -147,6 +147,32 @@ function stubFetch(handler: (init?: RequestInit) => Promise<Response>) {
   }) as typeof fetch
 }
 
+/** 记录每次 fetch 的请求头（按 URL 后缀归组），供语言快照用例断言。 */
+function stubFetchRecording(): Array<{
+  readonly url: string
+  readonly headers: Record<string, string>
+}> {
+  const calls: Array<{ readonly url: string; readonly headers: Record<string, string> }> = []
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    let url: string
+    if (typeof input === 'string') url = input
+    else if (input instanceof URL) url = input.href
+    else url = input.url
+    calls.push({ url, headers: { ...(init?.headers as Record<string, string> | undefined) } })
+    if (url.endsWith('/templates')) {
+      return new Response(JSON.stringify(templatesBody), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }
+    return new Response(JSON.stringify({ requestId: 'req_lang', text: '结果', durationMs: 5 }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })
+  }) as typeof fetch
+  return calls
+}
+
 function findButton(label: string) {
   return [...document.querySelectorAll('button')].find((button) => button.textContent === label)
 }
@@ -2658,6 +2684,49 @@ test('卡片挂载时快照界面语言：宿主切换语言后文案不跟着�
       false,
       '挂载后切回中文不重渲染卡片文案',
     )
+  } finally {
+    document.documentElement.lang = originalLang
+    if (originalNavigatorLanguage !== undefined) {
+      Object.defineProperty(navigator, 'language', originalNavigatorLanguage)
+    }
+  }
+})
+
+test('卡片发出的 Accept-Language 取挂载时的语言快照，不随宿主切换语言改变（06 §13）', async () => {
+  const originalLang = document.documentElement.lang
+  const originalNavigatorLanguage = Object.getOwnPropertyDescriptor(navigator, 'language')
+  const setNavigatorLanguage = (value: string) => {
+    Object.defineProperty(navigator, 'language', { value, configurable: true })
+  }
+  try {
+    document.documentElement.lang = 'zh-CN'
+    setNavigatorLanguage('zh-CN')
+    const calls = stubFetchRecording()
+    const handle = await mount('把这句话改得更礼貌', { t: tZh })
+    await waitDone(tZh)
+    assert.ok(calls.length >= 2, '应至少发出模板清单与优化两次请求')
+    for (const call of calls) {
+      assert.equal(call.headers['accept-language'], 'zh', `${call.url} 应带挂载时的中文快照`)
+    }
+    // 宿主切到英文并重渲染已打开的卡片：卡片不发新请求，继续优化仍用挂载时语言。
+    document.documentElement.lang = 'en'
+    setNavigatorLanguage('en-US')
+    await act(async () => {
+      handle.root.render(createElement(Card, { ...handle.props, t: tEn }))
+    })
+    const before = calls.length
+    await clickAction('continueOptimize')
+    const modal = document.querySelector<HTMLElement>('[data-dsh-po-modal]')
+    assert.ok(modal !== null, '应打开继续优化设置界面')
+    const direction = modal.querySelector<HTMLTextAreaElement>('#dsh-po-iterate-direction')
+    assert.ok(direction !== null, '应有方向输入框')
+    await act(async () => {
+      setInputValue(direction, '更简洁')
+    })
+    await clickAction('iterateSubmit')
+    await waitFor(() => calls.length > before, '继续优化请求')
+    const last = calls[calls.length - 1]
+    assert.equal(last?.headers['accept-language'], 'zh', '继续优化仍带挂载时的语言快照')
   } finally {
     document.documentElement.lang = originalLang
     if (originalNavigatorLanguage !== undefined) {

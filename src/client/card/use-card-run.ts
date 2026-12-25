@@ -37,6 +37,8 @@ export interface CardRunOptions {
   /** `setState` 的函数式更新入口：模板清单到达时要连同模式一起校正。 */
   readonly update: (updater: (current: CardState) => CardState) => void
   readonly requestBase: RequestBase
+  /** 挂载时的界面语言快照（`zh` / `en`），作为 `Accept-Language` 的取值，见 06-ui.md §13。 */
+  readonly language: 'zh' | 'en'
   readonly maxInputChars: number
   readonly iterateDirection: string
   readonly setIterateOpen: (open: boolean) => void
@@ -65,6 +67,7 @@ export function useCardRun(options: CardRunOptions): CardRun {
     dispatch,
     update,
     requestBase,
+    language,
     maxInputChars,
     iterateDirection,
     setIterateOpen,
@@ -83,7 +86,7 @@ export function useCardRun(options: CardRunOptions): CardRun {
   /** 打开时拉模板清单。 */
   useEffect(() => {
     const controller = new AbortController()
-    void fetchTemplates(controller.signal)
+    void fetchTemplates(controller.signal, language)
       .then((body) => {
         dispatch({ type: 'templates', templates: body.templates })
         setTemplatesErrors(body.errors)
@@ -117,7 +120,7 @@ export function useCardRun(options: CardRunOptions): CardRun {
         if (!controller.signal.aborted) setTemplatesSettled(true)
       })
     return () => controller.abort()
-  }, [dispatch, update])
+  }, [dispatch, update, language])
 
   /** 发送一次请求并把流式回包翻译成 reducer 事件；abort 走 STOPPING → stopped。 */
   const runRequest = useCallback(
@@ -135,6 +138,7 @@ export function useCardRun(options: CardRunOptions): CardRun {
             onError: (frame) => dispatch({ type: 'fail', code: frame.code }),
           },
           controller.signal,
+          language,
         )
       } catch (error) {
         if (controller.signal.aborted) {
@@ -148,7 +152,7 @@ export function useCardRun(options: CardRunOptions): CardRun {
         if (abortRef.current === controller) abortRef.current = null
       }
     },
-    [abortRef, dispatch],
+    [abortRef, dispatch, language],
   )
 
   /**

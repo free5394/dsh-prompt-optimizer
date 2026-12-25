@@ -20,9 +20,14 @@ import { codeForStatus, ERROR_RETRYABLE, isErrorCode } from '../shared/errors.ts
 import { SseParseError, SseParser } from '../shared/sse.ts'
 
 /** 当前界面语言，作为模板正文语言的协商依据。 */
-function acceptLanguage(): string {
+export function acceptLanguage(): string {
   if (typeof document === 'undefined') return 'en'
   return document.documentElement.lang || navigator.language || 'zh-CN'
+}
+
+/** 卡片传入的语言快照优先；未传时退回当前界面语言。 */
+function resolveLanguage(language?: string): string {
+  return language ?? acceptLanguage()
 }
 
 /** 接口调用失败；`code` 直接对应界面文案键。 */
@@ -39,10 +44,13 @@ export class ApiFailure extends Error {
 }
 
 /** 拉取模板清单。 */
-export async function fetchTemplates(signal?: AbortSignal): Promise<TemplatesResponse> {
+export async function fetchTemplates(
+  signal?: AbortSignal,
+  language?: string,
+): Promise<TemplatesResponse> {
   const response = await fetch(TEMPLATES_PATH, {
     credentials: 'same-origin',
-    headers: { 'accept-language': acceptLanguage() },
+    headers: { 'accept-language': resolveLanguage(language) },
     signal,
   })
   if (!response.ok) throw await toFailure(response)
@@ -62,6 +70,7 @@ export async function runOptimize(
   request: OptimizeRequestBody,
   handlers: OptimizeHandlers,
   signal?: AbortSignal,
+  language?: string,
 ): Promise<void> {
   const response = await fetch(OPTIMIZE_PATH, {
     method: 'POST',
@@ -69,7 +78,7 @@ export async function runOptimize(
     headers: {
       'content-type': 'application/json',
       accept: 'text/event-stream',
-      'accept-language': acceptLanguage(),
+      'accept-language': resolveLanguage(language),
     },
     body: JSON.stringify(request),
     signal,
