@@ -149,10 +149,7 @@ describe('内置模板', () => {
       { originalPrompt: 'abc' },
     )
     assert.equal(rendered.system, '第一段\n\n第二段')
-    // 当前实现按每条消息单独计字节，未计入 \n\n 的 2 字节（见 05-templates.md §4.1）。
-    assert.equal(
-      rendered.bytes,
-      Buffer.byteLength('第一段', 'utf8') + Buffer.byteLength('第二段', 'utf8') + 3,
-    )
+    // 多条 system 间以 \n\n 连接，bytes 必须计入该分隔符字节（2 字节，见 05-templates.md §4.1）。
+    assert.equal(rendered.bytes, Buffer.byteLength('第一段\n\n第二段', 'utf8') + 3)
   })
 })
