@@ -1349,7 +1349,43 @@ function main() {
     bins.specPathsGate,
     ['--root', agentsSectionDir],
     '规格路径检查拦下「代理文档指向不存在的规格章节」',
-    (result) => result.status !== 0 && /06-ui\.md.*§99/.test(result.output),
+    (result) =>
+      result.status !== 0 && /docs\/spec\/06-ui\.md.*§99.*未找到对应章节标题/.test(result.output),
+  )
+
+  const agentsDocPathDir = join(workDir, 'spec-agents-doc-path')
+  mkdirSync(join(agentsDocPathDir, 'docs', 'spec'), { recursive: true })
+  mkdirSync(join(agentsDocPathDir, 'docs', 'agents'), { recursive: true })
+  writeFileSync(
+    join(agentsDocPathDir, 'docs', 'agents', 'sample.md'),
+    '入口见 `src/missing-from-agent-doc.ts`。\n',
+    'utf8',
+  )
+  gate(
+    bins.specPathsGate,
+    ['--root', agentsDocPathDir],
+    '规格路径检查拦下「docs/agents 点名的文件不存在」',
+    (result) => result.status !== 0 && /src\/missing-from-agent-doc\.ts/.test(result.output),
+  )
+
+  const agentsSectionOkDir = join(workDir, 'spec-agents-section-ok')
+  mkdirSync(join(agentsSectionOkDir, 'docs', 'spec'), { recursive: true })
+  mkdirSync(join(agentsSectionOkDir, 'docs', 'agents'), { recursive: true })
+  writeFileSync(
+    join(agentsSectionOkDir, 'docs', 'spec', '06-ui.md'),
+    '# UI\n\n## 3. 状态与按钮矩阵\n\n### 4.2 本次优化区\n',
+    'utf8',
+  )
+  writeFileSync(
+    join(agentsSectionOkDir, 'docs', 'agents', 'sample.md'),
+    '参见 `06-ui.md` §3、`docs/spec/06-ui.md` §4.2 与 `CONTRIBUTING.md` §1。\n',
+    'utf8',
+  )
+  gate(
+    bins.specPathsGate,
+    ['--root', agentsSectionOkDir],
+    '规格路径检查放行合法规格章节与非规格裸文件名',
+    (result) => result.status === 0,
   )
 
   // 31–32. 规格状态模型：CardState 多出一个代码没有的字段要拦下，真实仓库放行

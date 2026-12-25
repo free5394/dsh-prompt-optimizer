@@ -10,7 +10,7 @@
  *
  * 检查面：
  * - `docs/spec/`（含子目录）的 `.md`、`AGENTS.md` 与 `docs/agents/` 里的 `.md` 中反引号包住的 `src/`、`test/`、`scripts/` 路径；
- * - `AGENTS.md` 与 `docs/agents/` 里形如 `` `06-ui.md` §3 `` / `` `docs/spec/README.md` §1 `` 的规格章节引用。
+ * - `AGENTS.md` 与 `docs/agents/` 里形如 `` `06-ui.md` §3 `` / `` `docs/spec/README.md` §1 `` / `` `06-ui.md` §4.2 `` 的规格章节引用（裸文件名仅校验 `docs/spec/` 内存在的规格，避免误报 `CONTRIBUTING.md` §1 等非规格文档）。
  * 含通配符（`*`）的条目跳过——它们描述的是集合，不是某个文件。
  * 目录引用跳过——本检查只管文件是否存在，不判目录；以 `/` 结尾的直接忽略，
  * 不带斜杠但解析到目录的（如 `src/client`）按 `statSync().isFile()` 跳过、不计入检查项。
@@ -41,8 +41,8 @@ const CODE_SPAN = /`([^`\n]+)`/g
 /** 行号后缀（`:42`、`:42-58`、`#L42`、`#L42-L58`）不属于文件名。 */
 const LINE_SUFFIX = /(?::\d+(?:-\d+)?|#L\d+(?:-L?\d+)?)$/
 
-/** 代理文档中指向规格章节的引用，如 `` `06-ui.md` §3 ``、`` `docs/spec/README.md` §1 ``。 */
-const SPEC_SECTION_REF = /`(?:docs\/spec\/)?([0-9A-Za-z-]+\.md)`\s*§(\d+)/g
+/** 代理文档中指向规格章节的引用，如 `` `06-ui.md` §3 ``、`` `docs/spec/README.md` §1 ``、`` `06-ui.md` §4.2 ``。 */
+const SPEC_SECTION_REF = /`(docs\/spec\/)?([0-9A-Za-z-]+\.md)`\s*§(\d+(?:\.\d+)*)/g
 
 function candidatePaths(line) {
   const found = []
@@ -65,12 +65,12 @@ function candidatePaths(line) {
   return found
 }
 
-function listSpecMarkdownFiles(dir, prefix = '') {
+function listMarkdownFiles(dir, prefix = '') {
   const found = []
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const rel = prefix === '' ? entry.name : `${prefix}/${entry.name}`
     const full = join(dir, entry.name)
-    if (entry.isDirectory()) found.push(...listSpecMarkdownFiles(full, rel))
+    if (entry.isDirectory()) found.push(...listMarkdownFiles(full, rel))
     else if (entry.isFile() && entry.name.endsWith('.md')) found.push(rel)
   }
   return found.sort()
@@ -80,23 +80,30 @@ function listAgentDocTargets() {
   const targets = []
   const rootAgents = join(repoRoot, 'AGENTS.md')
   if (existsSync(rootAgents) && statSync(rootAgents).isFile()) {
-    targets.push({ label: 'AGENTS.md', full: rootAgents })
+    targets.push({ label: 'AGENTS.md', full: rootAgents, checkSections: true })
   }
   const agentsDir = join(repoRoot, 'docs', 'agents')
   if (existsSync(agentsDir) && statSync(agentsDir).isDirectory()) {
-    for (const name of listSpecMarkdownFiles(agentsDir)) {
-      targets.push({ label: `docs/agents/${name}`, full: join(agentsDir, name) })
+    for (const name of listMarkdownFiles(agentsDir)) {
+      targets.push({
+        label: `docs/agents/${name}`,
+        full: join(agentsDir, name),
+        checkSections: true,
+      })
     }
   }
   return targets
 }
 
-function checkSpecSectionRefs(label, lines, specDir, headingCache, problems) {
+function checkSpecSectionRefs(label, lines, specDir, specFileSet, specContentCache, problems) {
   let checked = 0
   for (let index = 0; index < lines.length; index += 1) {
     for (const match of lines[index].matchAll(SPEC_SECTION_REF)) {
-      const specFile = match[1]
-      const section = match[2]
+      const hasSpecPrefix = match[1] !== undefined
+      const specFile = match[2]
+      const section = match[3]
+      // 裸文件名只认 docs/spec/ 下已有的规格，跳过 `CONTRIBUTING.md` §1 等非规格文档。
+      if (!hasSpecPrefix && !specFileSet.has(specFile)) continue
       const fullSpec = join(specDir, specFile)
       if (!existsSync(fullSpec) || !statSync(fullSpec).isFile()) {
         problems.push(
@@ -104,14 +111,17 @@ function checkSpecSectionRefs(label, lines, specDir, headingCache, problems) {
         )
         continue
       }
-      let content = headingCache.get(specFile)
+      let content = specContentCache.get(specFile)
       if (content === undefined) {
         content = readFileSync(fullSpec, 'utf8')
-        headingCache.set(specFile, content)
+        specContentCache.set(specFile, content)
       }
-      const headingPattern = new RegExp(`^#{2,3}\\s*${section}(?:\\.|\\s|$)`, 'm')
+      const escapedSection = section.replaceAll('.', '\\.')
+      const headingPattern = new RegExp(`^#{2,3}\\s*${escapedSection}(?:\\.|\\s|$)`, 'm')
       if (!headingPattern.test(content)) {
-        problems.push(`${label}:${index + 1} 指向 ${specFile} §${section}，但未找到对应章节标题`)
+        problems.push(
+          `${label}:${index + 1} 指向 docs/spec/${specFile} §${section}，但未找到对应章节标题`,
+        )
         continue
       }
       checked += 1
@@ -122,23 +132,34 @@ function checkSpecSectionRefs(label, lines, specDir, headingCache, problems) {
 
 function main() {
   const specDir = join(repoRoot, 'docs', 'spec')
-  const specFiles = listSpecMarkdownFiles(specDir)
+  const specFiles = listMarkdownFiles(specDir)
+  const specFileSet = new Set(specFiles)
   const agentTargets = listAgentDocTargets()
-  const agentLabels = new Set(agentTargets.map((item) => item.label))
   const targets = [
-    ...specFiles.map((name) => ({ label: `docs/spec/${name}`, full: join(specDir, name) })),
+    ...specFiles.map((name) => ({
+      label: `docs/spec/${name}`,
+      full: join(specDir, name),
+      checkSections: false,
+    })),
     ...agentTargets,
   ]
 
   const problems = []
-  const headingCache = new Map()
+  const specContentCache = new Map()
   let checked = 0
   let checkedSections = 0
 
-  for (const { label, full: docPath } of targets) {
+  for (const { label, full: docPath, checkSections } of targets) {
     const lines = readFileSync(docPath, 'utf8').split('\n')
-    if (agentLabels.has(label)) {
-      checkedSections += checkSpecSectionRefs(label, lines, specDir, headingCache, problems)
+    if (checkSections) {
+      checkedSections += checkSpecSectionRefs(
+        label,
+        lines,
+        specDir,
+        specFileSet,
+        specContentCache,
+        problems,
+      )
     }
     for (let index = 0; index < lines.length; index += 1) {
       const line = lines[index]
