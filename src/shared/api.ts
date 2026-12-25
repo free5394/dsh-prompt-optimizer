@@ -110,6 +110,7 @@ export interface OptimizeResultBody {
   readonly text: string
   readonly durationMs: number
   readonly model: ModelRoute
+  readonly usage?: { readonly inputTokens?: number; readonly outputTokens?: number }
 }
 
 /** 统一错误体。 */
