@@ -13,7 +13,7 @@
 | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 路由前缀 | `/dsh-prompt-optimizer`，客户端使用相对路径拼接，不写死 host 与端口                                                                                                                                                                                                                                                                                                                                |
 | 传输     | HTTP/1.1，请求与响应均为 UTF-8                                                                                                                                                                                                                                                                                                                                                                     |
-| 请求体   | `Content-Type: application/json`；整体 ≤ 256 KiB（防止超大 prompt 一次性读入内存）                                                                                                                                                                                                                                                                                                                 |
+| 请求体   | `Content-Type: application/json`（匹配 `JSON_CONTENT_TYPE`，如 `application/json-patch+json` 等非标准子类型不通过）；整体 ≤ 256 KiB（防止超大 prompt 一次性读入内存）                                                                                                                                                                                                                              |
 | 响应缓存 | 业务响应（`/templates`、`/reload`、`/optimize`）与探针 `/probe` 均带 `Cache-Control: no-store`；探针 `/probe/stream` 为 `no-cache, no-transform`                                                                                                                                                                                                                                                   |
 | 鉴权     | 5 条路由均以 `auth: 'required'` 注册，由宿主 WebServer 在进入 handler 前完成准入（无会话 401、无权限 403、宿主鉴权能力不可用 503），这些拒绝响应不经过插件统一错误体（§6「码表之外的状态」）；插件 handler 不再自检，3 条业务路由在方法不符时返回统一错误体 `405`，2 条探针路由的 405 为 `{ rejected: 405, reason }` 自定义体                                                                      |
 | 跨源     | 不实现 CORS 响应头；仅接受同源请求                                                                                                                                                                                                                                                                                                                                                                 |
@@ -81,7 +81,7 @@
 | `templates[].mode`        | `'user' \| 'system' \| 'iterate'` | 决定分组                                                                                           |
 | `templates[].builtin`     | `boolean`                         | `true` = 内置，`false` = 用户模板                                                                  |
 | `templates[].version`     | `string`                          | 模板自声明版本字符串（内置固定 `1.0.0`，用户缺省 `1.0.0`；当前仅校验非空，不强制 semver）          |
-| `templates[].variables`   | `string[]`                        | 模板正文中出现的占位符名，按首次出现顺序去重                                                       |
+| `templates[].variables`   | `string[]`                        | 模板正文中出现的占位符名，按先中文（`zh`）后英文（`en`）的并集首次出现顺序去重                     |
 | `errors[]`                | `{file,message}[]`                | 本次扫描中被跳过或忽略的用户模板条目（解析失败、用户间 id 冲突等）；无错误时为空数组               |
 | `templateDirExists`       | `boolean`                         | 用户模板目录是否存在；仅作为响应字段返回，当前客户端不消费、不据此显示提示（目录缺失按空目录处理） |
 
@@ -100,7 +100,7 @@
 ### 4.1 请求体
 
 ```jsonc
-// 示例，非穷举（继续优化请求体；新建优化组不携带 direction）
+// 示例，非穷举（继续优化请求体；新建优化组示例：{ "prompt": "帮我写周报", "mode": "user", "templateId": "user-basic", "stream": true }，不携带 direction）
 {
   "prompt": "帮我写一个周报",
   "mode": "iterate",
@@ -267,7 +267,7 @@ X-Accel-Buffering: no
     "prompt": { "type": "string", "minLength": 1, "description": "待优化的提示词原文" },
     "mode": { "type": "string", "enum": ["user", "system", "iterate"], "description": "优化模式，决定可用模板组" },
     "templateId": { "type": "string", "description": "模板 id，省略时使用配置的默认模板" },
-    "direction": { "type": "string", "maxLength": 500, "description": "可选的优化方向；mode=iterate 时必填" }
+    "direction": { "type": "string", "maxLength": 500, "description": "可选的优化方向；mode=iterate 时 trim() 后必填且 1–500 码点" }
   },
   "required": ["prompt", "mode"],
   "additionalProperties": false
