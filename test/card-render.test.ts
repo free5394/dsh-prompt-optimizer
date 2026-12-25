@@ -1016,7 +1016,9 @@ test('DONE 顶部模板条常显模板下拉，只服务下一次优化', async 
   // 底部运行栏不再承载模板下拉（#87 D3 → R1 上提）。
   const runbar = document.querySelector('[data-dsh-po-runbar]')
   assert.equal(runbar?.contains(select), false, '模板下拉不应在底部运行栏内')
-  // 顶部模板条位于对照区（原始提示词）之前：常显于主体之上。
+  // 顶部模板条位于可滚动主体首行（随主体滚动），且在对照区之前（FR-46）。
+  const cardBody = document.querySelector('.dsh-po-card__body')
+  assert.equal(cardBody?.firstElementChild, templateBar, '模板条应为可滚动主体首行')
   const compare = document.querySelector('[data-dsh-po-compare]')
   assert.ok(compare !== null, '应有对照区')
   assert.equal(
@@ -2856,4 +2858,106 @@ test('卡片发出的 Accept-Language 取挂载时的语言快照，不随宿主
       Object.defineProperty(navigator, 'language', originalNavigatorLanguage)
     }
   }
+})
+
+test('FR-43 方向输入按未 trim 码点计数、按 trim 后码点校验，并兼容增补字符与纯空白拦截', async () => {
+  await mountDone('把这句话改得更礼貌', { t: tZh })
+  await clickAction('continueOptimize')
+
+  const textarea = document.querySelector<HTMLTextAreaElement>('#dsh-po-iterate-direction')
+  assert.ok(textarea !== null, '应有方向输入框')
+  assert.equal(textarea.maxLength, 500, '原生 maxLength 应为 500')
+
+  await act(async () => {
+    setInputValue(textarea, '   \n\t ')
+  })
+  assert.equal(findAction('iterateSubmit')?.disabled, true, '纯空白应禁用提交')
+
+  await act(async () => {
+    setInputValue(textarea, `${'a'.repeat(450)} `)
+  })
+  const counter = document.querySelector('.dsh-po-counter')
+  assert.ok(counter?.textContent?.includes('451/500') === true, '超过 450 应按未 trim 码点显示计数')
+  assert.equal(findAction('iterateSubmit')?.disabled, false, 'trim 后 450 码点应允许提交')
+
+  await act(async () => {
+    setInputValue(textarea, '😀'.repeat(250))
+  })
+  assert.equal(findAction('iterateSubmit')?.disabled, false, '250 个增补字符（500 UTF-16）应可提交')
+
+  await act(async () => {
+    setInputValue(textarea, 'a'.repeat(501))
+  })
+  assert.equal(findAction('iterateSubmit')?.disabled, true, '501 码点应禁用提交')
+})
+
+test('E-24 主卡片模板清单失败或为空时禁用下拉，不退化文本框也不显示 config.templateUnavailable', async () => {
+  globalThis.fetch = (async () =>
+    new Response(JSON.stringify({ code: 'E_INTERNAL', message: 'boom' }), {
+      status: 500,
+      headers: { 'content-type': 'application/json' },
+    })) as typeof fetch
+  await mount('把这句话改得更礼貌')
+  await waitFor(
+    () => document.body.textContent?.includes('error.templates') === true,
+    '加载失败提示',
+  )
+  const failSelect = document.querySelector<HTMLSelectElement>('select[data-dsh-po-template]')
+  assert.ok(failSelect !== null && failSelect.disabled, '加载失败时主卡片应渲染禁用 select')
+  assert.equal(document.querySelector('input#dsh-po-template'), null, '主卡片不得退化为文本框')
+  assert.equal(
+    document.body.textContent?.includes('config.templateUnavailable'),
+    false,
+    '主卡片不得使用设置页降级文案',
+  )
+
+  for (const root of roots.splice(0)) {
+    act(() => root.unmount())
+  }
+  document.body.innerHTML = '<div data-composer-card></div>'
+  globalThis.fetch = (async () =>
+    new Response(
+      JSON.stringify({ version: '0.1.0', templates: [], errors: [], templateDirExists: false }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    )) as typeof fetch
+  await mount('把这句话改得更礼貌')
+  await waitFor(
+    () =>
+      document.querySelector<HTMLSelectElement>('select[data-dsh-po-template]')?.disabled === true,
+    '空清单禁用下拉',
+  )
+  assert.equal(document.querySelector('input#dsh-po-template'), null, '空清单不得退化为文本框')
+  assert.equal(
+    document.body.textContent?.includes('config.templateUnavailable'),
+    false,
+    '空清单不得使用设置页降级文案',
+  )
+})
+
+test('结果中 URL 不可点击，仅 E_NO_MODEL 错误块渲染同源 /settings 链接', async () => {
+  await mountDone('把这句话改得更礼貌', { t: tZh }, '参考 https://example.com/path')
+  assert.equal(
+    document.querySelectorAll('[data-dsh-po-opt-region] a').length,
+    0,
+    '结果正文中的 URL 不得渲染为链接',
+  )
+
+  for (const root of roots.splice(0)) {
+    act(() => root.unmount())
+  }
+  document.body.innerHTML = '<div data-composer-card></div>'
+  stubFetch(() =>
+    Promise.resolve(
+      new Response(JSON.stringify({ code: 'E_NO_MODEL', message: '未配置模型' }), {
+        status: 409,
+        headers: { 'content-type': 'application/json' },
+      }),
+    ),
+  )
+  await mount('把这句话改得更礼貌', { t: tZh })
+  await waitFor(() => document.querySelector('[data-dsh-po-error]') !== null, 'E_NO_MODEL 错误块')
+  const link = document.querySelector<HTMLAnchorElement>('[data-dsh-po-error] a[href="/settings"]')
+  assert.ok(link !== null, 'E_NO_MODEL 应渲染固定同源 /settings 链接')
+  assert.equal(link.getAttribute('target'), '_blank', '应在独立标签页打开')
+  assert.equal(link.getAttribute('rel'), 'noreferrer', '应声明 noreferrer')
 })

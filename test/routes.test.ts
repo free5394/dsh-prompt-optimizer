@@ -217,6 +217,42 @@ describe('POST /reload', () => {
     assert.equal(res.statusCode, 405)
     assert.equal(res.headers.allow, 'POST')
   })
+
+  it('缺少或非 JSON Content-Type 返回 400 E_BAD_REQUEST，空体带 JSON 头正常通过', async () => {
+    const noCtReq = new FakeRequest()
+    noCtReq.method = 'POST'
+    delete noCtReq.headers['content-type']
+    const noCtRes = new FakeResponse()
+    reloadHandler(deps())(
+      noCtReq as unknown as IncomingMessage,
+      noCtRes as unknown as ServerResponse,
+    )
+    assert.equal(noCtRes.statusCode, 400)
+    assert.equal((JSON.parse(noCtRes.body()) as { code: string }).code, 'E_BAD_REQUEST')
+
+    const textCtReq = new FakeRequest()
+    textCtReq.method = 'POST'
+    textCtReq.headers['content-type'] = 'text/plain'
+    const textCtRes = new FakeResponse()
+    reloadHandler(deps())(
+      textCtReq as unknown as IncomingMessage,
+      textCtRes as unknown as ServerResponse,
+    )
+    assert.equal(textCtRes.statusCode, 400)
+    assert.equal((JSON.parse(textCtRes.body()) as { code: string }).code, 'E_BAD_REQUEST')
+
+    const emptyBodyReq = new FakeRequest()
+    emptyBodyReq.method = 'POST'
+    emptyBodyReq.headers['content-type'] = 'application/json; charset=utf-8'
+    const emptyBodyRes = new FakeResponse()
+    reloadHandler(deps())(
+      emptyBodyReq as unknown as IncomingMessage,
+      emptyBodyRes as unknown as ServerResponse,
+    )
+    await emptyBodyRes.finished
+    assert.equal(emptyBodyRes.statusCode, 200)
+    assert.equal((JSON.parse(emptyBodyRes.body()) as { reloaded: boolean }).reloaded, true)
+  })
 })
 
 describe('POST /optimize', () => {
