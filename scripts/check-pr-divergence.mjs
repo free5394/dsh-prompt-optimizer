@@ -41,6 +41,11 @@ function main() {
   console.log(
     `[check-pr-divergence] 分支相对 ${base}：领先 ${ahead} 个提交、改动 ${files} 个文件${behindNote}`,
   )
+  if (behind > 0) {
+    console.error(
+      `[check-pr-divergence] 提醒：当前分支落后 ${base} ${behind} 个提交；若关联 PR 已被 squash 合并，请基于 ${base} 另起新分支。`,
+    )
+  }
   if (ahead > COMMIT_WARN || files > FILE_WARN) {
     console.error(
       `[check-pr-divergence] 提醒：这条分支已经比 ${base} 多出 ${ahead} 个提交、${files} 个文件，` +
