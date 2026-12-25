@@ -17,7 +17,7 @@
 
 - 一次跑全：`pnpm run verify:full`（`verify` + 门禁自检），与 CI 完整序列一致；步骤内容与顺序以 `package.json` 的 `verify` 为准。中间批次优先用 `pnpm run format:changed`；跑全量门禁前执行 `pnpm run format:all`，避免首跑在格式化上失败。
 - **规格表格注记**：不得在 Markdown 表格中间插入 `>` 引用块（`format:md` 会吞掉后续行），注记一律置表尾（由 `check-spec-tables.mjs` 守护）。
-- 提交粒度：一个 commit 只做一类事——行为修复、测试补强、文档/规格分开提交；不要把互不相关的改动压进同一个提交。
+- 提交粒度：一个 commit 只做一类事——行为修复、测试补强、文档/规格分开提交。
 - 钩子与 CI 完整序列见 `.husky/` 与 `.github/workflows/`；CI 会额外以钩子环境（`GIT_DIR`/`GIT_WORK_TREE`）复跑 `probe:quality`。
 - 脚本里的 git 子进程必须经 `scripts/check-lib.mjs` 的 `gitEnv`/`gitAt`/`gitResult`/`gitOutput`/`gitQuiet` 起（默认剥掉 `GIT_*`，`gitRepoEnv` 保留 `GIT_INDEX_FILE`），不得直接 `spawnSync('git')` 继承环境；夹具放系统临时目录、git 失败必须抛错、`init` 后断言 `--show-toplevel` 等于夹具目录（2026-12-21 夹具泄漏事故）。
 - 门禁脚本职责、worktree 依赖、`npx` 陷阱与常用命令见 `CONTRIBUTING.md`（改门禁、配置、规格前先读「门禁脚本」表）；改 `docs/**` 前先读 `docs/ops/gates.md` §格式边界（Markdown 只由 `format:md` 管，`prettier` 忽略文档）。
@@ -41,7 +41,7 @@
 - 分析记录：`docs/dev/analysis/`
 - 复盘记录：`docs/dev/retros/`
 - 验收与测试报告：`docs/dev/reports/`
-- 文件名命名规则统一为：`[yyyyMMdd-HHmmss-SSS]-{plan|review|analysis|retro|report}-<中文短名>.md`，其中 `<中文短名>` 使用简洁的中文短语概括文档主题，`{...}` 根据文档类型选择对应的英文标识。
+- 文件名命名规则统一为：`[yyyyMMdd-HHmmss-SSS]-{plan|review|analysis|retro|report}-<中文短名>.md`。
 - 写 `docs/dev/plans/` 前（填「高风险实现假设」格并做 5 分钟最小探针），或执行 `/implement <plan>` 开工前（做基线差异核对），先读 `docs/agents/plan-template.md`。
 - 领域词汇用根目录 `GLOSSARY.md`；命名议题、提案、测试时用那里定义的词。
 - 判断类编码与评审标准见根目录 `CODING_STANDARDS.md`（评审阶段读；能机器判定的规则不在此，见 `lint` 与 `verify`）。
