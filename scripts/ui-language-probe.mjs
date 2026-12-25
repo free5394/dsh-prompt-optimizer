@@ -123,15 +123,44 @@ async function openSettingsViaDom() {
   }
 }
 
+/** 找不到菜单或语言控件时截图并输出页面状态诊断，避免 30s 盲等。 */
+async function dumpLanguageDebug(tag, reason) {
+  const diag = await page
+    .evaluate(() => ({
+      dialogs: document.querySelectorAll('[role="dialog"]').length,
+      tabs: [...document.querySelectorAll('[role="dialog"] [role="tab"], [role="dialog"] button')]
+        .map((el) => (el.textContent ?? '').trim())
+        .filter((text) => text.length > 0)
+        .slice(0, 12),
+      menuButtons: [...document.querySelectorAll('button[aria-haspopup="menu"]')].map((b) => ({
+        text: (b.textContent ?? '').trim(),
+        aria: b.getAttribute('aria-label') ?? '',
+        inDialog: Boolean(b.closest('[role="dialog"]')),
+      })),
+    }))
+    .catch(() => ({ error: 'evaluate failed' }))
+  await page
+    .screenshot({ path: resolve(outDir, `language-${tag}-debug.png`), fullPage: true })
+    .catch(() => undefined)
+  throw new Error(`${reason}；诊断：${JSON.stringify(diag)}`)
+}
+
 /** 在设置对话框里把语言从 fromText 切到 toText（不依赖 .last() 顺序，避免命中已挂载的其他 dialog）。 */
 async function pickLanguage(fromText, toText) {
   const trigger = page
     .locator('[role="dialog"] button[aria-haspopup="menu"]')
     .filter({ hasText: fromText })
     .first()
+  const ready = await trigger
+    .waitFor({ state: 'visible', timeout: 8000 })
+    .then(() => true)
+    .catch(() => false)
+  if (!ready) {
+    await dumpLanguageDebug('pick', `未找到语言按钮(${fromText})`)
+  }
   await trigger.click()
   await page.waitForTimeout(300)
-  await page.getByRole('menuitem', { name: toText, exact: true }).first().click()
+  await page.getByRole('menuitem', { name: toText, exact: true }).first().click({ timeout: 8000 })
   await page.waitForTimeout(600)
 }
 
