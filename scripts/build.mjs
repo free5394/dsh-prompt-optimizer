@@ -91,6 +91,20 @@ async function buildClient() {
 
 const MAX_JS_BUNDLE_BYTES = 256 * 1024
 
+/**
+ * 零运行时依赖是 `NFR-10` 与「不把宿主包再打一份进 bundle」的前提：
+ * 宿主包由 external 解析，其余一切打进产物，`dependencies` 一旦出现就是漏装或版本漂移源。
+ */
+async function assertZeroRuntimeDependencies() {
+  const pkg = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'))
+  const runtimeDeps = Object.keys(pkg.dependencies ?? {})
+  if (runtimeDeps.length > 0) {
+    throw new Error(
+      `NFR-10 要求零运行时依赖，但 package.json 的 dependencies 含：${runtimeDeps.join(', ')}`,
+    )
+  }
+}
+
 async function assertBundleBudget() {
   const files = ['index.js', 'client.js']
   const entries = await Promise.all(
@@ -115,6 +129,7 @@ async function main() {
   await buildClient()
   const pkg = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'))
   if (pkg.name !== 'dsh-prompt-optimizer') throw new Error('package.json name 不匹配')
+  await assertZeroRuntimeDependencies()
   await assertBundleBudget()
 }
 

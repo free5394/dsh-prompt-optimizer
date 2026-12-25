@@ -147,6 +147,32 @@ function stubFetch(handler: (init?: RequestInit) => Promise<Response>) {
   }) as typeof fetch
 }
 
+/** 记录每次 fetch 的请求头（按 URL 后缀归组），供语言快照用例断言。 */
+function stubFetchRecording(): Array<{
+  readonly url: string
+  readonly headers: Record<string, string>
+}> {
+  const calls: Array<{ readonly url: string; readonly headers: Record<string, string> }> = []
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    let url: string
+    if (typeof input === 'string') url = input
+    else if (input instanceof URL) url = input.href
+    else url = input.url
+    calls.push({ url, headers: { ...(init?.headers as Record<string, string> | undefined) } })
+    if (url.endsWith('/templates')) {
+      return new Response(JSON.stringify(templatesBody), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }
+    return new Response(JSON.stringify({ requestId: 'req_lang', text: '结果', durationMs: 5 }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })
+  }) as typeof fetch
+  return calls
+}
+
 function findButton(label: string) {
   return [...document.querySelectorAll('button')].find((button) => button.textContent === label)
 }
@@ -825,6 +851,129 @@ test('模态框方向超过 450 字符时显示计数', async () => {
     counter?.textContent?.includes('direction.counter') === true,
     '计数应使用 direction.counter 文案',
   )
+})
+
+test('DONE 态方向超限时预检拦截：提交禁用、不发请求、留在 DONE', async () => {
+  let optimizeCalls = 0
+  stubFetch(() => {
+    optimizeCalls += 1
+    return Promise.resolve(
+      new Response(JSON.stringify({ requestId: 'r1', text: '结果 1', durationMs: 1 }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    )
+  })
+  await mount('把这句话改得更礼貌', { t: tZh })
+  await waitDone(tZh)
+  assert.equal(optimizeCalls, 1, '首次打开只发一次优化请求')
+
+  await clickAction('continueOptimize')
+  const textarea = document.querySelector<HTMLTextAreaElement>('#dsh-po-iterate-direction')
+  assert.ok(textarea !== null, '应有方向输入框')
+  await act(async () => {
+    setInputValue(textarea, 'a'.repeat(501))
+  })
+  const submit = findAction('iterateSubmit')
+  assert.ok(submit !== undefined, '应有提交按钮')
+  assert.equal(submit?.disabled, true, '方向超过 500 字符时提交应禁用')
+  await act(async () => {
+    submit?.click()
+  })
+
+  assert.equal(optimizeCalls, 1, '预检不通过不应发出优化请求')
+  assert.ok(hasAction('continueOptimize'), '应留在 DONE 原态')
+  assert.ok(document.querySelector('.dsh-po-modal') !== null, '模态框保持打开')
+  assert.equal(
+    document.querySelector('[data-dsh-po-banner="error"]'),
+    null,
+    '预检拦截不应出现错误横幅',
+  )
+})
+
+test('迭代模板缺失时继续优化预检拦截：提交禁用、不发请求、留在 DONE', async () => {
+  let optimizeCalls = 0
+  const templatesWithoutIterate = {
+    ...templatesBody,
+    templates: templatesBody.templates.filter((item) => item.id !== 'iterate-general'),
+  }
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    let url: string
+    if (typeof input === 'string') url = input
+    else if (input instanceof URL) url = input.href
+    else url = input.url
+    if (url.endsWith('/templates')) {
+      return new Response(JSON.stringify(templatesWithoutIterate), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }
+    optimizeCalls += 1
+    return new Response(JSON.stringify({ requestId: 'r1', text: '结果 1', durationMs: 1 }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })
+  }) as typeof fetch
+  await mount('把这句话改得更礼貌', { t: tZh })
+  await waitDone(tZh)
+  assert.equal(optimizeCalls, 1, '首次打开只发一次优化请求')
+
+  await clickAction('continueOptimize')
+  const textarea = document.querySelector<HTMLTextAreaElement>('#dsh-po-iterate-direction')
+  assert.ok(textarea !== null, '应有方向输入框')
+  await act(async () => {
+    setInputValue(textarea, '压缩到 3 条')
+  })
+  const submit = findAction('iterateSubmit')
+  assert.ok(submit !== undefined, '应有提交按钮')
+  assert.equal(submit?.disabled, true, '迭代模板缺失时提交应禁用')
+  await act(async () => {
+    submit?.click()
+  })
+
+  assert.equal(optimizeCalls, 1, '预检不通过不应发出优化请求')
+  assert.ok(hasAction('continueOptimize'), '应留在 DONE 原态')
+  assert.equal(
+    document.querySelector('[data-dsh-po-banner="error"]'),
+    null,
+    '预检拦截不应出现错误横幅',
+  )
+})
+
+test('DONE 态继续优化失败：横幅显示通用失败文案且不展示错误码，结果保留', async () => {
+  let optimizeCalls = 0
+  stubFetch(() => {
+    optimizeCalls += 1
+    if (optimizeCalls === 1) {
+      return Promise.resolve(
+        new Response(JSON.stringify({ requestId: 'r1', text: '结果 1', durationMs: 1 }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      )
+    }
+    return Promise.reject(new Error('网络断了'))
+  })
+  await mount('把这句话改得更礼貌', { t: tZh })
+  await waitDone(tZh)
+
+  await clickAction('continueOptimize')
+  const textarea = document.querySelector<HTMLTextAreaElement>('#dsh-po-iterate-direction')
+  assert.ok(textarea !== null, '应有方向输入框')
+  await act(async () => {
+    setInputValue(textarea, '压缩到 3 条')
+  })
+  await clickAction('iterateSubmit')
+  await waitFor(() => document.querySelector('[data-dsh-po-banner="error"]') !== null, '失败横幅')
+
+  const banner = document.querySelector('[data-dsh-po-banner="error"]')
+  assert.equal(banner?.textContent, zhText('error.banner'), '横幅应显示通用失败文案')
+  assert.equal(banner?.getAttribute('role'), 'alert', '失败横幅使用 alert 语义')
+  assert.ok(hasAction('continueOptimize'), '失败后留在 DONE，仍可继续优化')
+  assert.equal((await openDraftView()).value, '结果 1', '失败后结果保留')
+  const bodyText = document.body.textContent ?? ''
+  assert.equal(bodyText.includes('error.code'), false, 'DONE 态不展示 error.code 文案')
+  assert.equal(bodyText.includes('E_INTERNAL'), false, 'DONE 态不展示错误码 E_INTERNAL')
 })
 
 test('DONE 信息层级：原始折叠在前、结果在后，无组标题与元信息行，无分隔线，无「当前选中版本」标签', async () => {
@@ -2658,6 +2807,49 @@ test('卡片挂载时快照界面语言：宿主切换语言后文案不跟着�
       false,
       '挂载后切回中文不重渲染卡片文案',
     )
+  } finally {
+    document.documentElement.lang = originalLang
+    if (originalNavigatorLanguage !== undefined) {
+      Object.defineProperty(navigator, 'language', originalNavigatorLanguage)
+    }
+  }
+})
+
+test('卡片发出的 Accept-Language 取挂载时的语言快照，不随宿主切换语言改变（06 §13）', async () => {
+  const originalLang = document.documentElement.lang
+  const originalNavigatorLanguage = Object.getOwnPropertyDescriptor(navigator, 'language')
+  const setNavigatorLanguage = (value: string) => {
+    Object.defineProperty(navigator, 'language', { value, configurable: true })
+  }
+  try {
+    document.documentElement.lang = 'zh-CN'
+    setNavigatorLanguage('zh-CN')
+    const calls = stubFetchRecording()
+    const handle = await mount('把这句话改得更礼貌', { t: tZh })
+    await waitDone(tZh)
+    assert.ok(calls.length >= 2, '应至少发出模板清单与优化两次请求')
+    for (const call of calls) {
+      assert.equal(call.headers['accept-language'], 'zh', `${call.url} 应带挂载时的中文快照`)
+    }
+    // 宿主切到英文并重渲染已打开的卡片：卡片不发新请求，继续优化仍用挂载时语言。
+    document.documentElement.lang = 'en'
+    setNavigatorLanguage('en-US')
+    await act(async () => {
+      handle.root.render(createElement(Card, { ...handle.props, t: tEn }))
+    })
+    const before = calls.length
+    await clickAction('continueOptimize')
+    const modal = document.querySelector<HTMLElement>('[data-dsh-po-modal]')
+    assert.ok(modal !== null, '应打开继续优化设置界面')
+    const direction = modal.querySelector<HTMLTextAreaElement>('#dsh-po-iterate-direction')
+    assert.ok(direction !== null, '应有方向输入框')
+    await act(async () => {
+      setInputValue(direction, '更简洁')
+    })
+    await clickAction('iterateSubmit')
+    await waitFor(() => calls.length > before, '继续优化请求')
+    const last = calls[calls.length - 1]
+    assert.equal(last?.headers['accept-language'], 'zh', '继续优化仍带挂载时的语言快照')
   } finally {
     document.documentElement.lang = originalLang
     if (originalNavigatorLanguage !== undefined) {

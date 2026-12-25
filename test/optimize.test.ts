@@ -86,6 +86,30 @@ describe('checkOptimizeBody', () => {
     assert.equal(result.ok, false)
     if (!result.ok) assert.equal(result.code, 'E_BAD_REQUEST')
   })
+
+  it('混合非法请求按固定优先级判定：prompt 超长先于 direction 超限与 stream 类型', () => {
+    // 三项同时非法：prompt 超过上限、direction 超过 500、stream 不是布尔值。
+    const all = checkOptimizeBody(
+      { prompt: 'x'.repeat(11), mode: 'user', direction: 'd'.repeat(501), stream: 'yes' },
+      10,
+    )
+    assert.equal(all.ok, false)
+    if (!all.ok) {
+      assert.equal(all.code, 'E_TOO_LONG', 'prompt 超长优先')
+      assert.match(all.message, /prompt/)
+    }
+
+    // prompt 合法但 direction 超限且 stream 非法：direction 先于 stream 类型。
+    const directionFirst = checkOptimizeBody(
+      { prompt: 'x', mode: 'user', direction: 'd'.repeat(501), stream: 'yes' },
+      10,
+    )
+    assert.equal(directionFirst.ok, false)
+    if (!directionFirst.ok) {
+      assert.equal(directionFirst.code, 'E_BAD_REQUEST')
+      assert.match(directionFirst.message, /direction/)
+    }
+  })
 })
 
 describe('prepareOptimize 模型解析', () => {

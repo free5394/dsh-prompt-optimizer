@@ -770,6 +770,7 @@ export const STYLES = `
 }
 @media (pointer: coarse) {
   .dsh-po-btn {
+    min-width: 44px;
     min-height: 44px;
   }
   .dsh-po-version {
@@ -778,6 +779,7 @@ export const STYLES = `
     justify-content: center;
   }
   .dsh-po-config__save {
+    min-width: 44px;
     height: 44px;
   }
   .dsh-po-entry {
@@ -790,6 +792,7 @@ export const STYLES = `
     justify-content: center;
   }
   .dsh-po-input {
+    min-width: 44px;
     min-height: 44px;
   }
 }

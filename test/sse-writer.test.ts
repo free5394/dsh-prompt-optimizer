@@ -144,6 +144,31 @@ describe('writeSseStream', () => {
     assert.match(JSON.stringify(frames.at(-1)?.data), /单帧输出超过 65536 字节上限/)
   })
 
+  it('上游 aborted 分块：发 E_ABORTED error 帧，不再发 done', async () => {
+    const res = new FakeResponse()
+    write(
+      res,
+      streamOf([
+        { type: 'text-delta', text: '半截' },
+        { type: 'finish', reason: { kind: 'aborted' } },
+      ]),
+    )
+    await FLUSH()
+
+    const frames = parseSse(res.body())
+    assert.deepEqual(
+      frames.map((item) => item.event),
+      ['start', 'delta', 'error'],
+    )
+    assert.deepEqual(frames.at(-1)?.data, {
+      requestId: 'req_test',
+      code: 'E_ABORTED',
+      message: '模型调用失败',
+      retryable: false,
+    })
+    assert.equal(res.writableEnded, true)
+  })
+
   it('流进行中被 abort：立即收尾，不发 done，也不发 error', async () => {
     const res = new FakeResponse()
     const controller = new AbortController()

@@ -127,6 +127,7 @@ describe('toFailure 的状态码兜底', () => {
     [413, 'E_TOO_LONG'],
     [500, 'E_INTERNAL'],
     [502, 'E_INTERNAL'],
+    [503, 'E_INTERNAL'],
     [499, 'E_BAD_REQUEST'],
     [418, 'E_BAD_REQUEST'],
   ]

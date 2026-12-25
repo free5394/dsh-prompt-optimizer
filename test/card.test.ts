@@ -140,6 +140,18 @@ describe('reduceCard', () => {
     assert.equal(done.stopped, undefined)
   })
 
+  it('STOPPING 收到 fail 保持原状态（等待 stopped 落定，不转 ERROR 也不清 pendingRun）', () => {
+    const stopping = reduceCard(reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 }), {
+      type: 'stop',
+    })
+    assert.equal(stopping.phase, 'stopping')
+    const failed = reduceCard(stopping, { type: 'fail', code: 'E_INTERNAL' })
+    assert.equal(failed, stopping, 'STOPPING 下的 fail 必须原样返回')
+    assert.equal(failed.phase, 'stopping')
+    assert.equal(failed.errorCode, undefined)
+    assert.equal(failed.pendingRun?.startedAt, 1)
+  })
+
   it('只允许 ready / done / error 发起新请求，其余相位忽略 start', () => {
     assert.equal(canStart(ready()), true)
     const state = reduceCard(ready(), { type: 'start', request: REQUEST, at: 1 })

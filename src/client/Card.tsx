@@ -139,6 +139,7 @@ export function Card(props: CardProps) {
     dispatch,
     update: setState,
     requestBase,
+    language: mountedLanguage,
     maxInputChars,
     iterateDirection,
     setIterateOpen,
