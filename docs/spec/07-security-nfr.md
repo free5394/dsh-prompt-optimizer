@@ -1,7 +1,7 @@
 # 07 安全与非功能规格
 
 > 状态：reference（实现参考；§2、§4、§6 为不可协商安全约束）
-> 最后更新：2026-12-24
+> 最后更新：2026-12-25
 > 上游依赖：`01-requirements.md`、`04-api.md`
 > 层级说明：§2 鉴权与会话（fail-closed）、§4 输出处理（纯文本渲染）、§6 隐私与数据留存（不落盘承诺）为不可协商安全约束，与 `active` 同等级——源码不一致时停下报告并列证据，由人类裁决；其余章节为实现参考，随源码同 PR 同步；§12 为历史 NFR 编号映射。
 
@@ -26,7 +26,7 @@
 | 会话校验 | 5 条路由均以 `auth: 'required'` 注册，由宿主 WebServer 在进入 handler 前完成准入；无会话回 401、无权限回 403、宿主鉴权能力不可用回 503。插件 handler 不再自检（原先调用的 `connection.requestRejection` 已被宿主 0.3.0-rc.4 移除） |
 | Cookie   | 复用宿主 `HttpOnly` + `SameSite=Strict` 会话 cookie；插件不读取、不写入、不下发新 cookie                                                                                                                                           |
 | Token    | 不使用 URL query、localStorage、sessionStorage 传递任何凭据                                                                                                                                                                        |
-| CSRF     | 三重约束：`SameSite=Strict` cookie + **仅 `POST /optimize` 校验 `application/json` 请求体**（`GET /templates`、`POST /reload` 无请求体，不校验）+ 不返回 CORS 头；跨源表单无法构造 JSON 请求                                       |
+| CSRF     | 三重约束：`SameSite=Strict` cookie + `POST /optimize` 与 `POST /reload` 均校验 `Content-Type: application/json`（`GET /templates` 无请求体且只读，不校验）+ 不返回 CORS 头；跨源表单无法构造 JSON 请求                             |
 | 方法限制 | 对外：仅 `GET /dsh-prompt-optimizer/templates`、`POST /dsh-prompt-optimizer/optimize`、`POST /dsh-prompt-optimizer/reload`；探针：仅 `GET /dsh-prompt-optimizer/probe`、`GET /dsh-prompt-optimizer/probe/stream`；其余方法 405     |
 | 路径     | 5 条路由均为 `kind: 'exact'`（3 条对外 + 2 条只读探针），不接受通配或前缀匹配，避免误接管宿主其他路径                                                                                                                              |
 | 错误信息 | 鉴权失败由宿主 WebServer 在准入阶段返回原生响应（401/403/503 空体或宿主文本），插件不产出、也不控制其文案；插件自身对外路由的 405 用统一错误体；探针 405 为 `{ rejected, reason }` 自定义体并带 `Allow: GET`                       |
@@ -50,14 +50,14 @@
 
 ## 4. 输出处理
 
-| 控制      | 规则                                                                                                      |
-| --------- | --------------------------------------------------------------------------------------------------------- |
-| 渲染方式  | 结果以 React 文本节点渲染，禁止 `dangerouslySetInnerHTML`、禁止 `innerHTML`、禁止 `eval` / `new Function` |
-| Markdown  | **不渲染 Markdown**，按纯文本展示；避免链接、图片、HTML 注入                                              |
-| 剪贴板    | 仅写入用户点击「复制」时当前显示版本的当前文本（含就地编辑），不自动读剪贴板                              |
-| 替换      | 仅写入 `inputActions.setDraft(selectedVersion.text)`，不触发发送、不模拟回车                              |
-| 日志      | 不记录结果全文、不记录原文；当前实现只输出自由文本 `warn` 日志，不写正文字段、不写长度与哈希（见 §10）    |
-| 下载/外链 | 不提供任何「打开链接」「下载文件」入口；结果中的 URL 不可点击                                             |
+| 控制      | 规则                                                                                                                                                                                          |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 渲染方式  | 结果以 React 文本节点渲染，禁止 `dangerouslySetInnerHTML`、禁止 `innerHTML`、禁止 `eval` / `new Function`                                                                                     |
+| Markdown  | **不渲染 Markdown**，按纯文本展示；避免链接、图片、HTML 注入                                                                                                                                  |
+| 剪贴板    | 仅写入用户点击「复制」时当前显示版本的当前文本（含就地编辑），不自动读剪贴板                                                                                                                  |
+| 替换      | 仅写入 `inputActions.setDraft(selectedVersion.text)`，不触发发送、不模拟回车                                                                                                                  |
+| 日志      | 不记录结果全文、不记录原文；当前实现只输出自由文本 `warn` 日志，不写正文字段、不写长度与哈希（见 §10）                                                                                        |
+| 下载/外链 | 不提供任何「下载文件」或打开模型输出 URL 的入口；结果中的 URL 不可点击。唯一内置例外：`E_NO_MODEL` 错误块渲染指向同源固定路径 `/settings` 的引导链接（`target="_blank"`、`rel="noreferrer"`） |
 
 ## 5. Prompt Injection 防护
 
@@ -87,7 +87,7 @@
 - 原文、优化组、版本链与历史组**不进 URL**（全部 POST body）、**不进 localStorage/sessionStorage**、**不进 IndexedDB**。
 - 不上报遥测、不收集使用统计、不生成任何用户标识。
 - **评测集与测试夹具授权**：严禁将未脱敏的真实用户提示词写入仓库作为测试夹具或评测样例；进入仓库的样例须为人工构造或已完成脱敏并获授权。
-- **错误边界日志收口（待收口风险）**：`src/client/ErrorBoundary.tsx` 当前 `componentDidCatch` 调用 `console.error` 输出原始异常以助排查；输出不含提示词原文与优化结果正文，但错误栈可能含组件内部值。这是待收口的实现缺口（见 §10），须收口为仅记录错误类型与固定文案。
+- **错误边界日志收口（已于 2026-12-25 收口）**：`src/client/ErrorBoundary.tsx` `componentDidCatch` 仅记录固定前缀与错误类型名（`error instanceof Error ? error.name : 'UnknownError'`），不输出原始异常对象、`message` 或栈，避免渲染值经控制台泄露；`.oxlintrc.json` 已对 `src/**` 启用 `eslint/no-console`（放行 `scripts/**` 与 `test/**`），该处为唯一带豁免注释的脱敏输出（见 §10）。
 - 卸载插件不残留业务数据（用户模板目录保留，由用户自行删除）。
 
 ## 7. 许可隔离（AGPL-3.0）
@@ -139,7 +139,7 @@
 
 **坏文件（非法 JSON、缺字段）不写日志**，只进 `errors[]` 数组随模板清单返回（`04-api.md` §3.2）。
 
-**【当前实现限制／待收口风险】**客户端 `src/client/ErrorBoundary.tsx` 捕获渲染异常时直接用 `console.error` 输出固定前缀与 error 对象，不经宿主 logger；输出不含提示词原文与优化结果正文，但错误栈可能含组件内部值。这与 §4「错误边界日志收口」是同一项待收口风险：不是规格允许的日志通道，收口前不新增同类调用。
+**【已收口（2026-12-25）】**客户端 `src/client/ErrorBoundary.tsx` 捕获渲染异常时已收口为仅用 `console.error` 输出固定前缀与错误类型名（不含原始异常对象、`message` 与栈），不再经控制台泄露内部值（与 §6「错误边界日志收口」一致）。`.oxlintrc.json` 已对 `src/**` 启用 `eslint/no-console`（仅该处带说明豁免），防止新增裸 `console` 调用。
 
 当前实现**不输出结构化字段**：既没有 `file` / `reason` / `templateId`，也不写 `requestId`、`inputChars`、`durationMs`、`model`、`stack`。
 
@@ -149,16 +149,16 @@
 
 ## 11. 威胁清单
 
-| 威胁             | 影响                       | 缓解                                                       |
-| ---------------- | -------------------------- | ---------------------------------------------------------- |
-| 跨站请求伪造     | 他人页面触发优化消耗额度   | `SameSite=Strict` + JSON content-type + 无 CORS            |
-| 会话劫持         | 读取他人优化结果           | 复用宿主 HttpOnly cookie；插件不扩展会话生命周期           |
-| Prompt Injection | 模型偏离任务、输出被污染   | 证据块隔离 + 指令优先级声明（§5）                          |
-| XSS              | 恶意结果在卡片内执行       | 纯文本渲染，禁用 HTML/Markdown                             |
-| 资源耗尽         | 超长输入或高频请求拖垮宿主 | 输入上限、body 上限                                        |
-| 模板目录穿越     | 读取任意文件               | 只扫描 `templateDir` 顶层 `*.json`，不递归、不跟随符号链接 |
-| 许可污染         | AGPL 传染                  | §7 的隔离与审查                                            |
-| 依赖供应链       | 恶意第三方包               | 零第三方运行时依赖；构建依赖锁定版本并审计                 |
+| 威胁             | 影响                       | 缓解                                                                                      |
+| ---------------- | -------------------------- | ----------------------------------------------------------------------------------------- |
+| 跨站请求伪造     | 他人页面触发优化或重扫     | `SameSite=Strict` + `POST /optimize` 与 `POST /reload` 校验 JSON `Content-Type` + 无 CORS |
+| 会话劫持         | 读取他人优化结果           | 复用宿主 HttpOnly cookie；插件不扩展会话生命周期                                          |
+| Prompt Injection | 模型偏离任务、输出被污染   | 证据块隔离 + 指令优先级声明（§5）                                                         |
+| XSS              | 恶意结果在卡片内执行       | 纯文本渲染，禁用 HTML/Markdown                                                            |
+| 资源耗尽         | 超长输入或高频请求拖垮宿主 | 输入上限、body 上限                                                                       |
+| 模板目录穿越     | 读取任意文件               | 只扫描 `templateDir` 顶层 `*.json`，不递归、不跟随符号链接                                |
+| 许可污染         | AGPL 传染                  | §7 的隔离与审查                                                                           |
+| 依赖供应链       | 恶意第三方包               | 零第三方运行时依赖；构建依赖锁定版本并审计                                                |
 
 **单请求互斥（FR-17）**：同一张卡片同时只允许一次在途请求，由客户端状态机 `canStart`（`src/shared/card.ts`）保证——只有 READY / DONE / ERROR 三个相位可以发起，RUNNING / STOPPING 期间按钮不可用。服务端**不设并发闸门**：HTTP 路由无按会话的互斥计数，鉴权由宿主 WebServer 的 `auth: 'required'` 准入负责。因此这一条不是资源耗尽类威胁的服务端缓解措施，未列入上表。
 

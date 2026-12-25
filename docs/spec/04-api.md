@@ -1,7 +1,7 @@
 # 04 接口契约
 
 > 状态：reference（实现参考；随源码同步）
-> 最后更新：2026-12-24
+> 最后更新：2026-12-25
 > 上游依赖：`02-flows.md`、`03-data-model.md`
 > 层级说明：§1–§11 为实现参考，与源码不一致时同 PR 判断并回写对齐；§12 为文档导航；§13 为变更记录。
 
@@ -169,7 +169,7 @@ X-Accel-Buffering: no
 ### 4.4 服务端处理顺序
 
 1. 宿主 WebServer 已按 `auth: 'required'` 完成准入（进入 handler 前）；插件侧从校验 `Content-Type` 开始。
-2. 校验 `Content-Type: application/json`（可带 `; charset=...` 参数）；不匹配 → `E_BAD_REQUEST`（CSRF 约束之一，先于读体；**仅 `POST /optimize` 有此校验**，`GET /templates` 与 `POST /reload` 不带请求体）。
+2. 校验 `Content-Type: application/json`（可带 `; charset=...` 参数）；不匹配 → `E_BAD_REQUEST`（CSRF 约束之一，先于读体；`POST /optimize` 与 `POST /reload` 均有此校验，`GET /templates` 无请求体不校验）。
 3. 读取并解析 JSON；请求体超过 256 KiB → `E_BAD_REQUEST`；非法 JSON → `E_BAD_REQUEST`。
 4. 校验字段类型、枚举、长度；`prompt` 按 `trim()` 后的**码点数**超过 `maxInputChars` → `E_TOO_LONG`（服务端权威上限；客户端预检按未 `trim()` 快照原文保守拦截）；`direction` 按 `trim()` 后的**码点数**超过 500 → `E_BAD_REQUEST`。
 5. 解析模板并渲染消息（内置 → 用户目录）：显式 `templateId` 找不到或 `mode` 不匹配 → `E_BAD_REQUEST`；未提供 `templateId` 时默认模板不匹配 → 按 §4.1 回退到内置声明顺序中同 `mode` 的首个模板。渲染后消息总字节超过 128 KiB → `E_TOO_LONG`。
@@ -183,7 +183,7 @@ X-Accel-Buffering: no
 
 ### 5.1 请求
 
-无请求体。重复调用结果一致（幂等）。
+不读取请求体，但为 CSRF 防护仍须携带 `Content-Type: application/json`（可带 `; charset=...` 参数）。重复调用结果一致（幂等）。
 
 ### 5.2 响应 `200`
 
@@ -208,11 +208,12 @@ X-Accel-Buffering: no
 
 ### 5.3 失败
 
-| 场景       | HTTP     | 响应体                                                       |
-| ---------- | -------- | ------------------------------------------------------------ |
-| 方法不符   | `405`    | 统一错误体 `E_BAD_REQUEST`，并附 `Allow: POST`               |
-| 鉴权失败   | 宿主决定 | 宿主原生响应                                                 |
-| 未预期异常 | 宿主决定 | 异常冒泡宿主（`reloadHandler` 不捕获异常，不返回统一错误体） |
+| 场景                | HTTP     | 响应体                                                       |
+| ------------------- | -------- | ------------------------------------------------------------ |
+| 方法不符            | `405`    | 统一错误体 `E_BAD_REQUEST`，并附 `Allow: POST`               |
+| `Content-Type` 不符 | `400`    | 统一错误体 `E_BAD_REQUEST`（先于重扫执行）                   |
+| 鉴权失败            | 宿主决定 | 宿主原生响应                                                 |
+| 未预期异常          | 宿主决定 | 异常冒泡宿主（`reloadHandler` 不捕获异常，不返回统一错误体） |
 
 ## 6. 错误模型
 
