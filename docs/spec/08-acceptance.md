@@ -285,3 +285,5 @@
 | 日志不含正文                                   | AC-39、AC-55；TC-47                                                                                                                                                                             | 无专项自动化断言；实现以 `logger.warn` 自由文本告警模板冲突                                                                                                                                                                                         | 手工核对日志；`ErrorBoundary` 的 `console.error` 为例外（`07-security-nfr.md` §10）                                                                                                            |
 
 **运行口径**：单项调试用 `pnpm run test:one <文件>`；全量门禁为 `pnpm run format:all` 后 `pnpm run verify:full`（`verify` = `format:all:check` → `lint` → `typecheck` → `test:dot` → `peers:check` → `build`，再跑门禁自检）。本节只陈述覆盖事实，不把未运行过的命令记为通过。
+
+**实现注记（2026-12-25）**：语言切换的宿主渲染已由 `scripts/ui-language-probe.mjs` 自动覆盖（`pnpm run verify:ui` 四条探针之一，证据 `language-evidence.json`），包含入口按钮、已打开卡片文案/模板名/继续优化设置与重开后的英文界面；§4 第 8 条手工冒烟仍保留作发布前复核。

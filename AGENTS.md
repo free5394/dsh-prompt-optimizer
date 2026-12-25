@@ -36,8 +36,8 @@
 - 评审与勘察记录：`docs/dev/reviews/`
 - 分析记录：`docs/dev/analysis/`
 - 复盘记录：`docs/dev/retros/`
-- 交接文档：`docs/dev/handoffs/`
-- 文件名命名规则统一为：`[yyyyMMdd-HHmmss-SSS]-{plan|review|analysis|retro|handoff}-<中文短名>.md`，其中 `<中文短名>` 使用简洁的中文短语概括文档主题，`{...}` 根据文档类型选择对应的英文标识。
+- 验收与测试报告：`docs/dev/reports/`
+- 文件名命名规则统一为：`[yyyyMMdd-HHmmss-SSS]-{plan|review|analysis|retro|report}-<中文短名>.md`，其中 `<中文短名>` 使用简洁的中文短语概括文档主题，`{...}` 根据文档类型选择对应的英文标识。
 - 写 `docs/dev/plans/` 前先照 `docs/agents/plan-template.md` 的「高风险实现假设」格，用 5 分钟最小脚本探针验一遍工具可行性。
 - 行为需求在 `docs/spec/`（唯一需求文档来源；条目需求见 `01-requirements.md`，界面见 `06-ui.md`，架构决定见 `09-adr.md` 等 `00`–`09`）。
 - 读需求看 `docs/spec/README.md` 的「阅读顺序」，先读 `01-requirements.md` 与 `06-ui.md`，不要通读全部。

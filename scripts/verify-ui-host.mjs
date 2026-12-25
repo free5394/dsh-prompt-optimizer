@@ -7,8 +7,10 @@
  * 收口时的 remove 要带包名（只写 remove 会报 ERR_PNPM_MUST_REMOVE_SOMETHING）。
  * 这里按 CONTRIBUTING「宿主界面探针」把整套流程串起来。
  *
- * 用法：pnpm run verify:ui:host -- [--profile=po-<worktree 后缀>] [--port=3099]
+ * 用法：pnpm run verify:ui:host -- [--profile=po-<worktree 后缀>] [--port=3099] [--keep]
  * 省略 profile 时按当前 worktree 目录名推导（dsh-<后缀> → po-<后缀>）。
+ * `--keep` 只做诊断：不停止宿主也不 remove 插件，留着给手工探针用；带 token 的地址在
+ * `.scratch/verify-ui-host.log`。
  */
 
 import { spawn, spawnSync } from 'node:child_process'
@@ -33,6 +35,7 @@ function defaultProfile() {
 
 const profile = argValue('profile') ?? defaultProfile()
 const portArg = argValue('port') ?? '3099'
+const keep = process.argv.includes('--keep')
 const port = Number.parseInt(portArg, 10)
 if (!Number.isInteger(port) || port <= 0 || port > 65535) {
   console.error(`[verify-ui-host] 非法端口：${portArg}`)
@@ -223,7 +226,12 @@ async function stopHost(child) {
 
 async function main() {
   if (process.argv.includes('--help') || process.argv.includes('-h')) {
-    console.log('用法：pnpm run verify:ui:host -- [--profile=po-<worktree 后缀>] [--port=3099]')
+    console.log(
+      '用法：pnpm run verify:ui:host -- [--profile=po-<worktree 后缀>] [--port=3099] [--keep]',
+    )
+    console.log(
+      '  --keep  不停止宿主、不移除插件，留给手工探针；token 在 .scratch/verify-ui-host.log',
+    )
     return
   }
 
@@ -262,24 +270,32 @@ async function main() {
     console.error(`[verify-ui-host] ${error instanceof Error ? error.message : String(error)}`)
     exitCode = 1
   } finally {
-    try {
-      await stopHost(child)
-    } catch (error) {
-      console.error(
-        `[verify-ui-host] 停止宿主失败：${error instanceof Error ? error.message : String(error)}`,
-      )
-      exitCode = exitCode === 0 ? 1 : exitCode
-    }
-    try {
-      log('收口：移除 profile 里的 dsh-prompt-optimizer 插件')
-      run(dsh, ['plugin', '--profile', profile, 'remove', 'dsh-prompt-optimizer'], {
-        cwd: repoRoot,
-      })
-    } catch (error) {
-      console.error(
-        `[verify-ui-host] remove 失败：${error instanceof Error ? error.message : String(error)}`,
-      )
-      exitCode = exitCode === 0 ? 1 : exitCode
+    if (keep) {
+      if (child !== undefined) {
+        log(
+          `--keep：宿主继续运行在端口 ${port}（带 token 的地址在 ${hostLog}），未停止宿主、未移除插件`,
+        )
+      }
+    } else {
+      try {
+        await stopHost(child)
+      } catch (error) {
+        console.error(
+          `[verify-ui-host] 停止宿主失败：${error instanceof Error ? error.message : String(error)}`,
+        )
+        exitCode = exitCode === 0 ? 1 : exitCode
+      }
+      try {
+        log('收口：移除 profile 里的 dsh-prompt-optimizer 插件')
+        run(dsh, ['plugin', '--profile', profile, 'remove', 'dsh-prompt-optimizer'], {
+          cwd: repoRoot,
+        })
+      } catch (error) {
+        console.error(
+          `[verify-ui-host] remove 失败：${error instanceof Error ? error.message : String(error)}`,
+        )
+        exitCode = exitCode === 0 ? 1 : exitCode
+      }
     }
   }
   process.exitCode = exitCode

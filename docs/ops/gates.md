@@ -59,6 +59,8 @@ not ok 1 - 故意失败
 
 `verify:full` 在 `verify` 之后追加 `probe:quality`，与 CI 的完整序列一致；改过门禁脚本或 `.oxlintrc.json` 时必须跑它，否则「检查器自己失效」不会被发现。
 
+验证测试区分度（回退新增分支后用例应转红）用 `node scripts/mutate.mjs --file <path> --find <原文> --replace <新文> --cmd <命令>`：字面量替换未命中直接失败不跑 `--cmd`，`--cmd` 退出 0 记为「变异未被抓住」并以 1 退出，无论成败都还原文件。用法与限制见 `scripts/mutate.mjs` 头注，判断口径见 `CODING_STANDARDS.md`「测试区分度」。
+
 ## 提交钩子细则
 
 **pre-commit** 只处理暂存文件（`lint-staged.config.mjs`）：先 `oxlint --fix` 修可修项，再 `prettier --write` 收口格式，改好的内容会被重新暂存。

@@ -9,7 +9,13 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
-import { openProbePage, probeDir, readTextTable, requireBaseUrl } from './browser.mjs'
+import {
+  dismissBlockingDialogs,
+  openProbePage,
+  probeDir,
+  readTextTable,
+  requireBaseUrl,
+} from './browser.mjs'
 
 const baseUrl = requireBaseUrl()
 const outDir = probeDir('.scratch/ui-probe')
@@ -59,22 +65,6 @@ async function maybeStart() {
   }
 }
 
-/** 关掉宿主的引导弹窗，最多尝试 6 次。 */
-async function dismissDialogs() {
-  for (let attempt = 0; attempt < 6; attempt += 1) {
-    const hasDialog = await page.evaluate(() => document.querySelector('[role="dialog"]') !== null)
-    if (!hasDialog) return
-    await page.evaluate((continueText) => {
-      const dialog = document.querySelector('[role="dialog"]')
-      if (dialog === null) return
-      const buttons = [...dialog.querySelectorAll('button')]
-      const target = buttons.find((b) => b.textContent?.trim() === continueText) ?? buttons.at(-1)
-      target?.click()
-    }, TEXT.continue)
-    await page.waitForTimeout(700)
-  }
-}
-
 try {
   // 确定性 SSE 回包：本探针校验的是卡片界面契约（组/版本/历史/停止），不该依赖宿主是否
   // 配了模型。停止那一轮要验「在途可停」，会临时撤掉它再挂回去。
@@ -103,7 +93,7 @@ try {
   }
 
   await page.goto(baseUrl, { waitUntil: 'networkidle' })
-  await dismissDialogs()
+  await dismissBlockingDialogs(page, TEXT.continue)
 
   const workspace = page.getByRole('button', { name: TEXT.workspace, exact: true })
   if (await workspace.count()) {
