@@ -189,6 +189,76 @@ function main() {
     },
   )
 
+  // 4b. lint: 安全硬判据（07 §4 纯文本渲染、§6 不落盘、NFR-11 禁危险 API）真的会拦
+  const dangerousTsx = fixture(
+    'dangerous-inner-html.tsx',
+    "export function Raw() {\n  return <div dangerouslySetInnerHTML={{ __html: '<b>x</b>' }} />\n}\n",
+  )
+  gate(
+    bins.oxlint,
+    ['-c', join(repoRoot, '.oxlintrc.json'), dangerousTsx],
+    'lint 层拦下 dangerouslySetInnerHTML（07 §4）',
+    (result) => result.status !== 0 && /no-danger/.test(result.output),
+  )
+  const storage = fixture(
+    'browser-storage.ts',
+    "export function leak(): void {\n  window.localStorage.setItem('k', 'v')\n}\n",
+  )
+  gate(
+    bins.oxlint,
+    ['-c', join(repoRoot, '.oxlintrc.json'), storage],
+    'lint 层拦下 localStorage（07 §6）',
+    (result) => result.status !== 0 && /no-restricted-properties/.test(result.output),
+  )
+  const dangerousCode = fixture(
+    'dangerous-code.ts',
+    'export function run(source: string): unknown {\n  return eval(source) ?? new Function(source)\n}\n',
+  )
+  gate(
+    bins.oxlint,
+    ['-c', join(repoRoot, '.oxlintrc.json'), dangerousCode],
+    'lint 层拦下 eval 与 new Function（NFR-11）',
+    (result) =>
+      result.status !== 0 && /no-eval/.test(result.output) && /no-new-func/.test(result.output),
+  )
+  const htmlWrite = fixture(
+    'html-write.ts',
+    "export function paint(root: HTMLElement): void {\n  root.innerHTML = '<b>x</b>'\n}\n",
+  )
+  gate(
+    bins.oxlint,
+    ['-c', join(repoRoot, '.oxlintrc.json'), htmlWrite],
+    'lint 层拦下直接写 innerHTML（07 §4）',
+    (result) => result.status !== 0 && /innerHTML/.test(result.output),
+  )
+  // 测试与探针允许用 innerHTML 重置夹具容器（overrides 放行），但存储禁令仍生效
+  const testDir = join(workDir, 'test')
+  mkdirSync(testDir, { recursive: true })
+  const testHtmlWrite = join(testDir, 'test-fixture-html.ts')
+  writeFileSync(
+    testHtmlWrite,
+    "export function reset(root: HTMLElement): void {\n  root.innerHTML = ''\n}\n",
+    'utf8',
+  )
+  gate(
+    bins.oxlint,
+    ['-c', join(repoRoot, '.oxlintrc.json'), testHtmlWrite],
+    'lint 层对测试夹具放行 innerHTML（overrides）',
+    (result) => result.status === 0,
+  )
+  const testStorage = join(testDir, 'test-fixture-storage.ts')
+  writeFileSync(
+    testStorage,
+    "export function leak(): void {\n  window.localStorage.setItem('k', 'v')\n}\n",
+    'utf8',
+  )
+  gate(
+    bins.oxlint,
+    ['-c', join(repoRoot, '.oxlintrc.json'), testStorage],
+    'lint 层对测试夹具仍拦下 localStorage（overrides 不放宽存储）',
+    (result) => result.status !== 0 && /no-restricted-properties/.test(result.output),
+  )
+
   // 5+6. typecheck: 用仓库自己的 tsconfig（继承根配置、只换 include），否则验的是我临时写的编译选项
   fixture('clean-type.ts', 'export const count: number = 42\n')
   fixture('bad-type.ts', 'export const count: number = "not a number"\n')
