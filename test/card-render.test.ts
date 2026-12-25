@@ -2979,3 +2979,21 @@ test('E_ABORTED 若异常落入 ERROR 错误块则兜底展示 error.internal �
     'E_ABORTED 应兜底展示 error.internal 中文文案',
   )
 })
+
+test('TC-15：草稿未 trim 超过 20000 码点时前端预检拦截，不发请求并显示 error.tooLong', async () => {
+  let optimizeCalls = 0
+  stubFetch(() => {
+    optimizeCalls += 1
+    return Promise.resolve(new Response('unexpected', { status: 500 }))
+  })
+  // 前后各带一个空格：未 trim 为 20001 码点，trim 后为 19999 码点，验证前端保守预检口径。
+  const draft = ` ${'a'.repeat(19_999)} `
+  await mount(draft, { t: tZh })
+  await waitFor(() => document.querySelector('[data-dsh-po-error]') !== null, 'TC-15 错误块')
+  assert.equal(optimizeCalls, 0, '前端超长预检拦截时不得发起 /optimize 请求')
+  const errorBox = document.querySelector('[data-dsh-po-error]')
+  assert.ok(
+    errorBox?.textContent?.includes(tZh('error.tooLong', { max: 20_000 })) === true,
+    'TC-15 错误块应展示 error.tooLong（含 20000 上限）',
+  )
+})
