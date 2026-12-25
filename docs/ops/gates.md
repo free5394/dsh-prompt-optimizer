@@ -31,6 +31,7 @@ CI 在 `verify` 之后单独跑这一步，所以「门禁在 CI 上也能咬住
 - **带反引号、正则或 `$` 的脚本不要用 `node -e`。** PowerShell 会吞掉反引号，脚本报 `SyntaxError: Unterminated regexp literal`，看着像语法错、其实是引号被吃掉（2026-12-07 至少踩了两次）。写成 `.scratch/x.cjs` 再 `node .scratch/x.cjs`。
 - **改文件不要用 `-replace` / `.Replace()` 拼多行串。** PowerShell 的替换串里 `` `r`n `` 不一定被解释，`-replace` 还按正则会误伤元字符；用 `.Replace()` 时缩进与行尾只要差一个字符就静默不命中，看起来「改了但没生效」。要改源码或夹具，优先用编辑器的定点替换；批量实验写成 `.scratch/x.cjs` 用 Node 读写，一次 `.scratch/x.cjs` 调用内完成「改 → 跑 → 还原」，别拆成多次 shell 调用（中间态被下次调用覆盖时很难查）。
 - **不要按行号切片改代码。** `Select-String` 的 `LineNumber` 是 1-based、数组索引是 0-based，差一位就删错行；再把整段 `Set-Content` 写回去，缩进与尾随换行也一并变形。2026-12-08 实测三次误删，其中一次删掉了组件的收尾标签与括号，靠 `test:one` 才暴露。改源码一律 read 定位 + 定点替换；要整段重写就先 read 全文，别从切片结果拼。
+- **含无关已暂存文件时的重放安全。** 跨分支 `cherry-pick`/`rebase` 优先在独立 worktree 执行；同工作区操作时先 `git stash push --staged`，并确认重放序列完全结束（无进行中状态）后再 `git stash pop --index`。严禁在存在 `A` 暂存新文件的同一工作区执行 `git cherry-pick --abort`（会把该新文件从暂存区与磁盘清掉，2026-12-25 实测靠 `git fsck` 从 dangling stash 对象 `eec5adc` 找回）。
 
 ## jsdom 测试的 DOM 全局
 
