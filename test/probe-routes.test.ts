@@ -22,6 +22,7 @@ interface CapturedResponse {
 }
 
 interface Handler {
+  kind?: string
   path: string
   auth?: string
   run: (req: FakeRequest, res: FakeResponse) => void
@@ -72,8 +73,14 @@ class FakeResponse {
 function fakeCtx(services: Record<string, unknown>): { ctx: HostContext; handlers: Handler[] } {
   const handlers: Handler[] = []
   const webServer = {
-    register(route: { path: string; auth?: string; handler: (req: never, res: never) => void }) {
+    register(route: {
+      kind?: string
+      path: string
+      auth?: string
+      handler: (req: never, res: never) => void
+    }) {
       handlers.push({
+        kind: route.kind,
         path: route.path,
         auth: route.auth,
         run: route.handler as unknown as Handler['run'],
@@ -153,6 +160,21 @@ describe('探针路由：路由注册显式声明 auth: required', () => {
         [TEMPLATES_PATH, 'required'],
         [RELOAD_PATH, 'required'],
         [OPTIMIZE_PATH, 'required'],
+      ],
+    )
+  })
+
+  it('五条路由都注册为 kind: exact，避免前缀匹配吞掉相邻路径', () => {
+    const { ctx, handlers } = fakeCtx({ connection: { admit: () => ({}) } })
+    apply(ctx)
+    assert.deepEqual(
+      handlers.map((handler) => [handler.path, handler.kind]),
+      [
+        [PROBE_PATH, 'exact'],
+        [PROBE_STREAM_PATH, 'exact'],
+        [TEMPLATES_PATH, 'exact'],
+        [RELOAD_PATH, 'exact'],
+        [OPTIMIZE_PATH, 'exact'],
       ],
     )
   })
