@@ -119,3 +119,4 @@ git merge --ff-only origin/main
 | `docs/spec`、`docs/dev/plans`           | 编号体系的产品规格与执行计划                                                                                       |
 | `docs/ops`                              | 低频操作细则：宿主界面探针、门禁/格式/提交细则（按需读，平时不必加载）                                             |
 | `docs/dev/reviews`、`docs/dev/analysis` | 审核记录与勘察结论                                                                                                 |
+| `docs/dev/retros`、`docs/dev/reports`   | 复盘记录与验收/测试报告                                                                                            |
