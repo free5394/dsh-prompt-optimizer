@@ -61,6 +61,7 @@
     "format:md": "node scripts/format-md.mjs",
     "format:md:check": "node scripts/format-md.mjs --check",
     "format:all": "pnpm run format && pnpm run format:md",
+    "format:changed": "node -e \"import('node:child_process').then(async ({execSync})=>{const files=execSync('git diff --name-only HEAD',{encoding:'utf8'}).split(/\\r?\\n/).filter(Boolean);const code=files.filter(f=>/\\.(?:tsx?|mjs|cjs|jsx?|json|ya?ml|css)$/.test(f));const md=files.filter(f=>f.endsWith('.md'));if(code.length)execSync('pnpm exec prettier --write '+code.map(f=>JSON.stringify(f)).join(' '),{stdio:'inherit'});if(md.length)execSync('node scripts/format-md.mjs '+md.map(f=>JSON.stringify(f)).join(' '),{stdio:'inherit'});})\"",
     "format:all:check": "pnpm run format:check && pnpm run format:md:check",
     "verify": "pnpm run format:all:check && pnpm run lint && pnpm run typecheck && pnpm run test:dot && pnpm run peers:check && pnpm run build",
     "verify:ui": "pnpm run build && node --import tsx scripts/verify-ui.ts",
