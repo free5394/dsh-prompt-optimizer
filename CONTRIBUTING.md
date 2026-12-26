@@ -70,7 +70,7 @@ git merge --ff-only origin/main
 
 - **pre-commit** 只处理暂存文件（`oxlint --fix` + `prettier --write`）；**commit-msg** 判「一个提交一类事」（`docs` 类提交不得含 `test/**`、`src/**`，`test` 类不得含 `docs/**`、`src/**`）；**pre-push** 先跑 `check-repo-sanity` 再跑 `verify:full`。不要用 `--no-verify` 绕过。
 - 钩子未生效（`git config --get core.hooksPath` 为空）时跑一次 `pnpm exec husky`；`core.hooksPath` 的副作用与回滚见 [docs/ops/gates.md](docs/ops/gates.md)。
-- 代码评审（`/code-review`）分 Standards 与 Spec 两轴。需求文档改动（`docs/spec/`）的评审并入 Spec 轴；模板见 `docs/agents/code-review.md`。判断类标准（含测试区分度）集中在根目录 `CODING_STANDARDS.md`；机器可判定的部分由 `lint` 与 `verify` 覆盖，不在那里重复。
+- 代码评审（`/code-review`）分 Standards 与 Spec 两轴。需求文档改动（`docs/spec/`）的评审并入 Spec 轴。判断类标准（含测试区分度）集中在根目录 `CODING_STANDARDS.md`；机器可判定的部分由 `lint` 与 `verify` 覆盖，不在那里重复。
 - 提交钩子底层细节、CI 序列、`gh pr checks` 排查与加依赖说明见 [docs/ops/gates.md](docs/ops/gates.md)。
 
 ## 门禁脚本

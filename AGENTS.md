@@ -60,7 +60,7 @@
 - 任务开始/改行为 → `docs/spec/README.md` §3、§1、§6；改 `src/client/**` → `docs/spec/06-ui.md`。
 - 门禁/配置/规格/文档/格式/钩子/CI/worktree → `CONTRIBUTING.md`「门禁脚本」「提交与评审」、`docs/ops/gates.md`。
 - 宿主探针/前端验证 → `docs/ops/host-probe.md`、`docs/spikes/host-contract-probes.md`。
-- 议题/分诊/领域/评审 → `docs/agents/{issue-tracker,triage-labels,domain,code-review}.md`。
+- 议题/分诊/领域 → `docs/agents/{issue-tracker,triage-labels,domain}.md`。
 - 子目录 `AGENTS.md` 只写增量；冲突按 system > developer > user > 本项目 > 默认裁决，无法裁决则停下上报。
 - 不复述：目录树、类名/尺寸/选择器、依赖版本清单、通用最佳实践、临时状态（分支/任务/TODO）、规格正文。
 - 派发子任务：显式给本文件与命中索引并要求先读；关键边界内联，不假设继承父上下文。
