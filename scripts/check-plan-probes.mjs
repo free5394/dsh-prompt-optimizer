@@ -2,7 +2,7 @@
 /**
  * 校验 `docs/dev/plans/` 下**新增**的计划文档带「高风险实现假设」格。
  *
- * 起因：2026-12-21 复盘。`docs/agents/plan-template.md` 早就要求落笔前填这一格，但它是
+ * 起因：2026-12-21 复盘。`docs/ops/gates.md`「计划文档与开工前核对」早就要求落笔前填这一格，但它是
  * 靠自觉的散文约定——23 份计划里只有 3 份真填了。三区样式统一那轮跳过了它，代价是三处
  * 只有上真机才暴露的返工：`locale/retired.json` 放在 `locale/` 下被宿主当展示清单扫、
  * 探针采样点落在「原文」视图取到 textarea、以及一个「未定义 `var()` 会解析成 `var(...)`
@@ -120,7 +120,7 @@ function main() {
     const markers = [...text.matchAll(MARKER)]
     if (markers.length === 0) {
       problems.push(
-        `${plan}：缺 <!-- risk-probe: none --> 或 <!-- risk-probe: table -->（见 docs/agents/plan-template.md）`,
+        `${plan}：缺 <!-- risk-probe: none --> 或 <!-- risk-probe: table -->（见 docs/ops/gates.md「计划文档与开工前核对」）`,
       )
       continue
     }
