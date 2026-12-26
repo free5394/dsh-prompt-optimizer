@@ -34,43 +34,6 @@ CI 在 `verify` 之后单独跑这一步，所以「门禁在 CI 上也能咬住
 - **PowerShell 5.1 管道会注入 UTF-8 BOM。** 通过管道把 commit SHA 等文本喂给 `git log --stdin` 等原生命令时，首行会被注入 `\ufeff` 导致 `fatal: bad revision`；改用 Node `execFileSync` 的 `input` 选项或临时文件传参。
 - **`Get-Content` 读中文文件必须带 `-Encoding UTF8`。** Windows PowerShell 5.1 默认按系统 ANSI 代码页读取，统计行数或匹配中文会失真（如将 `AGENTS.md` 56 行错算为 19 行）；改用 `Get-Content -Encoding UTF8`、`node` 或 `git diff --numstat`。
 
-## 计划文档与开工前核对
-
-写计划前与执行计划（`/implement <plan>` 开工）前，按下面两个阶段核对。
-
-### 写新计划
-
-建议正文骨架：
-
-- 目标与验收判据（可复现命令或观察结果）
-- 基线 commit SHA（供开工前核对漂移）
-- 改动文件清单与切片顺序
-- 高风险实现假设（下方机检块，必填）
-
-不验证就可能让整轮白做的实现假设，逐条用最小脚本在 5 分钟内验一次，再落笔。**这一格是机检的**：`scripts/check-plan-probes.mjs` 会扫本分支新增的 `docs/dev/plans/*.md`，缺块直接判失败。二选一：
-
-- 确无高风险假设 → 直接写 `<!-- risk-probe: none -->`（不附表格）
-- 有假设 → 写 `<!-- risk-probe: table -->`，紧跟下面那张四列表，**每行四列都要填、不留「【待填】」**
-
-| 假设     | 最小验证脚本 | 实测结果 | 计划是否改道 |
-| -------- | ------------ | -------- | ------------ |
-| 【待填】 | 【待填】     | 【待填】 | 【待填】     |
-
-- 「假设」只写工具、API 或宿主能力能不能按预期工作这类会改变方案的事实。
-- 「最小验证脚本」写可复现的命令或路径；「实测结果」写看到的事实（能/不能、报错、耗时）。
-- 计划若涉及 `scripts/ui-*-probe.mjs` 或选择器写法，最小验证脚本固定加 `node scripts/check-probe-selectors.mjs`，实测结果按退出码填写。
-
-例（2026-12-16 跨相位样式稳定）：计划 D9 原写 `page.route` 的 `fulfill` 可以流式返回，实施时才改用 `page.addInitScript` 包 `fetch` 做分块 SSE mock。落笔前花 5 分钟跑一个最小脚本，当场就能发现这条假设不成立。
-
-### 开工前核对（执行 `/implement <plan>` 时）
-
-1. **先同步主线**：按 `AGENTS.md`「命令与成功判据」快进到 `origin/main`（`git fetch origin && git merge --ff-only origin/main`，失败即停，细节见本文「worktree 依赖与脚本陷阱」）。
-2. **计划基线 ≠ 当前主线时做只读差异化核对**：`git diff <计划基线>..HEAD --stat`，并核对计划里写到的配置键、字段数、路由等结构化事实是否仍成立。基线就是计划文首写明的 commit，不在当前 `main` 历史上时尤其要核。
-3. **不再适用的条目先显式标注再开工**：由执行者在原计划条目旁改记为「已不适用（原因）」并列明落空字段或测试，在交付说明中汇总全部已不适用条目；牵涉 `active` 行为契约变更时先停下交人类确认。
-4. **先跑对应结构化自检**：涉及配置键一致性时跑 `node scripts/check-spec-config.mjs`；涉及探针或选择器写法时按上节口径加跑 `node scripts/check-probe-selectors.mjs`。
-
-例（2026-12-23 页面重设计）：计划写于 `a82f6ae`（4 个配置字段 + `stream` 开关），分支合入 #104 后只剩 3 个字段，计划 B5、E 表 `role=switch` 断言与对应单测整体落空，靠执行者临场判断跳过——计划与实现因此永久不一致。
-
 ## jsdom 测试的 DOM 全局
 
 `react-dom` 在**模块求值那一刻**就判定 `canUseDOM`；判定失败会退回 IE9 的 `propertychange` polyfill 分支，在 `focusin`/`focusout` 上调用 jsdom 不提供的 `attachEvent`/`detachEvent`，每次输入都往 stderr 刷 `TypeError`。
