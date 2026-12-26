@@ -17,8 +17,7 @@ CI 在 `verify` 之后单独跑这一步，所以「门禁在 CI 上也能咬住
 - **Markdown 走同一条门禁，但只处理改到的文件。** `pnpm run format:md` 写入、`pnpm run format:md:check` 只读校验，`format:md:check` 已并入 `verify`，所以 `pre-push` 与 CI 都会跑。参数固定两个：`--prose-wrap preserve`（段落内换行一字不动）、`--embedded-language-formatting off`（围栏内示例代码不改），忽略清单是自包含的 `.prettierignore.md`，其中排除 `docs/spec/templates/`（模板正文与 `src/server/templates.ts` 手工同步）。
 - **`format:md` 默认全仓，给路径就只排这些文件**（`pnpm run format:md -- docs/spec/04-api.md`）。全仓重排是显式动作，不该是「排一下我改的文档」的副作用——2026-12-05 就因为写死的两个 glob 误改了两份无关文档。`pre-commit` 里由 `lint-staged` 直接调 `scripts/format-md.mjs`（暂存文件作为参数传入），参数只在 `FIXED_ARGS` 一处维护，两处排出同一种结果。
 - 没装格式化插件的编辑器靠 `.editorconfig` 对齐（缩进、换行、去尾随空白）。
-- 改格式规则的正确姿势：改 `.prettierrc.json`（Markdown 改 `scripts/format-md.mjs` 的 `FIXED_ARGS`——`format:md` 与 pre-commit 的 `lint-staged` 都从这里取参数，只有这一处）→ `pnpm run format` 或 `pnpm run format:md` → 单独的 `style:` 提交 → 把该提交在 `main` 上的 SHA 追加到 `.git-blame-ignore-revs`。
-- **`.git-blame-ignore-revs` 只写 `main` 上真实存在的提交。** 本仓库 PR 只允许 squash 合并，原提交 SHA 不会进 `main`；全量格式化合并后，另开一个小 PR 把 squash SHA 写进去。
+- 改格式规则的正确姿势：改 `.prettierrc.json`（Markdown 改 `scripts/format-md.mjs` 的 `FIXED_ARGS`——`format:md` 与 pre-commit 的 `lint-staged` 都从这里取参数，只有这一处）→ `pnpm run format` 或 `pnpm run format:md` → 单独的 `style:` 提交。
 - 为什么格式边界写在 `docs/ops/gates.md` 与规格、而不是 ADR：它是工具链配置的口径说明，不构成需要长期权衡的架构决定；`docs/adr/` 留给真正的架构选择（见规格 D25）。
 
 ## worktree 依赖与脚本陷阱
@@ -93,12 +92,6 @@ not ok 1 - 故意失败
 - 不想装：`HUSKY=0 pnpm install`（CI 就是这么跑的）。
 - 想撤掉：`git config --unset core.hooksPath`；再从 `package.json` 删掉 `"prepare": "husky"`，最后删 `.husky/`。三步顺序反过来会留下失效的钩子路径。
 - 副作用披露与回滚方式写在规格 D16，此处是最短操作版。
-
-`git blame` 想跳过格式化提交，需要一次性配置忽略文件：
-
-```bash
-git config blame.ignoreRevsFile .git-blame-ignore-revs
-```
 
 ## CI 与合入
 
