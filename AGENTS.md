@@ -34,7 +34,7 @@
 ## 5. 约定与地雷
 
 - `docs/dev/` 为历史归档（只增不改、非权威），不作为现行行为或需求依据。
-- 文档落位：`docs/dev/{plans,reviews,analysis,retros,reports}`；命名 `[yyyyMMdd-HHmmss-SSS]-{plan|review|analysis|retro|report}-<名>.md`；写计划前读 `docs/agents/plan-template.md`。
+- 文档落位：`docs/dev/{plans,reviews,analysis,retros,reports}`；命名 `[yyyyMMdd-HHmmss-SSS]-{plan|review|analysis|retro|report}-<名>.md`；写计划前读 `docs/ops/gates.md`「计划文档与开工前核对」。
 - 表格中不得插 `>`（`format:md` 吞后续行）；注记置表尾（`check-spec-tables.mjs`）。
 - 门禁脚本 git 须经 `scripts/check-lib.mjs` 的 `gitEnv`/`gitAt` 等包装（`gitRepoEnv` 留 `GIT_INDEX_FILE`），禁 `spawnSync('git')`；夹具放系统临时目录、失败抛错、`init` 后断言 `--show-toplevel`。
 - PowerShell 5.1：读中文用 `Get-Content -Encoding UTF8`；含反引号/正则脚本放 `.scratch/` 用 Node 跑；一律 `pnpm run`/`pnpm exec`（不用 `npx`）。
